@@ -30,23 +30,15 @@ class StatsTests(unittest.TestCase):
         samples = [sample(i, y=6.705 + (0.1 if i % 2 else -0.1)) for i in range(40)]
         self.assertEqual(crossing_events(samples, self.cfg), [])
 
-    def test_group_exchanges_then_split_after_loss(self):
-        ys = [5 + i / 10 for i in range(40)] + [9 - i / 10 for i in range(40)]
-        samples = [sample(i, y=y) for i, y in enumerate(ys)]
-        samples += [None] * 150
-        samples += [sample(i + 230, y=5 + i / 10) for i in range(40)]
-        records = [record(i) for i in range(len(samples))]
-        result, rallies, _ = aggregate(records, samples, [], 30, 640, 360, self.cfg)
+    def test_shots_are_hits_and_a_quiet_gap_splits_rallies(self):
+        records = [record(i) for i in range(300)]  # 10 s with a tracked ball.
+        result, _, _ = aggregate(records, [None] * 300, [], 30, 640, 360, self.cfg,
+                                 onsets=[0.5, 1.5, 2.5, 3.5, 8.0, 8.8, 9.6])
         self.assertEqual(result['rally_count'], 2)
-        self.assertEqual(result['shots_per_rally'], [2, 1])
-        self.assertEqual(result['longest_rally'], 2)
-
-    def test_inactivity_splits_rallies(self):
-        ys = [5 + i / 10 for i in range(40)] + [8.9] * 150 + [8.9 - i / 10 for i in range(40)]
-        samples = [sample(i, y=y) for i, y in enumerate(ys)]
-        records = [record(i) for i in range(len(samples))]
-        result, _, _ = aggregate(records, samples, [], 30, 640, 360, self.cfg)
-        self.assertEqual(result['shots_per_rally'], [1, 1])
+        self.assertEqual(result['shots_per_rally'], [4, 3])
+        self.assertEqual(result['longest_rally'], 4)
+        self.assertEqual(result['shot_count'], 7)
+        self.assertFalse(any('No audio' in w for w in result['quality']['warnings']))
 
     def test_no_ball_is_valid_and_explicit(self):
         result, _, _ = aggregate([record(i) for i in range(30)], [None] * 30,
@@ -57,16 +49,17 @@ class StatsTests(unittest.TestCase):
         self.assertEqual(result['quality']['ball_detection_coverage'], 0)
         self.assertTrue(any('Low ball' in w for w in result['quality']['warnings']))
         self.assertEqual(result['quality']['status'], 'insufficient_evidence')
+        self.assertTrue(any('No audio' in w for w in result['quality']['warnings']))
 
     def test_event_counts_rally_evidence_and_chronological_ledger(self):
-        samples = [sample(i, y=5+i/10) for i in range(40)]
+        samples = [sample(i, y=5+i/10) for i in range(40)]  # Crosses the net about 0.7 s in.
         records = [record(i) for i in range(40)]
         bounce = BounceEvent(5, 5/30, (100, 100), (2, 3), 'IN', .8, ['heuristic_bounce'])
-        result, _, _ = aggregate(records, samples, [bounce], 30, 640, 360, self.cfg)
+        result, _, _ = aggregate(records, samples, [bounce], 30, 640, 360, self.cfg, onsets=[0.1, 0.6, 1.2])
         self.assertEqual(result['shot_count'], sum(result['shots_per_rally']))
+        self.assertEqual(result['shots_per_rally'], [3])
         self.assertEqual(result['rallies'][0]['ball_observation_coverage'], 1)
-        # Without audio, rallies start at the first moving-ball frame; frame 0 has no speed yet.
-        self.assertAlmostEqual(result['rallies'][0]['duration_s'], 38/30)
+        self.assertAlmostEqual(result['rallies'][0]['duration_s'], 1.1)
         events = event_records(result)
         self.assertEqual([e['type'] for e in events], ['bounce_candidate', 'net_crossing'])
         self.assertEqual(events[1]['rally_id'], 1)

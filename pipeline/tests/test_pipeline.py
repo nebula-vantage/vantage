@@ -66,7 +66,7 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(ok)
         self.assertGreater(np.std(frame), 1)
         events = [json.loads(line) for line in (self.output/'events.jsonl').read_text().splitlines()]
-        self.assertEqual(len(events), result['shot_count'] + result['bounce_candidate_count'])
+        self.assertEqual(len(events), len(result['crossing_events']) + result['bounce_candidate_count'])
         self.assertTrue(any(event['type'] == 'bounce_candidate' for event in events))
         self.assertIsNotNone(cv2.imread(str(self.output/'landing_heatmap.png')))
         self.assertEqual(result['landing_heatmap']['included_candidates'], 1)
@@ -99,6 +99,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(len(result['audio_hit_onsets_s']), 3)
         self.assertEqual(result['rally_count'], 1)
         self.assertEqual(len(result['rallies'][0]['hit_times_s']), 3)
+        self.assertEqual(result['shot_count'], 3)
         self.assertEqual(len(result['play_segments']), 1)
 
     def test_reanalyze_reuses_tracks_but_recomputes_stats(self):

@@ -9,7 +9,7 @@ from vantage.visualize import Overlay
 
 class OverlayTests(unittest.TestCase):
     def test_total_shots_persist_but_current_rally_ends(self):
-        rallies = [Rally(1, 0, 2, [.5, 1.5]), Rally(2, 4, 6, [4.5])]
+        rallies = [Rally(1, 0, 2, [], [.5, 1.5]), Rally(2, 4, 6, [], [4.5])]
         overlay = Overlay(640, 360, [], rallies, settings(), .21)
         for time_s, expected_total, expected_current in (
                 (0, 0, '1 | Shots: 0'), (1, 1, '1 | Shots: 1'),

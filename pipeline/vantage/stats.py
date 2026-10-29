@@ -1,4 +1,4 @@
-"""Estimated net-crossing shots, rallies, and projected speeds."""
+"""Net crossings, rallies with paddle-hit shot counts, and projected speeds."""
 from dataclasses import asdict
 import math
 
@@ -121,7 +121,7 @@ def event_records(stats):
     events = []
     for crossing in stats["crossing_events"]:
         rally_id = next((r["id"] for r in stats["rallies"]
-                         if crossing["time_s"] in r["crossing_times_s"]), None)
+                         if r["start_s"] <= crossing["time_s"] <= r["end_s"]), None)
         events.append({**crossing, "type": "net_crossing", "rally_id": rally_id,
                        "quality_flags": ["heuristic_net_crossing"]})
     events.extend({**bounce, "type": "bounce_candidate"} for bounce in stats["in_out_calls"])
@@ -133,7 +133,7 @@ def event_records(stats):
 def aggregate(records, samples, bounces, fps, width, height, config, onsets=None):
     speeds, durations = speed_series(samples, config)
     crossings = crossing_events(samples, config)
-    rallies = segment_rallies(records, samples, speeds, crossings, bounces, onsets, config)
+    rallies = segment_rallies(records, onsets, crossings, config)
     observed = sum(s is not None and s.source == "observed" for s in samples)
     interpolated = sum(s is not None and s.source == "interpolated" for s in samples)
     coasted = sum(s is not None and s.source == "coasted" for s in samples)
@@ -153,15 +153,15 @@ def aggregate(records, samples, bounces, fps, width, height, config, onsets=None
                                   ["low_ball_coverage"] if rally_coverage < config["stats"]["low_coverage_fraction"] else [])})
     warnings = [
         "Speed is a court-plane projection, not true airborne ball speed.",
-        "Bounce calls and net-crossing shot counts are heuristic estimates.",
+        "Bounce calls and net crossings are heuristic estimates.",
+        "Shot counts are paddle-hit sounds; floor bounces (especially indoors) and pre-serve bounces can add to them.",
         "Rallies group paddle-hit sounds separated by short gaps, not official scoring rules.",
         "Ball track IDs change after prolonged loss; COCO may miss pickleballs and paddles.",
     ]
     if coverage < config["stats"]["low_coverage_fraction"]:
         warnings.append("Low ball detection coverage: zero counts do not establish that no play occurred.")
     if onsets is None:
-        warnings.append("No audio track; rallies fall back to ball motion and net crossings, "
-                        "which miss most rallies when the camera is behind a baseline.")
+        warnings.append("No audio track; rallies and shot counts are unavailable.")
     if not bounces:
         warnings.append("No supported bounce candidates; IN/OUT calls are unavailable.")
     if average is None:
@@ -171,7 +171,7 @@ def aggregate(records, samples, bounces, fps, width, height, config, onsets=None
         "video": {"width": width, "height": height, "fps": fps,
                   "frame_count": len(records), "duration_s": len(records) / fps},
         "rally_count": len(rallies),
-        "shot_count": len(crossings),
+        "shot_count": sum(r.shots for r in rallies),
         "crossing_events": crossings,
         "shots_per_rally": [r.shots for r in rallies],
         "longest_rally": max((r.shots for r in rallies), default=0),

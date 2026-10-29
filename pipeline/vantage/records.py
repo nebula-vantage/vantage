@@ -62,4 +62,4 @@ class Rally:
 
     @property
     def shots(self) -> int:
-        return len(self.crossing_times_s)
+        return len(self.hit_times_s)

@@ -23,7 +23,7 @@ class Overlay:
         self.bounce_index = 0
         self.active_bounces = deque()
         self.rally_index = -1
-        self.crossing_times = sorted(t for rally in rallies for t in rally.crossing_times_s)
+        self.hit_times = sorted(t for rally in rallies for t in rally.hit_times_s)
         self.ball_coverage = ball_coverage
         self.segments = segments
 
@@ -94,8 +94,8 @@ class Overlay:
     def stats_lines(self, record, sample, speed):
         rally = self.rallies[self.rally_index] if self.rally_index >= 0 else None
         active = rally is not None and rally.start_s <= record.time_s <= rally.end_s
-        shots = bisect_right(rally.crossing_times_s, record.time_s) if active else 0
-        lines = [f"Rallies (est.): {self.rally_index + 1} | Shots (est.): {bisect_right(self.crossing_times, record.time_s)}",
+        shots = bisect_right(rally.hit_times_s, record.time_s) if active else 0
+        lines = [f"Rallies (est.): {self.rally_index + 1} | Shots (est.): {bisect_right(self.hit_times, record.time_s)}",
                  f"Current rally: {rally.id} | Shots: {shots}" if active else "Current rally: no supported rally",
                  "Play: RALLY" if any(s["start_s"] <= record.time_s <= s["end_s"] for s in self.segments)
                  else "Play: dead ball (cut)",

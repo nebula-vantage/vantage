@@ -118,16 +118,19 @@ this is not a transactional multi-file filesystem commit.
 
 ## What the estimates mean
 
-- A **shot** is a supported crossing of the projected net line, not a detected
-  paddle impact. Serves or shots that do not cross are not counted.
+- A **shot** is a paddle-hit sound inside a rally (see below). Floor bounces,
+  especially on hard indoor floors, and bouncing the ball before a serve can also
+  pop and add to the count; this is unmeasured until an indoor clip is labeled.
+- A **net crossing** is a supported crossing of the projected net line. It is
+  reported separately (`crossing_events`) and attached to rallies, but is unreliable
+  when the camera is behind a baseline: an airborne ball's floor projection is
+  meaningless.
 - A **rally** is a run of paddle-hit sounds from the video's audio, with at most
   4 seconds between hits, at least 3 hits, and a tracked ball in at least 15% of its
   frames (to ignore hits from other courts). Hits are sharp rises in 1–6 kHz energy.
   Feeding balls back or bouncing before a serve can also pop, so some downtime just
-  before a rally is usually kept. It is not official scoring. Without an audio
-  track, rallies fall back to net crossings and court-plane ball motion, which miss
-  most rallies when the camera is behind a baseline: an airborne ball's floor
-  projection is meaningless.
+  before a rally is usually kept. It is not official scoring. A video without an
+  audio track has no rallies or shot counts, and `stats.json` says so in its warnings.
 - A **play segment** is a rally padded by one second on each side, with
   overlapping segments merged. Everything outside play segments is downtime that
   can be cut. Tune both in `CONFIG["rallies"]`, and measure changes with
@@ -311,8 +314,8 @@ limits duplicate candidates. Missed paddles/balls and false detections make thes
 incomplete and potentially wrong. `confirmed_hit_count` remains `null`.
 
 `stats.json` also stores these estimates under `motion`, and `events.jsonl` includes
-paddle-hit candidates alongside net crossings and bounce candidates. Net-crossing
-shot estimates and paddle-hit candidates are separate metrics. Tuning parameters
+paddle-hit candidates alongside net crossings and bounce candidates. These visual
+paddle-hit candidates are separate from the audio-based shot counts. Tuning parameters
 are under `CONFIG['motion']`; `--reanalyze` recalculates them from the same tracks.
 
 ## Landing heatmap
