@@ -3034,8 +3034,10 @@ function renderAnalysis() {
   $("analysis-view-results").hidden = job?.status !== "completed";
   $("analysis-view-results").disabled = analysis.openingResult;
   $("analysis-another").disabled = analysis.openingResult;
+  // The panel already shows the job, so the banner behind it stays hidden while it's open (it
+  // read "Ready to mark the court · Mark court" through the scrim beside the frame you mark).
   $("analysis-banner").hidden =
-    analysis.dismissed || (!job && !analysis.uploading);
+    analysis.dismissed || (!job && !analysis.uploading) || $("analysis-dialog").open;
   $("analysis-banner-dismiss").hidden = !terminal;
   $("analysis-banner-title").textContent = analysisStageLabel();
   $("analysis-banner-copy").textContent = analysis.uploading
@@ -3555,9 +3557,11 @@ $("analysis-close").addEventListener("click", () =>
   $("analysis-dialog").close(),
 );
 // You cancelled it, so once the panel closes there's nothing left to review: no "Analysis
-// cancelled" banner over Your games, and none after a reload.
+// cancelled" banner over Your games, and none after a reload. Otherwise the banner, hidden while
+// the panel was open, comes back to show the job.
 $("analysis-dialog").addEventListener("close", () => {
   if (analysis.job?.status === "cancelled") resetAnalysis();
+  else renderAnalysis();
 });
 $("analysis-choose-file").addEventListener("click", () =>
   $("analysis-file").click(),
