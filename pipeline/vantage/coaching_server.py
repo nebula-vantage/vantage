@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -182,6 +183,19 @@ class SessionLibrary:
             target.unlink(missing_ok=True)
         stats_path = directory / "stats.json"
         return _game_name(read_stats(stats_path), directory, stats_path)
+    def delete(self, session_id: str) -> bool:
+        """Remove a saved game's folder (its video, analysis and coaching) from the library, as the
+        iPhone's Delete does. False when there's no such game."""
+        directory = self.directories().get(session_id)
+        if directory is None or directory.is_symlink() or not self._inside(directory):
+            return False
+        if directory.resolve() == self.root:
+            raise ValueError(
+                "This game is the library folder itself, so Vantage won't delete it. "
+                "Delete the folder yourself, or start Vantage with the folder that contains it."
+            )
+        shutil.rmtree(directory)
+        return True
 
     def session(self, session_id: str):
         directory = self.directories().get(session_id)
@@ -549,11 +563,15 @@ class CoachingHandler(BaseHTTPRequestHandler):
             and parts[4] in ("analyze", "cancel", "chat")
         )
         rename_action = len(parts) == 5 and parts[1:3] == ["api", "sessions"] and parts[4] == "name"
+        delete_action = (
+            len(parts) == 5 and parts[1:3] == ["api", "sessions"] and parts[4] == "delete"
+        )
         if (
             path not in ("/api/session", "/api/report", "/api/chat")
             and not job_action
             and not coach_action
             and not rename_action
+            and not delete_action
         ):
             return self._json({"error": "Unknown endpoint."}, 404)
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
@@ -572,6 +590,10 @@ class CoachingHandler(BaseHTTPRequestHandler):
                 if name is None:
                     return self._json({"error": "This game is unavailable."}, 404)
                 return self._json({"name": name})
+            if delete_action:
+                if not self.server.library.delete(parts[3]):
+                    return self._json({"error": "This game is unavailable."}, 404)
+                return self._json({"deleted": True})
             if job_action:
                 if self.server.jobs.get(parts[3]) is None:
                     return self._json(

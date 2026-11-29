@@ -215,6 +215,24 @@ class AppIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(outside.read_text(), "keep me")
         self.assertFalse((self.run / "name.json").is_symlink())
+    def test_a_saved_game_can_be_deleted(self):
+        self.assertEqual(
+            self.post_json(f"/api/sessions/{self.sid}/delete", {}), (200, {"deleted": True})
+        )
+        self.assertFalse(self.run.exists())
+        status, listing, _ = self.request("GET", "/api/sessions")
+        self.assertEqual((status, listing["sessions"]), (200, []))
+        self.assertEqual(self.post_json(f"/api/sessions/{self.sid}/delete", {})[0], 404)
+
+    def test_a_library_that_is_itself_one_game_is_not_deleted(self):
+        server = CoachingServer(("127.0.0.1", 0), self.run)
+        try:
+            (sid,) = server.library.directories()
+            with self.assertRaises(ValueError):
+                server.library.delete(sid)
+            self.assertTrue((self.run / "stats.json").is_file())
+        finally:
+            server.server_close()
 
     def test_insufficient_evidence_is_missing_counts_in_the_games_list(self):
         self.stats.update(
