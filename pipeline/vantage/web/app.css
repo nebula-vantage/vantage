@@ -566,6 +566,12 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .analysis-drop-zone > .icon { width: 34px; height: 34px; margin: 0 auto 20px; color: var(--ink); }
 .analysis-drop-zone h3 { margin: 0 0 8px; font-family: var(--font-display); font-size: 24px; font-weight: 750; letter-spacing: -.5px; }
 .analysis-drop-zone p { color: var(--muted); font-size: 14px; }
+/* Phones and tablets can't drag a file onto the page, so they're asked to choose one instead. */
+.analysis-touch-hint { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .analysis-drop-hint { display: none; }
+  .analysis-touch-hint { display: block; }
+}
 .analysis-drop-zone .button { margin: 6px 0 14px; }
 .analysis-drop-zone .analysis-file-limits { margin-bottom: 0; font-size: 12px; }
 .analysis-camera-notes { display: flex; align-items: flex-start; gap: 10px; margin-top: 18px; }
