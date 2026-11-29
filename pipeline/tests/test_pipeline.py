@@ -30,6 +30,19 @@ class FakeDetector:
         )
 
 
+class BatchingDetector(FakeDetector):
+    """FakeDetector's frames, delivered through process_batch, noting each batch's size."""
+
+    sizes = []
+
+    def process_batch(self, frames, indices, times):
+        BatchingDetector.sizes.append(len(frames))
+        return [
+            self.process(frame, index, time_s)
+            for frame, index, time_s in zip(frames, indices, times, strict=True)
+        ]
+
+
 class EmptyDetector(FakeDetector):
     def process(self, frame, index, time_s):
         return FrameRecord(index, time_s)
@@ -76,6 +89,51 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(any(event["type"] == "bounce_candidate" for event in events))
         self.assertIsNotNone(cv2.imread(str(self.output / "landing_heatmap.png")))
         self.assertEqual(result["landing_heatmap"]["included_candidates"], 1)
+
+    def test_a_gpu_detects_frames_in_batches_with_the_same_records(self):
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=FakeDetector)
+        one_at_a_time = (self.output / "tracks.jsonl").read_text()
+        self.cfg["detection"].update(device="mps", batch_size=8)
+        BatchingDetector.sizes = []
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=BatchingDetector)
+        self.assertEqual(BatchingDetector.sizes, [8] * 7 + [4])  # 60 frames
+        self.assertEqual((self.output / "tracks.jsonl").read_text(), one_at_a_time)
+        # On the CPU, and for detectors without process_batch, frames go one at a time.
+        self.cfg["detection"]["device"] = "cpu"
+        BatchingDetector.sizes = []
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=BatchingDetector)
+        self.assertEqual(BatchingDetector.sizes, [1] * 60)
+
+    def test_a_batch_without_any_box_is_detected_again_frame_by_frame(self):
+        # An Apple GPU can return no boxes at all for a large half-precision batch.
+        from types import SimpleNamespace
+
+        from vantage.detector import Detector
+
+        def detector_with(boxes_for):
+            """A Detector whose model gives each frame boxes_for(batch size, position in it)."""
+            detector = Detector.__new__(Detector)
+            detector.calls = []
+
+            def predict(frames):
+                detector.calls.append(len(frames))
+                return [
+                    SimpleNamespace(boxes=boxes_for(len(frames), i)) for i in range(len(frames))
+                ]
+
+            detector._predict = predict
+            return detector
+
+        failing = detector_with(lambda size, _: [] if size > 1 else ["box"])
+        self.assertEqual([r.boxes for r in failing._detect([1, 2, 3])], [["box"]] * 3)
+        self.assertEqual(failing.calls, [3, 1, 1, 1])
+        # A batch with a box anywhere is kept as it is, and so is a single empty frame.
+        partial = detector_with(lambda size, position: ["box"] if position == 0 else [])
+        partial._detect([1, 2, 3])
+        self.assertEqual(partial.calls, [3])
+        empty = detector_with(lambda size, position: [])
+        empty._detect([1])
+        self.assertEqual(empty.calls, [1])
 
     def test_mov_input_is_converted_once_and_reused(self):
         mov = self.root / "phone.mov"
