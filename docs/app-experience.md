@@ -186,7 +186,8 @@ A game is named from its video's file name, the same way in both apps
   `PXL_20261128_181502.mp4`, `GX010123.MP4`, screen recordings, UUID exports) become
   "<Weekday> <time of day> game", e.g. "Saturday evening game": morning 5–11, afternoon 12–16,
   evening 17–20, night otherwise. The time comes from the file name when it has one, else from
-  when the game was analyzed.
+  when the video was recorded (the metadata phones store in it: an iPhone's
+  `com.apple.quicktime.creationdate`, else `creation_time`), else from when the game was analyzed.
 - Any other name is kept as written, without its suffix, with underscores (and dashes, when it
   has no spaces) read as spaces and a capital first letter when it's all lowercase:
   `tuesday-league-final.mov` reads "Tuesday league final".
