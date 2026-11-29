@@ -2713,7 +2713,7 @@ function renderCalibration() {
   );
   $("calibration-instruction").textContent =
     next === -1
-      ? "All four corners selected. Check the outline, then run analysis."
+      ? "All four corners selected. Drag a corner to adjust it, then run analysis."
       : `Select corner ${next + 1}: ${CORNER_NAMES[next]}.`;
   $("calibration-video-meta").textContent =
     `${video.width} × ${video.height} · ${time(video.duration_s)} · ${Number(video.fps).toFixed(1)} fps`;
@@ -2915,37 +2915,94 @@ $("analysis-preview").addEventListener("error", () => {
   analysis.connectionError = true;
   renderAnalysis();
 });
-$("calibration-overlay").addEventListener("click", (event) => {
+// Corners: press to place the next one, or on a placed one to pick it up, then drag to adjust.
+// While the pointer is down, a loupe magnifies the frame around it, so a finger on a phone can
+// still put a corner exactly on the line's end.
+const calibrationDrag = { index: -1, pointer: null };
+function calibrationPoint(event, rect, video) {
+  const clamp = (value, max) => Math.max(0, Math.min(max - 1, Math.round(value)));
+  return [
+    clamp(((event.clientX - rect.left) / rect.width) * video.width, video.width),
+    clamp(((event.clientY - rect.top) / rect.height) * video.height, video.height),
+  ];
+}
+function showCalibrationLoupe(point, rect, video) {
+  const loupe = $("calibration-loupe");
+  const preview = $("analysis-preview");
+  const zoom = 3;
+  const size = Math.round(Math.min(120, Math.max(84, rect.height * 0.5)));
+  const gap = 26;
+  const x = (point[0] / video.width) * rect.width;
+  const y = (point[1] / video.height) * rect.height;
+  loupe.style.width = loupe.style.height = `${size}px`;
+  loupe.style.backgroundImage = `url("${preview.currentSrc || preview.src}")`;
+  loupe.style.backgroundSize = `${rect.width * zoom}px ${rect.height * zoom}px`;
+  loupe.style.backgroundPosition = `${size / 2 - x * zoom}px ${size / 2 - y * zoom}px`;
+  // Above the pointer, else below it, else beside it (a short phone frame), inside the frame.
+  let left = x - size / 2;
+  let top = y - size - gap;
+  if (top < 4) top = y + gap;
+  if (top + size > rect.height - 4) {
+    top = Math.max(4, Math.min(rect.height - size - 4, y - size / 2));
+    left = x < rect.width / 2 ? x + gap : x - size - gap;
+  }
+  left = Math.max(4, Math.min(rect.width - size - 4, left));
+  loupe.style.transform = `translate(${left}px, ${top}px)`;
+  loupe.hidden = false;
+}
+function endCalibrationDrag() {
+  if (calibrationDrag.index === -1) return;
+  calibrationDrag.index = -1;
+  calibrationDrag.pointer = null;
+  $("calibration-loupe").hidden = true;
+  $("calibration-overlay").classList.remove("is-dragging");
+  writeCornerInputs();
+}
+$("calibration-overlay").addEventListener("pointerdown", (event) => {
   if (
     !analysis.previewReady ||
     analysis.actionBusy ||
-    analysis.job?.status !== "awaiting_calibration"
+    analysis.job?.status !== "awaiting_calibration" ||
+    (event.pointerType === "mouse" && event.button !== 0)
   )
     return;
   const video = analysis.job.video;
-  const index = analysis.corners.findIndex(
-    (point) => !validCorner(point, video),
-  );
-  if (index === -1) return;
-  const rect = event.currentTarget.getBoundingClientRect();
-  analysis.corners[index] = [
-    Math.max(
-      0,
-      Math.min(
-        video.width - 1,
-        Math.round(((event.clientX - rect.left) / rect.width) * video.width),
-      ),
-    ),
-    Math.max(
-      0,
-      Math.min(
-        video.height - 1,
-        Math.round(((event.clientY - rect.top) / rect.height) * video.height),
-      ),
-    ),
-  ];
-  writeCornerInputs();
+  const overlay = event.currentTarget;
+  const rect = overlay.getBoundingClientRect();
+  const point = calibrationPoint(event, rect, video);
+  // A placed corner within reach of the pointer (24 px on screen) is picked up, nearest first.
+  const reach = (24 / rect.width) * video.width;
+  let index = -1;
+  let nearest = Infinity;
+  analysis.corners.forEach((corner, i) => {
+    if (!validCorner(corner, video)) return;
+    const distance = Math.hypot(corner[0] - point[0], corner[1] - point[1]);
+    if (distance <= reach && distance < nearest) [index, nearest] = [i, distance];
+  });
+  if (index === -1) {
+    index = analysis.corners.findIndex((corner) => !validCorner(corner, video));
+    if (index === -1) return;
+    analysis.corners[index] = point;
+  }
+  event.preventDefault();
+  overlay.setPointerCapture(event.pointerId);
+  calibrationDrag.index = index;
+  calibrationDrag.pointer = event.pointerId;
+  overlay.classList.add("is-dragging");
+  renderCalibration();
+  showCalibrationLoupe(analysis.corners[index], rect, video);
 });
+$("calibration-overlay").addEventListener("pointermove", (event) => {
+  if (calibrationDrag.index === -1 || event.pointerId !== calibrationDrag.pointer) return;
+  const video = analysis.job?.video;
+  if (!video) return endCalibrationDrag();
+  const rect = event.currentTarget.getBoundingClientRect();
+  analysis.corners[calibrationDrag.index] = calibrationPoint(event, rect, video);
+  renderCalibration();
+  showCalibrationLoupe(analysis.corners[calibrationDrag.index], rect, video);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+  $("calibration-overlay").addEventListener(type, endCalibrationDrag);
 for (let index = 0; index < 4; index++) {
   for (const axis of ["x", "y"])
     $("corner-" + index + "-" + axis).addEventListener("input", () => {
