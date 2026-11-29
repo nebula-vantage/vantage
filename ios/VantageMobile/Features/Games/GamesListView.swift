@@ -19,6 +19,8 @@ struct GamesListView: View {
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
     @State private var deleting: AnalysisRun?
+    @State private var renaming: AnalysisRun?
+    @State private var newName = ""
     @State private var showingAccount = false
     /// Sign out ends the session on disk from the Account sheet, then waits for the sheet to close
     /// before the app returns to Sign in.
@@ -65,6 +67,15 @@ struct GamesListView: View {
             } message: { _ in
                 Text("The video and its analysis are removed from this iPhone.")
             }
+            .alert("Rename game", isPresented: isRenaming, presenting: renaming) { run in
+                TextField("Game name", text: $newName)
+                Button("Save") {
+                    do { try store.rename(run, to: newName) } catch { store.notice = "The game couldn't be renamed. Try again." }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Leave it empty to go back to the automatic name.")
+            }
             .sheet(isPresented: $showingAccount, onDismiss: signOutIfAsked) {
                 AccountView(accounts: accounts) {
                     signingOut = true
@@ -95,6 +106,10 @@ struct GamesListView: View {
 
     private var isDeleting: Binding<Bool> {
         Binding { deleting != nil } set: { if !$0 { deleting = nil } }
+    }
+
+    private var isRenaming: Binding<Bool> {
+        Binding { renaming != nil } set: { if !$0 { renaming = nil } }
     }
 
     private var header: some View {
@@ -200,6 +215,10 @@ struct GamesListView: View {
                     #if DEBUG
                     Button("Debug playback", systemImage: "ladybug") { path.append(.debugPlayback(run)) }
                     #endif
+                    Button("Rename", systemImage: "pencil") {
+                        newName = run.title
+                        renaming = run
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = run }
                 }
             }

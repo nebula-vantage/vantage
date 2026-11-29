@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 import tempfile
@@ -145,6 +146,38 @@ class SessionLibrary:
             return None
         return self._media_file(directory, name)
 
+    def rename(self, session_id: str, name):
+        """Give a saved game a name of the player's own; an empty name goes back to the automatic one.
+        Returns the name it now shows, or None when there's no such game."""
+        directory = self.directories().get(session_id)
+        if directory is None:
+            return None
+        if not isinstance(name, str) or any(ord(c) < 32 or ord(c) == 127 for c in name):
+            raise ValueError("Enter a name without line breaks or control characters.")
+        name = " ".join(name.split())
+        if len(name) > MAX_NAME:
+            raise ValueError(f"Use a name of {MAX_NAME} characters or fewer.")
+        target = directory / NAME_FILE
+        if not self._inside(target.parent):
+            return None
+        if name:
+            # A fresh, exclusively created file, so a planted link can't send the write elsewhere;
+            # os.replace swaps a link at name.json itself rather than writing through it.
+            import tempfile  # Here, not only at the top: nothing else in the module may need it.
+
+            handle, staged = tempfile.mkstemp(prefix=f".{NAME_FILE}.", dir=directory)
+            try:
+                with os.fdopen(handle, "w") as stream:
+                    stream.write(json.dumps({"name": name}) + "\n")
+                os.replace(staged, target)
+            except BaseException:
+                Path(staged).unlink(missing_ok=True)
+                raise
+        else:
+            target.unlink(missing_ok=True)
+        stats_path = directory / "stats.json"
+        return _game_name(read_stats(stats_path), directory, stats_path)
+
     def session(self, session_id: str):
         directory = self.directories().get(session_id)
         if directory is None:
@@ -167,9 +200,30 @@ class SessionLibrary:
         }
 
 
+# A name the player chose, kept beside the analysis rather than in stats.json: changing stats.json
+# would invalidate the AI coach's evidence and reviews, which are tied to its exact contents.
+NAME_FILE = "name.json"
+MAX_NAME = 120
+
+
+def _chosen_name(directory: Path) -> str | None:
+    path = directory / NAME_FILE
+    if path.is_symlink():  # The server only ever writes a plain file here.
+        return None
+    try:
+        name = json.loads(path.read_text())["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return name if isinstance(name, str) and name.strip() else None
+
+
 def _game_name(stats, directory: Path, stats_path: Path) -> str:
-    """The name a saved game shows: its stored name (or its folder's, without the upload ID),
-    read the way new uploads are named, so camera file names from before read well too."""
+    """The name a saved game shows: the one its player chose, else its stored name (or its
+    folder's, without the upload ID) read the way new uploads are named, so camera file names
+    from before read well too."""
+    chosen = _chosen_name(directory)
+    if chosen:
+        return chosen
     stored = stats.get("session_name") or re.sub(r"-[0-9a-f]{8}$", "", directory.name)
     return readable_name(stored, datetime.fromtimestamp(stats_path.stat().st_mtime))
 
@@ -479,10 +533,12 @@ class CoachingHandler(BaseHTTPRequestHandler):
             and parts[1:3] == ["api", "coach"]
             and parts[4] in ("analyze", "cancel", "chat")
         )
+        rename_action = len(parts) == 5 and parts[1:3] == ["api", "sessions"] and parts[4] == "name"
         if (
             path not in ("/api/session", "/api/report", "/api/chat")
             and not job_action
             and not coach_action
+            and not rename_action
         ):
             return self._json({"error": "Unknown endpoint."}, 404)
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
@@ -496,6 +552,11 @@ class CoachingHandler(BaseHTTPRequestHandler):
                 raise ValueError("Request must be a JSON object.")
             if coach_action:
                 return self._coach(parts, body)
+            if rename_action:
+                name = self.server.library.rename(parts[3], body.get("name"))
+                if name is None:
+                    return self._json({"error": "This game is unavailable."}, 404)
+                return self._json({"name": name})
             if job_action:
                 if self.server.jobs.get(parts[3]) is None:
                     return self._json(

@@ -26,11 +26,15 @@ struct AnalysisRun: Codable, Identifiable, Hashable, Sendable {
     /// When the video was recorded, from its metadata. Nil when it doesn't say, and for runs made
     /// before this was kept.
     var recordedAt: Date? = nil
+    /// A name the player chose (Rename on Games), shown instead of the automatic one.
+    var name: String? = nil
 
     /// The game's name: "Saturday evening game" for a camera file name like IMG_4021.MOV (from
     /// when it was recorded, else analyzed), otherwise the file name as written
     /// (docs/app-experience.md, "Game names").
-    var title: String { GameName.make(fileName: sourceName, analyzedAt: createdAt, recordedAt: recordedAt) }
+    var title: String {
+        name ?? GameName.make(fileName: sourceName, analyzedAt: createdAt, recordedAt: recordedAt)
+    }
 
     var ballFrameFraction: Double { frames > 0 ? Double(ballFrames) / Double(frames) : 0 }
     var trackedBallFraction: Double? {

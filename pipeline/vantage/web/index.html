@@ -95,7 +95,18 @@
           <div class="page-title-line">
             <h1 id="page-title">Games</h1>
             <span id="demo-badge" class="badge badge-muted" hidden>SYNTHETIC</span>
+            <button id="rename-button" class="text-button rename-button" type="button" hidden>Rename</button>
           </div>
+          <form id="rename-form" class="rename-form" novalidate hidden>
+            <label class="sr-only" for="rename-input">Game name</label>
+            <input id="rename-input" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" />
+            <div class="rename-actions">
+              <button class="button button-primary button-small" type="submit">Save</button>
+              <button id="rename-cancel" class="text-button" type="button">Cancel</button>
+            </div>
+            <p id="rename-error" class="field-error" role="alert" hidden></p>
+            <p class="rename-hint">Leave it empty to go back to the automatic name.</p>
+          </form>
           <p id="page-description">Your game. A clearer picture. A next step.</p>
         </div>
         <div id="export-control" class="export-control" hidden>

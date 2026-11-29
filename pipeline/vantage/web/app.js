@@ -29,6 +29,8 @@ const state = {
   videoURL: null,
   hasVideo: false,
   pendingSeek: null,
+  // The game being renamed in its header ({ id, busy }), else null.
+  renaming: null,
   completed: new Set(),
 };
 // The AI video coach belongs to saved games only. Its status is server-owned; the
@@ -377,6 +379,43 @@ async function signOut() {
   }
 }
 
+// Renaming: the title becomes a field; Save sends the name, Escape or Cancel puts the title back.
+function startRename() {
+  if (!state.session) return;
+  state.renaming = { id: state.session.id };
+  $("rename-input").value = state.session.name || "";
+  $("rename-error").hidden = true;
+  applyAppLayout();
+  $("rename-input").focus();
+  $("rename-input").select();
+}
+function stopRename() {
+  state.renaming = null;
+  applyAppLayout();
+  $("rename-button").focus();
+}
+async function saveRename(event) {
+  event.preventDefault();
+  const session = state.session;
+  if (!session || state.renaming?.busy) return;
+  state.renaming.busy = true;
+  try {
+    const { name } = await api(`/api/sessions/${encodeURIComponent(session.id)}/name`, {
+      name: $("rename-input").value,
+    });
+    if (state.session?.id !== session.id) return;
+    session.name = name;
+    const listed = state.sessions.find((game) => game.id === session.id);
+    if (listed) listed.name = name;
+    stopRename();
+    notice(`Renamed to ${name}.`);
+  } catch (error) {
+    if (state.renaming) state.renaming.busy = false;
+    $("rename-error").textContent = error.message || "The game couldn't be renamed. Try again.";
+    $("rename-error").hidden = false;
+  }
+}
+
 function gamePath(id, tab = "overview") {
   const key = id === "demo" ? "sample" : id;
   return `/games/${encodeURIComponent(key)}${tab === "overview" ? "" : `/${tab}`}`;
@@ -468,6 +507,12 @@ function applyAppLayout() {
     : state.routeError ? "Game unavailable" : name;
   // The sample's name already says so; other synthetic games carry a badge.
   $("demo-badge").hidden = !ready || !state.session.is_demo || state.session.id === "demo";
+  // Saved games can be renamed; the sample and browser imports can't.
+  const renamable = ready && /^[a-f0-9]{20}$/.test(state.session.id) && !state.session.is_temporary;
+  if (!renamable || state.renaming?.id !== state.session?.id) state.renaming = null;
+  $("rename-button").hidden = !renamable || Boolean(state.renaming);
+  $("rename-form").hidden = !state.renaming;
+  $("page-title").hidden = Boolean(state.renaming);
   $("page-description").textContent = home
     ? "Your game. A clearer picture. A next step."
     : accountPage ? "Your profile, your password, and where your games are saved."
@@ -2269,6 +2314,15 @@ $("ai-coach-upload").addEventListener("click", () => openAnalysisPanel());
 for (const type of ["loadedmetadata", "timeupdate", "seeked", "emptied"]) {
   $("session-video").addEventListener(type, renderMomentControls);
 }
+$("rename-button").addEventListener("click", startRename);
+$("rename-cancel").addEventListener("click", stopRename);
+$("rename-form").addEventListener("submit", (event) => { void saveRename(event); });
+$("rename-input").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    stopRename();
+  }
+});
 $("video-button").addEventListener("click", () => $("video-file").click());
 $("video-attach-trigger").addEventListener("click", () =>
   $("video-file").click(),

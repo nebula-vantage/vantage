@@ -1009,6 +1009,14 @@ polyline.calibration-outline { fill: none; }
 .page-eyebrow { display: flex; align-items: center; gap: 8px; }
 .page-title-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .page-title-line h1 { overflow-wrap: anywhere; }
+/* Renaming a saved game in place: the title becomes a field in the same type. */
+.rename-button { min-height: 32px; padding: 4px 0; font-size: 13px; }
+.rename-form { display: grid; gap: 10px; max-width: 640px; margin: 0 0 6px; }
+.rename-form input { width: 100%; min-height: 56px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-family: var(--font-display); font-size: 32px; font-weight: 800; letter-spacing: -1px; }
+.rename-form input:focus-visible { border-color: var(--ink); outline: 3px solid #0f766e40; outline-offset: 1px; }
+.rename-actions { display: flex; align-items: center; gap: 16px; }
+.rename-hint { margin: 0; color: var(--muted); font-size: 13px; }
+@media (max-width: 760px) { .rename-form input { font-size: 24px; } }
 
 .auth { display: grid; grid-template-columns: minmax(380px, 5fr) 7fr; min-height: 100dvh; }
 .auth-brand { position: relative; display: flex; flex-direction: column; gap: 56px; padding: 44px 56px; overflow: hidden; background: var(--video); color: white; }
