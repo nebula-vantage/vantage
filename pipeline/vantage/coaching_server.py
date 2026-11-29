@@ -365,7 +365,7 @@ class ReplayCache:
 
 class OverlayCache:
     """Each saved game's live video overlay, encoded once (and gzipped) for the browser; rebuilt
-    when its analysis files change. A 20-minute game's is about 2.5 MB, 0.5 MB gzipped."""
+    when its analysis files change. A 20-minute game's is about 2.5 MB, 0.6 MB gzipped."""
 
     INPUTS = ("stats.json", "tracks.jsonl")
 

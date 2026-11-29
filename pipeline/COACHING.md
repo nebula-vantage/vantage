@@ -97,7 +97,7 @@ fading trail (interpolated and coasted positions hollow and orange) and bounce c
 frame in video pixels. The server derives that from the run's `tracks.jsonl` and `stats.json`
 (`vantage/live_overlay.py`), rebuilding the ball's trajectory with the settings the run was
 analyzed with, so it draws exactly what an annotated video would have shown; it's built once
-per game (when its analysis finishes) and sent gzipped, about 0.5 MB for a 20-minute game.
+per game (when its analysis finishes) and sent gzipped, about 0.6 MB for a 20-minute game.
 
 The drawing follows the frame on screen (`requestVideoFrameCallback`; browsers without it use
 the playback clock, up to a frame early), so it stays on the players while playing at any
