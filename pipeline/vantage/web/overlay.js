@@ -309,11 +309,16 @@
       redraw();
     }
     fullscreenButton.addEventListener("click", () => {
-      if (element(document) === stage) {
-        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-      } else {
-        const request = stage.requestFullscreen || stage.webkitRequestFullscreen;
-        Promise.resolve(request.call(stage)).catch(() => {});
+      // Either may be refused (a browser setting, a page in a frame): the video stays as it is.
+      const leaving = element(document) === stage;
+      const target = leaving ? document : stage;
+      const change = leaving
+        ? document.exitFullscreen || document.webkitExitFullscreen
+        : stage.requestFullscreen || stage.webkitRequestFullscreen;
+      try {
+        Promise.resolve(change.call(target)).catch(() => {});
+      } catch {
+        // As above.
       }
     });
     document.addEventListener("fullscreenchange", syncFullscreen);
