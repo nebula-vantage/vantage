@@ -241,17 +241,13 @@ struct LandingSpotsCard: View {
     }
 }
 
-/// A landing mark: filled when in, a ring when out, a pale solid dot for a close call either way
-/// (as the web's legend); a ring around it when selected.
+/// A landing mark: filled when in, a ring when out, and for a close call the same shape, paler
+/// (as the web draws them), so a close call still shows which way it was called; a ring around
+/// it when selected.
 struct LandingMark: View {
     let call: Bounce.Call
     let uncertain: Bool
     let selected: Bool
-
-    private var fill: Color {
-        if uncertain { return Theme.Colors.accentMuted }
-        return call == .inBounds ? Theme.Colors.accent : Theme.Colors.surface
-    }
 
     var body: some View {
         ZStack {
@@ -261,11 +257,10 @@ struct LandingMark: View {
                     .frame(width: Theme.Size.landingDot * 2, height: Theme.Size.landingDot * 2)
             }
             Circle()
-                .fill(fill)
-                .overlay {
-                    if !uncertain { Circle().stroke(Theme.Colors.accent, lineWidth: Theme.Size.markStroke) }
-                }
+                .fill(call == .inBounds ? Theme.Colors.accent : Theme.Colors.surface)
+                .overlay { Circle().stroke(Theme.Colors.accent, lineWidth: Theme.Size.markStroke) }
                 .frame(width: Theme.Size.landingDot, height: Theme.Size.landingDot)
+                .opacity(uncertain ? 0.45 : 1)
                 .scaleEffect(selected ? 1.3 : 1)
         }
     }
