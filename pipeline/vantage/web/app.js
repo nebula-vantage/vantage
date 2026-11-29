@@ -2193,6 +2193,23 @@ async function submitCoachQuestion(raw, { moment = false } = {}) {
 }
 
 $("import-button").addEventListener("click", () => $("stats-file").click());
+// Every analysis writes stats.json, so the file's name says nothing about the game: use the
+// name the analysis recorded, else its original video's name, before the file's.
+function importedGameName(stats, file) {
+  const recorded =
+    typeof stats?.session_name === "string" ? stats.session_name.trim() : "";
+  if (recorded) return recorded.slice(0, 200);
+  const input = [stats?.original_input, stats?.input].find(
+    (value) => typeof value === "string" && value,
+  );
+  const video = (input || "").split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+  if (video && !["source", "prepared", "annotated"].includes(video.toLowerCase()))
+    return video.slice(0, 200);
+  const fileName = file.name.replace(/\.json$/i, "");
+  return fileName && fileName.toLowerCase() !== "stats"
+    ? fileName.slice(0, 200)
+    : "Imported game";
+}
 $("stats-file").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   event.target.value = "";
@@ -2204,7 +2221,7 @@ $("stats-file").addEventListener("change", async (event) => {
     try { stats = JSON.parse(await file.text()); }
     catch { throw new Error("This file isn't valid JSON. Choose stats.json from a completed Vantage analysis."); }
     const session = await api("/api/session", { stats,
-      name: file.name.replace(/\.json$/i, "") || "Imported game" });
+      name: importedGameName(stats, file) });
     session.is_temporary = true;
     state.temporarySessions.set(session.id, session);
     renderLibrary();
