@@ -3174,6 +3174,11 @@ document.addEventListener("visibilitychange", () => {
 $("analysis-close").addEventListener("click", () =>
   $("analysis-dialog").close(),
 );
+// You cancelled it, so once the panel closes there's nothing left to review: no "Analysis
+// cancelled" banner over Your games, and none after a reload.
+$("analysis-dialog").addEventListener("close", () => {
+  if (analysis.job?.status === "cancelled") resetAnalysis();
+});
 $("analysis-choose-file").addEventListener("click", () =>
   $("analysis-file").click(),
 );
