@@ -14,9 +14,17 @@ public final class Detector {
     /// Minimum ball confidence for this model (`vantage_ball_confidence` metadata, default 0.10).
     public let ballConfidence: Double
 
-    public init(url: URL) throws {
+    /// Where Core ML may run the model: the Neural Engine, with the CPU for anything it can't run.
+    /// Not `.all`, in the Simulator either. The Simulator's Core ML has no GPU engine ("Espresso
+    /// compiled without MPSGraph engine"), so `.all` there falls back to a slower CPU path: 209 ms
+    /// a frame against 67 ms (10 s clip, iPhone 18 Pro Simulator, iOS 27.0). On a Mac, `.all`
+    /// places the model on the Neural Engine just as this does, with identical detections and no
+    /// speed-up. `vantage-analyze --compute-units` compares them.
+    public static let defaultComputeUnits: MLComputeUnits = .cpuAndNeuralEngine
+
+    public init(url: URL, computeUnits: MLComputeUnits = Detector.defaultComputeUnits) throws {
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .cpuAndNeuralEngine
+        configuration.computeUnits = computeUnits
         let model = try MLModel(contentsOf: url, configuration: configuration)
         guard let constraint = model.modelDescription.inputDescriptionsByName["image"]?.imageConstraint,
               constraint.pixelsWide == constraint.pixelsHigh else {

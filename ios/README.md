@@ -210,7 +210,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-Core ML runs on CPU in the simulator, so timings there are not representative.
+Core ML runs on CPU in the simulator, so timings there are not representative: a 1080p frame
+takes several times as long as on a Mac's Neural Engine. Requesting `.all` doesn't bring in the
+Mac's GPU there; the Simulator's Core ML has no GPU engine, and `.all` falls back to a slower CPU
+path, three times slower again (209 ms a frame against 67 ms on a 10 s clip), so the app asks for
+`.cpuAndNeuralEngine` everywhere.
 Debug builds accept launch arguments for screenshot checks without UI interaction. Each fires at
 most once per launch, so signing out and back in during a check doesn't trigger it again, and
 none of them exist in Release builds:
@@ -251,6 +255,11 @@ cd ios/VantageKit
 swift run -c release --scratch-path ~/Library/Caches/VantageKit-build vantage-analyze \
   ../../artifacts/yolo26n-1280/VantageDetector.mlpackage ../../assets/sideview.MOV /tmp/sideview.jsonl
 ```
+
+`--compute-units all` (or `cpuAndGPU`, `cpuOnly`) before the model runs it where else Core ML may;
+the default is the app's `.cpuAndNeuralEngine`. On an M-series Mac, `all` gives identical
+detections at the same speed (it places the model on the Neural Engine too); `cpuAndGPU` changes
+them, as GPU arithmetic differs.
 
 Regenerate tracker parity fixtures after changing either tracker (from the repository root):
 

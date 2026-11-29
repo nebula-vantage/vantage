@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import CoreML
 import Foundation
 
 public struct AnalysisResult: Sendable {
@@ -36,8 +37,9 @@ public actor VideoAnalyzer {
     /// Writes one `FrameDetections` JSON line per decoded frame to `destination`.
     /// The file is removed if analysis fails or is cancelled.
     public func analyze(video: URL, model: URL, destination: URL,
-                 progress: @Sendable (Double) async -> Void) async throws -> AnalysisResult {
-        let detector = try Detector(url: model)
+                        computeUnits: MLComputeUnits = Detector.defaultComputeUnits,
+                        progress: @Sendable (Double) async -> Void) async throws -> AnalysisResult {
+        let detector = try Detector(url: model, computeUnits: computeUnits)
         let asset = AVURLAsset(url: video)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
             throw AnalysisError.message("This file has no video in it. Choose another video.")
