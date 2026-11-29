@@ -1628,8 +1628,8 @@ async function submitQuestion(raw, options) {
 // play, the button comes back so a copy can stand in.
 function syncVideoButton() {
   const session = state.session;
-  $("video-button").hidden =
-    !session || session.id === "demo" || (Boolean(session.video_url) && !state.videoFailed);
+  const ownRecording = Boolean(session?.video_url) && !state.videoFailed && !state.videoURL;
+  $("video-button").hidden = !session || session.id === "demo" || ownRecording;
 }
 
 function clearVideo() {
@@ -1668,6 +1668,7 @@ function setVideo(url, local) {
   $("video-empty").hidden = true;
   $("video-container").hidden = false;
   $("video-button").textContent = "Change video";
+  syncVideoButton();
   $("video-status").textContent = local
     ? "Local video · match it to this analysis for accurate timestamps."
     : "Session video · timestamps match the analyzed recording.";
