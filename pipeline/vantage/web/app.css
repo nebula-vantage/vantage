@@ -942,7 +942,8 @@ polyline.calibration-outline { fill: none; }
 .replay-toggle[data-replay-toggle="footage"][aria-pressed="true"] > span { background: #d6dccb; }
 .replay-toggle[aria-pressed="false"] { color: #94a28f; }
 .replay-small { min-height: 30px; padding: 4px 10px; border: 1px solid #3f5547; border-radius: 6px; background: transparent; color: #d6dccb; font-family: var(--font-mono); font-size: 12px; }
-.replay-small:hover { background: #2c4538; }
+.replay-small:not(:disabled, [aria-disabled="true"]):hover { background: #2c4538; }
+.replay-small:disabled, .replay-small[aria-disabled="true"] { opacity: .45; cursor: default; }
 .replay-label { color: #d6dccb; font-family: var(--font-mono); font-size: 11px; letter-spacing: 1.3px; text-transform: uppercase; }
 .perspective-note { position: absolute; top: -50px; right: 22px; z-index: 2; display: flex; align-items: center; gap: 14px; padding: 13px 22px 13px 16px; background: #efede4; color: #17231d; box-shadow: 0 12px 24px -18px #17231d; font-family: var(--font-display); font-size: 16px; line-height: 1.25; transform: rotate(3deg); pointer-events: none; }
 .perspective-note .icon { width: 30px; height: 30px; color: #b8501f; stroke-width: 1.8; }
