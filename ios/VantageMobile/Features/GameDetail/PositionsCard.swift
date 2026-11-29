@@ -87,7 +87,8 @@ struct PositionsCard: View {
             HStack(spacing: Theme.Spacing.l) { legendItems }
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) { legendItems }
         }
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Zones, darkest to lightest: kitchen line, transition, baseline")
     }
 
     @ViewBuilder
@@ -175,7 +176,8 @@ private struct HeatKey: View {
         }
         .font(Theme.Fonts.footnote)
         .foregroundStyle(Theme.Colors.inkSecondary)
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Heat map key: the stronger the colour, the more time players stood there")
     }
 }
 

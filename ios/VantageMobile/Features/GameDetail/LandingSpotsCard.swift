@@ -116,10 +116,13 @@ struct LandingSpotsCard: View {
                         }
                     }
                 }
-                // Room for the glass's shadow, which the scroll view would otherwise clip.
+                // Room for the glass's rim and shadow, which the scroll view would otherwise clip;
+                // the scroll view gives the sides back so the chips line up with the card's text.
                 .padding(.vertical, Theme.Spacing.xs)
+                .padding(.horizontal, Theme.Spacing.xs)
             }
         }
+        .padding(.horizontal, -Theme.Spacing.xs)
     }
 
     private var court: some View {
@@ -203,7 +206,8 @@ struct LandingSpotsCard: View {
             legendItem("Outside") { LandingMark(call: .out, uncertain: false, selected: false) }
             legendItem("Close call") { LandingMark(call: .inBounds, uncertain: true, selected: false) }
         }
-        .accessibilityHidden(true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Legend: inside is a filled dot, outside a ring, a close call a pale dot")
     }
 
     private func legendItem(_ title: String, @ViewBuilder mark: () -> some View) -> some View {
