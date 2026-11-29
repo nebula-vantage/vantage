@@ -262,6 +262,13 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .page-header h1 { margin: 0 0 6px; font-size: 44px; font-weight: 800; letter-spacing: -1.6px; line-height: 1.1; }
 .page-header p { margin: 0; color: var(--muted); font-size: 15px; }
 .export-control { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+/* Beside the game's actions the title keeps at least 400 px. When the actions don't fit next to
+   it (a tablet, or a game page with more actions), they wrap onto their own line below the
+   title instead of squeezing it into a narrow column. Phones stack them already. */
+@media (min-width: 761px) {
+  .page-header { flex-wrap: wrap; row-gap: 16px; }
+  .page-header > div:first-child { flex: 1 1 0; min-width: min(100%, 400px); }
+}
 .export-control select { max-width: 128px; min-height: 44px; padding: 8px; border: 0; background: transparent; color: var(--muted); font-size: 13px; }
 .delete-button { padding-left: 4px; font-size: 13px; }
 .delete-button:hover { color: var(--error); }
