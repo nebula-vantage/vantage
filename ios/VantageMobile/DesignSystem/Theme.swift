@@ -238,10 +238,6 @@ extension View {
             .foregroundStyle(color)
     }
 
-    /// Keeps white text readable over a photo, as the web's `text-shadow: 0 1px 3px #000`.
-    func shadowOverPhoto() -> some View {
-        shadow(color: Theme.Colors.scrim, radius: 3, y: 1)
-    }
 }
 
 private extension Color {
