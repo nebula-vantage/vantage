@@ -117,9 +117,23 @@ final class RunImporter {
                 notice = "Analysis cancelled."
             } catch {
                 store.discard(id)
-                notice = error.localizedDescription
+                notice = Self.message(for: error)
             }
         }
+    }
+
+    /// What went wrong, in words people can act on. The analyzer's own errors already are;
+    /// AVFoundation's aren't ("Cannot Open" for a file that isn't a video), nor is a full disk's.
+    nonisolated static func message(for error: Error) -> String {
+        if let error = error as? AnalysisError { return error.localizedDescription }
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError {
+            return "There isn't enough space on this iPhone to import this video. Free up some space and try again."
+        }
+        if error.domain == AVFoundationErrorDomain {
+            return "This file couldn't be opened as a video. Choose another video."
+        }
+        return "This video couldn't be analyzed. \(error.localizedDescription)"
     }
 
     /// When a video was recorded, from its metadata (Photos' creation date travels in the file);
