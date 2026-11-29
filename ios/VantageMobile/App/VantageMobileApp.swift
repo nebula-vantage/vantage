@@ -36,8 +36,6 @@ struct VantageMobileApp: App {
             }
             .animation(.default, value: accounts.status)
             .tint(Theme.Colors.ink)
-            // The palette is light-only for the MVP.
-            .preferredColorScheme(.light)
             // A launch before the first unlock after a restart can't read the account or the games yet.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 reloadUnreadable()
