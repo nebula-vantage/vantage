@@ -81,7 +81,7 @@ h1, h2, h3 { font-family: var(--display); }
 .hero-copy > .eyebrow { display: flex; align-items: center; gap: 9px; margin-bottom: 26px; }
 h1 { font-size: clamp(62px, 6.4vw, 88px); font-weight: 700; line-height: .99; letter-spacing: -4.7px; }
 h1 > span { color: var(--orange); }
-.hero-description { max-width: 390px; font-size: 17px; line-height: 1.75; color: var(--muted); margin-top: 28px; }
+.hero-description { max-width: 440px; font-size: 16px; line-height: 1.72; color: var(--muted); margin-top: 26px; }
 .hero-actions { display: flex; flex-wrap: wrap; gap: 25px; align-items: center; margin-top: 29px; }
 .availability { display: flex; align-items: center; gap: 7px; margin-top: 21px; font-size: 10px; color: var(--muted); }
 .availability .icon { width: 14px; height: 17px; }
