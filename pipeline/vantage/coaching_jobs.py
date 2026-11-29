@@ -536,16 +536,22 @@ class AnalysisJobs:
         try:
             process.start()
             send.close()
+
+            def ended():
+                # The pipe closes as the process dies, a moment before its exit code is known.
+                process.join(5)
+                return RuntimeError(f"Analysis process exited ({process.exitcode}).")
+
             while True:
                 self._check_cancel(job)
                 if not receive.poll(0.2):
                     if not process.is_alive() and not receive.poll():
-                        raise RuntimeError(f"Analysis process exited ({process.exitcode}).")
+                        raise ended()
                     continue
                 try:
                     message = receive.recv()
                 except EOFError as exc:
-                    raise RuntimeError(f"Analysis process exited ({process.exitcode}).") from exc
+                    raise ended() from exc
                 if message[0] == "progress":
                     progress(*message[1:])
                 elif message[0] == "done":
