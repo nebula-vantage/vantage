@@ -2789,6 +2789,12 @@ function acceptAnalysisJob(job, autoOpen = true) {
       $("corner-" + index + "-x").max = String(job.video.width - 1);
       $("corner-" + index + "-y").max = String(job.video.height - 1);
     }
+    const maxTime = Math.max(0, Math.floor((job.video.duration_s || 0) * 2) / 2);
+    $("calibration-frame-time").max = String(maxTime || 1);
+    $("calibration-frame-time").value = "0";
+    $("calibration-frame-time").disabled = maxTime <= 0;
+    $("calibration-frame-label").textContent = "0:00";
+    $("calibration-frame").style.aspectRatio = `${job.video.width} / ${job.video.height}`;
     $("analysis-preview").src =
       `/api/analysis/${encodeURIComponent(job.id)}/preview`;
   }
@@ -2997,21 +3003,63 @@ function validCorner(point, video) {
     point[1] < video.height
   );
 }
+function segmentsCross(a, b, c, d) {
+  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+function calibrationOrderIssue(corners, video) {
+  if (!corners.every((point) => validCorner(point, video))) return "";
+  for (let i = 0; i < 4; i++) {
+    for (let j = i + 1; j < 4; j++) {
+      if (Math.hypot(corners[i][0] - corners[j][0], corners[i][1] - corners[j][1]) < 10) {
+        return "Two corners sit on the same spot. Place each mark on a distinct outer court corner.";
+      }
+    }
+  }
+  if (segmentsCross(corners[0], corners[1], corners[2], corners[3]) ||
+      segmentsCross(corners[1], corners[2], corners[3], corners[0])) {
+    return "Corners cross over each other. Click around the outer perimeter in order: 1 near-left → 2 near-right → 3 far-right → 4 far-left.";
+  }
+  return "";
+}
+
 function renderCalibration() {
   const job = analysis.job;
   if (job?.status !== "awaiting_calibration" || !job.video) return;
   const video = job.video;
+  $("calibration-loading").hidden = analysis.previewReady;
   const next = analysis.corners.findIndex(
     (point) => !validCorner(point, video),
   );
-  $("calibration-instruction").textContent =
-    next === -1
+  const issue = next === -1 ? calibrationOrderIssue(analysis.corners, video) : "";
+  $("calibration-warning").textContent = issue;
+  $("calibration-warning").hidden = !issue;
+  document.querySelectorAll("[data-corner-step]").forEach((pill) => {
+    const idx = Number(pill.dataset.cornerStep);
+    const done = validCorner(analysis.corners[idx], video);
+    const stateName = done ? "done" : idx === next ? "active" : "pending";
+    pill.dataset.state = stateName;
+    pill.querySelector("span").textContent = done ? "✓" : String(idx + 1);
+  });
+  document.querySelectorAll("[data-mini-corner]").forEach((dot) => {
+    const idx = Number(dot.dataset.miniCorner);
+    const done = validCorner(analysis.corners[idx], video);
+    dot.dataset.state = done ? "done" : idx === next ? "active" : "pending";
+  });
+  $("calibration-instruction").textContent = issue
+    ? "Drag the corners so the outline traces the outer court, or start again with Reset."
+    : next === -1
       ? "All four corners selected. Drag a corner to adjust it, then run analysis."
       : `Select corner ${next + 1}: ${CORNER_NAMES[next]}.`;
   $("calibration-video-meta").textContent =
     `${video.width} × ${video.height} · ${time(video.duration_s)} · ${Number(video.fps).toFixed(1)} fps`;
   $("analysis-start").disabled =
-    next !== -1 || !analysis.previewReady || analysis.actionBusy;
+    next !== -1 || Boolean(issue) || !analysis.previewReady || analysis.actionBusy;
   $("analysis-start").textContent = analysis.actionBusy
     ? "Starting analysis…"
     : "Run analysis";
@@ -3033,7 +3081,7 @@ function renderCalibration() {
       "points",
       points.map((point) => point.join(",")).join(" "),
     );
-    outline.setAttribute("class", "calibration-outline");
+    outline.setAttribute("class", issue ? "calibration-outline is-invalid" : "calibration-outline");
     nodes.push(outline);
   }
   const radius = Math.max(video.width, video.height) * 0.013;
@@ -3071,7 +3119,8 @@ async function startVideoAnalysis() {
     job?.status !== "awaiting_calibration" ||
     analysis.actionBusy ||
     !analysis.previewReady ||
-    !analysis.corners.every((point) => validCorner(point, job.video))
+    !analysis.corners.every((point) => validCorner(point, job.video)) ||
+    Boolean(calibrationOrderIssue(analysis.corners, job.video))
   )
     return;
   invalidateAnalysisRequests();
@@ -3331,6 +3380,20 @@ $("calibration-undo").addEventListener("click", () => {
 $("calibration-reset").addEventListener("click", () => {
   analysis.corners = [null, null, null, null];
   writeCornerInputs();
+});
+let previewSeekTimer = null;
+$("calibration-frame-time").addEventListener("input", (event) => {
+  const seconds = Number(event.target.value) || 0;
+  $("calibration-frame-label").textContent = time(seconds);
+  clearTimeout(previewSeekTimer);
+  previewSeekTimer = setTimeout(() => {
+    const job = analysis.job;
+    if (job?.status !== "awaiting_calibration") return;
+    analysis.previewReady = false;
+    renderCalibration();
+    const query = seconds > 0 ? `?at=${encodeURIComponent(seconds.toFixed(1))}` : "";
+    $("analysis-preview").src = `/api/analysis/${encodeURIComponent(job.id)}/preview${query}`;
+  }, 140);
 });
 $("analysis-start").addEventListener("click", startVideoAnalysis);
 $("analysis-cancel").addEventListener("click", cancelVideoAnalysis);

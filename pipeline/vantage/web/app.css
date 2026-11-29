@@ -735,21 +735,44 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .calibration-heading h3 { margin: 0 0 5px; font-size: 18px; }
 .calibration-heading p { margin: 0; color: var(--muted); font-size: 14px; }
 .calibration-tools { display: flex; gap: 8px; flex: 0 0 auto; }
-.calibration-order { margin: 12px 0 16px; color: var(--muted); font-size: 12px; }
-.calibration-frame { position: relative; overflow: hidden; border-radius: 14px; background: var(--video); }
-#analysis-preview { display: block; width: 100%; height: auto; min-height: 80px; }
-.calibration-overlay { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.calibration-guide { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 0 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 13px; background: white; }
+.calibration-step-pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.calibration-step-pills li { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 600; background: var(--bg); }
+.calibration-step-pills li span { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--track); color: var(--ink); font-family: var(--font-mono); font-size: 10px; }
+.calibration-step-pills li[data-state="active"] { border-color: var(--accent); background: #fff6f1; color: var(--ink); }
+.calibration-step-pills li[data-state="active"] span { background: var(--accent); color: white; }
+.calibration-step-pills li[data-state="done"] { border-color: #b7dfd9; background: #f2fbf9; color: var(--positive); }
+.calibration-step-pills li[data-state="done"] span { background: var(--positive); color: white; }
+.calibration-mini-court { width: 132px; height: 74px; flex: 0 0 auto; overflow: visible; }
+.calibration-mini-court g circle { fill: #293844; stroke: #8aa0ae; stroke-width: 1.2; }
+.calibration-mini-court g text { fill: #dce4ea; font-family: var(--font-mono); font-size: 7.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.calibration-mini-court g[data-state="active"] circle { fill: var(--accent); stroke: white; stroke-width: 1.6; }
+.calibration-mini-court g[data-state="active"] text { fill: white; }
+.calibration-mini-court g[data-state="done"] circle { fill: var(--positive); stroke: white; }
+.calibration-mini-court g[data-state="done"] text { fill: white; }
+.calibration-mini-cam { fill: var(--muted); font-family: var(--font-mono); font-size: 6.5px; letter-spacing: .8px; text-anchor: middle; }
+.calibration-warning { margin: 0 0 12px; }
+.calibration-frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: var(--video); }
+.calibration-loading { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ink-on-dark); font-size: 13px; background: var(--video); }
+.calibration-loading .loading-ring { border-color: #364552; border-top-color: white; }
+#analysis-preview { position: relative; z-index: 2; display: block; width: 100%; height: 100%; object-fit: contain; }
+.calibration-overlay { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
 .calibration-overlay.is-dragging { cursor: grabbing; }
 /* The loupe: the frame at 3x around the pointer while a corner is placed or dragged. */
-.calibration-loupe { position: absolute; top: 0; left: 0; z-index: 2; border: 2px solid #fff; border-radius: 50%; background-color: var(--video); background-repeat: no-repeat; box-shadow: 0 12px 30px -12px #000000b0, 0 0 0 1px #0f141a40; pointer-events: none; }
+.calibration-loupe { position: absolute; top: 0; left: 0; z-index: 4; border: 2px solid #fff; border-radius: 50%; background-color: var(--video); background-repeat: no-repeat; box-shadow: 0 12px 30px -12px #000000b0, 0 0 0 1px #0f141a40; pointer-events: none; }
 .calibration-loupe::before, .calibration-loupe::after { position: absolute; top: 50%; left: 50%; content: ""; background: #7ee2c9; box-shadow: 0 0 0 1px #0f141a80; transform: translate(-50%, -50%); }
 .calibration-loupe::before { width: 2px; height: 22px; }
 .calibration-loupe::after { width: 22px; height: 2px; }
 .calibration-outline { fill: #0f766e25; stroke: #7ee2c9; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.calibration-outline.is-invalid { fill: #9d302724; stroke: #f28b82; stroke-dasharray: 6 4; }
 polyline.calibration-outline { fill: none; }
 .calibration-point { fill: #0f141a; stroke: white; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .calibration-point-label { fill: white; font-family: var(--font-body); font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-.calibration-video-meta { margin: 10px 0 14px; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.calibration-meta-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 10px 0 14px; }
+.calibration-video-meta { margin: 0; font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+.calibration-scrubber { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+.calibration-scrubber label { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.calibration-scrubber input[type="range"] { width: 150px; accent-color: var(--ink); cursor: pointer; }
 .calibration-coordinates { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); margin-bottom: 18px; padding-bottom: 4px; }
 .calibration-coordinates summary { min-height: 44px; padding: 12px 0; cursor: pointer; color: var(--ink); font-size: 13px; font-weight: 500; }
 .calibration-coordinates p { color: var(--muted); font-size: 12px; }
