@@ -648,7 +648,10 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .analysis-banner strong { font-size: 15px; }
 .analysis-banner p { margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .analysis-banner .button { flex-shrink: 0; }
-.analysis-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
+/* Heights are a share of the panel's own container (the visible viewport), not 100dvh: on iPhone
+   Safari 100dvh is taller than the area a fixed panel can use, so the centred panel ran under the
+   status bar and the floating toolbar. */
+.analysis-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100% - 48px); padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
 /* The upload panel fades in and settles from 97%, then leaves faster than it came, over a lighter
    scrim that keeps the page readable behind it (Action's dialog: black 25%, a 1 px blur). */
 .analysis-dialog {
@@ -757,7 +760,7 @@ polyline.calibration-outline { fill: none; }
 .analysis-dialog-footer .text-button { flex: 0 0 auto; }
 @keyframes analysis-indeterminate { to { background-position: -200% 0; } }
 @media (max-width: 760px) {
-  .analysis-dialog { padding: 20px; border-radius: 18px; max-height: calc(100dvh - 24px); }
+  .analysis-dialog { padding: 20px; border-radius: 18px; max-height: calc(100% - 24px); }
   .analysis-dialog-header h2 { font-size: 27px; }
   .analysis-banner { align-items: flex-start; padding: 16px; gap: 12px; }
   .analysis-banner .button { font-size: 12px; padding: 10px 12px; }
