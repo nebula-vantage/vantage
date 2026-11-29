@@ -280,9 +280,9 @@ class CoachingHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def _file(self, path, content_type, ranges=False):
+    def _file(self, path, content_type, ranges=False, status=200):
         size = path.stat().st_size
-        start, end, status = 0, size - 1, 200
+        start, end = 0, size - 1
         requested = self.headers.get("Range") if ranges else None
         if requested:
             match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
@@ -437,6 +437,10 @@ class CoachingHandler(BaseHTTPRequestHandler):
                             "image/png" if media.suffix == ".png" else "video/mp4",
                             ranges=True,
                         )
+            if not path.startswith(("/api/", "/media/")):
+                # A mistyped or old link opens the app, still as a 404, so it can say "This game
+                # link is not valid" with a way back to Games instead of showing JSON.
+                return self._file(WEB_ROOT / "index.html", "text/html; charset=utf-8", status=404)
             self._json({"error": "This session or file is unavailable."}, 404)
         except (BrokenPipeError, ConnectionResetError):
             pass

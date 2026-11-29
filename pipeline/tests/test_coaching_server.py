@@ -133,6 +133,15 @@ class CoachingServerTests(unittest.TestCase):
             "/app.js/../coaching_ai.py",
         ):
             self.assertEqual(self.request("GET", path)[0], 404)
+        # A mistyped page link opens the app (which explains it), still as a 404; files and API
+        # paths never fall back to it.
+        status, body, headers = self.request("GET", "/games/not-a-game")
+        self.assertEqual(status, 404)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn(b'src="/app.js"', body)
+        status, body, headers = self.request("GET", "/api/not-a-route")
+        self.assertEqual(status, 404)
+        self.assertIn("application/json", headers["Content-Type"])
 
     def test_rejects_cross_origin_and_dns_rebinding(self):
         for headers in (

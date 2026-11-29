@@ -138,7 +138,10 @@ function authKind() {
 // Only Vantage's own pages are valid places to return to after signing in.
 function safeNext(path) {
   const clean = typeof path === "string" ? path.replace(/(.)\/$/, "$1") : "";
-  return /^\/(?:games(?:\/[a-z0-9]+(?:\/(?:coaching|replay))?)?|account)$/.test(clean) ? clean : "/games";
+  if (/^\/(?:games(?:\/[a-z0-9]+(?:\/(?:coaching|replay))?)?|account)$/.test(clean)) return clean;
+  // A game link with a section that doesn't exist (an old or mistyped one) opens the game.
+  const game = /^\/games\/([a-z0-9]+)\//.exec(clean);
+  return game ? `/games/${game[1]}` : "/games";
 }
 
 function fieldError(prefix, field, message) {
@@ -468,6 +471,7 @@ function applyAppLayout() {
     : state.routeError ? "Game unavailable" : name;
   // The sample's name already says so; other synthetic games carry a badge.
   $("demo-badge").hidden = !ready || !state.session.is_demo || state.session.id === "demo";
+  $("page-description").hidden = Boolean(state.routeError);
   $("page-description").textContent = home
     ? "Your game. A clearer picture. A next step."
     : accountPage ? "Your profile, your password, and where your games are saved."
