@@ -19,11 +19,11 @@ from vantage.coaching import build_report
 from vantage.coaching_jobs import (
     MAX_DURATION_S,
     MAX_UPLOAD_BYTES,
+    STALE_UPLOAD_S,
     AnalysisJobs,
     UploadError,
     _read_video,
     size_label,
-    STALE_UPLOAD_S,
 )
 from vantage.config import CONFIG
 from vantage.court import load_calibration
@@ -441,6 +441,7 @@ class UploadLimitTests(unittest.TestCase):
         self.assertEqual(size_label(512 * 1024**2), "512 MB")
         self.assertEqual(size_label(int(1.5 * 1024**3)), "1.5 GB")
 
+
 class PipelineConfigTests(unittest.TestCase):
     def test_higher_detection_resolution_only_with_a_gpu(self):
         from vantage.coaching_jobs import _pipeline_config
@@ -465,6 +466,7 @@ class PipelineConfigTests(unittest.TestCase):
                 ),
                 expected,
             )
+
 
 class StaleUploadTests(unittest.TestCase):
     def test_a_new_server_removes_old_abandoned_uploads_only(self):

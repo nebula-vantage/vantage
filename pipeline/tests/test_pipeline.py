@@ -43,6 +43,7 @@ class CrowdDetector(FakeDetector):
             ],
         )
 
+
 class BatchingDetector(FakeDetector):
     """FakeDetector's frames, delivered through process_batch, noting each batch's size."""
 

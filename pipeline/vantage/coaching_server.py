@@ -190,6 +190,7 @@ class SessionLibrary:
             target.unlink(missing_ok=True)
         stats_path = directory / "stats.json"
         return _game_name(read_stats(stats_path), directory, stats_path)
+
     def delete(self, session_id: str) -> bool:
         """Remove a saved game's folder (its video, analysis and coaching) from the library, as the
         iPhone's Delete does. False when there's no such game."""

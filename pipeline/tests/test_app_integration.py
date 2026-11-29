@@ -215,6 +215,7 @@ class AppIntegrationTests(unittest.TestCase):
         )
         self.assertEqual(outside.read_text(), "keep me")
         self.assertFalse((self.run / "name.json").is_symlink())
+
     def test_a_saved_game_can_be_deleted(self):
         self.assertEqual(
             self.post_json(f"/api/sessions/{self.sid}/delete", {}), (200, {"deleted": True})
