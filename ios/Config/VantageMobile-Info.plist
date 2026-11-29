@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Merged with the keys the build settings generate (GENERATE_INFOPLIST_FILE). Only what has no
+     build setting lives here: the launch screen's colour, the page background in light and dark
+     (Assets.xcassets/LaunchBackground), so a cold launch doesn't flash white. -->
+<dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+</dict>
+</plist>
