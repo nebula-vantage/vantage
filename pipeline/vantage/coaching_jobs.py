@@ -31,7 +31,9 @@ from vantage.game_names import game_name
 from vantage.main import run_pipeline
 from vantage.video_input import prepare_video
 
-MAX_UPLOAD_BYTES = 512 * 1024 * 1024
+# Phones record about 60 MB a minute at 1080p30 and 90 MB at 1080p60 (HEVC), so a whole
+# 20-minute game is 1.2 to 1.8 GB. MAX_DURATION_S and MAX_FRAMES bound the work; this bounds disk.
+MAX_UPLOAD_BYTES = 4 * 1024**3
 MAX_DURATION_S = 20 * 60
 MAX_FRAMES = 72_000
 MAX_PIXELS = 4096 * 2160
@@ -62,6 +64,11 @@ class _Job:
     busy: bool = False
     synthetic: bool = False
     last_saved: float = 0
+
+
+def size_label(size: int) -> str:
+    """'4 GB' or '512 MB', as the upload limit is shown."""
+    return f"{size / 1024**3:g} GB" if size >= 1024**3 else f"{size // 1024**2} MB"
 
 
 def _model_path():
@@ -187,7 +194,7 @@ class AnalysisJobs:
             or not isinstance(length, int)
             or not 0 < length <= MAX_UPLOAD_BYTES
         ):
-            raise UploadError("Choose a nonempty video up to 512 MB.")
+            raise UploadError(f"Choose a nonempty video up to {size_label(MAX_UPLOAD_BYTES)}.")
         configuration = self.config()
         if not configuration["analysis_available"]:
             raise UploadError(configuration["analysis_error"])
