@@ -763,6 +763,8 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .calibration-step-pills li[data-state="active"] span { background: var(--accent); color: white; }
 .calibration-step-pills li[data-state="done"] { border-color: var(--positive-soft); background: var(--positive-surface); color: var(--positive); }
 .calibration-step-pills li[data-state="done"] span { background: var(--positive); color: var(--on-ink); }
+.calibration-step-pills li[data-state="invalid"] { border-color: var(--error-line); background: var(--error-surface); color: var(--error); }
+.calibration-step-pills li[data-state="invalid"] span { background: var(--error); color: var(--on-ink); font-family: var(--font-body); font-weight: 700; }
 .calibration-mini-court { width: 132px; height: 74px; flex: 0 0 auto; overflow: visible; }
 .calibration-mini-court g circle { fill: #293844; stroke: #8aa0ae; stroke-width: 1.2; }
 .calibration-mini-court g text { fill: #dce4ea; font-family: var(--font-mono); font-size: 7.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
@@ -770,6 +772,8 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .calibration-mini-court g[data-state="active"] text { fill: white; }
 .calibration-mini-court g[data-state="done"] circle { fill: var(--positive); stroke: white; }
 .calibration-mini-court g[data-state="done"] text { fill: var(--on-ink); }
+.calibration-mini-court g[data-state="invalid"] circle { fill: var(--error); stroke: white; }
+.calibration-mini-court g[data-state="invalid"] text { fill: var(--on-ink); }
 .calibration-mini-cam { fill: var(--muted); font-family: var(--font-mono); font-size: 6.5px; letter-spacing: .8px; text-anchor: middle; }
 .calibration-warning { margin: 0 0 12px; }
 .calibration-frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: var(--video); }

@@ -3322,20 +3322,27 @@ function segmentsCross(a, b, c, d) {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
-function calibrationOrderIssue(corners, video) {
-  if (!corners.every((point) => validCorner(point, video))) return "";
+// What's wrong with four placed corners, and which of them it's about (the step pills and the
+// mini court flag those), or null.
+function calibrationProblem(corners, video) {
+  if (!corners.every((point) => validCorner(point, video))) return null;
   for (let i = 0; i < 4; i++) {
     for (let j = i + 1; j < 4; j++) {
       if (Math.hypot(corners[i][0] - corners[j][0], corners[i][1] - corners[j][1]) < 10) {
-        return "Two corners sit on the same spot. Place each mark on a distinct outer court corner.";
+        return { corners: [i, j],
+          text: "Two corners sit on the same spot. Place each mark on a distinct outer court corner." };
       }
     }
   }
   if (segmentsCross(corners[0], corners[1], corners[2], corners[3]) ||
       segmentsCross(corners[1], corners[2], corners[3], corners[0])) {
-    return "Corners cross over each other. Click around the outer perimeter in order: 1 near-left → 2 near-right → 3 far-right → 4 far-left.";
+    return { corners: [0, 1, 2, 3],
+      text: "Corners cross over each other. Click around the outer perimeter in order: 1 near-left → 2 near-right → 3 far-right → 4 far-left." };
   }
-  return "";
+  return null;
+}
+function calibrationOrderIssue(corners, video) {
+  return calibrationProblem(corners, video)?.text || "";
 }
 
 function renderCalibration() {
@@ -3346,20 +3353,26 @@ function renderCalibration() {
   const next = analysis.corners.findIndex(
     (point) => !validCorner(point, video),
   );
-  const issue = next === -1 ? calibrationOrderIssue(analysis.corners, video) : "";
+  const problem = next === -1 ? calibrationProblem(analysis.corners, video) : null;
+  const issue = problem?.text || "";
   $("calibration-warning").textContent = issue;
   $("calibration-warning").hidden = !issue;
+  // A corner caught up in the problem is flagged, not ticked: four green ticks above the red
+  // warning said the marking was fine.
+  const cornerState = (idx) => problem?.corners.includes(idx) ? "invalid"
+    : validCorner(analysis.corners[idx], video) ? "done" : idx === next ? "active" : "pending";
   document.querySelectorAll("[data-corner-step]").forEach((pill) => {
     const idx = Number(pill.dataset.cornerStep);
-    const done = validCorner(analysis.corners[idx], video);
-    const stateName = done ? "done" : idx === next ? "active" : "pending";
+    const stateName = cornerState(idx);
     pill.dataset.state = stateName;
-    pill.querySelector("span").textContent = done ? "✓" : String(idx + 1);
+    pill.querySelector("span").textContent =
+      stateName === "invalid" ? "!" : stateName === "done" ? "✓" : String(idx + 1);
   });
   document.querySelectorAll("[data-mini-corner]").forEach((dot) => {
     const idx = Number(dot.dataset.miniCorner);
-    const done = validCorner(analysis.corners[idx], video);
-    dot.dataset.state = done ? "done" : idx === next ? "active" : "pending";
+    const stateName = cornerState(idx);
+    dot.dataset.state = stateName;
+    dot.querySelector("text").textContent = stateName === "invalid" ? "!" : String(idx + 1);
   });
   $("calibration-instruction").textContent = issue
     ? "Drag the corners so the outline traces the outer court, or start again with Reset."
