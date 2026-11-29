@@ -1,8 +1,9 @@
 import SwiftUI
 import VantageKit
 
-/// The game's video with the detection overlays, in a rounded card: tap to play or pause,
-/// with the length and the ball-tracked trust signal as badges.
+/// The game's video with the detection overlays, in a rounded card: tap it to play or pause, or
+/// use the row under it to scrub, see the time and slow it down for a closer look. The
+/// ball-tracked trust signal is a badge on the video.
 struct GameVideoCard: View {
     let run: AnalysisRun
     let videoURL: URL
@@ -13,19 +14,24 @@ struct GameVideoCard: View {
     /// import progress), and each init would otherwise build and drop a whole AVPlayer.
     @State private var controller: PlaybackController?
     @State private var timeline: DetectionTimeline?
+    /// Where the scrubber is while it's being dragged.
+    @State private var scrubTime: Double?
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private var trackedText: String { "\(Format.percent(trackedFraction)) of frames tracked" }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             if let controller {
                 video(controller)
+                controls(controller)
             } else {
                 Theme.Colors.videoBackground.aspectRatio(run.videoAspectRatio, contentMode: .fit)
             }
         }
         .background(Theme.Colors.videoBackground)
         .clipShape(.rect(cornerRadius: Theme.Radius.card, style: .continuous))
+        .modifier(FitsScreenHeight(enabled: verticalSizeClass == .compact))
         .task {
             if controller == nil { controller = PlaybackController(url: videoURL) }
             await loadTimeline()
@@ -46,13 +52,9 @@ struct GameVideoCard: View {
                         .background(Theme.Colors.surface, in: .circle)
                 }
             }
-            .overlay(alignment: .bottom) {
-                HStack {
-                    badge(Format.duration(run.durationSeconds), color: Theme.Colors.surface)
-                    Spacer(minLength: Theme.Spacing.s)
-                    badge(trackedText, color: Theme.Colors.positiveOnDark)
-                }
-                .padding(Theme.Spacing.m)
+            .overlay(alignment: .bottomTrailing) {
+                badge(trackedText, color: Theme.Colors.positiveOnDark)
+                    .padding(Theme.Spacing.m)
             }
             // Chrome drawn over the video stops growing before it covers the picture; VoiceOver
             // still reads the full text.
@@ -61,10 +63,69 @@ struct GameVideoCard: View {
             .onTapGesture { controller.togglePlay() }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(controller.isPlaying ? "Pause video" : "Play video")
-            .accessibilityValue("\(Format.duration(run.durationSeconds)), \(trackedText)")
+            .accessibilityValue(trackedText)
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { controller.togglePlay() }
     }
+
+    /// Play or pause, a scrubber, the time and the speed, on the card's dark panel as on the web's
+    /// replay.
+    private func controls(_ controller: PlaybackController) -> some View {
+        let time = scrubTime ?? controller.currentTime
+        let length = controller.duration > 0 ? controller.duration : run.durationSeconds
+        return HStack(spacing: Theme.Spacing.s) {
+            Button { controller.togglePlay() } label: {
+                Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: Theme.Size.minTouch, height: Theme.Size.minTouch)
+            }
+            .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
+            Slider(value: Binding(
+                get: { time },
+                set: { value in
+                    scrubTime = value
+                    controller.seek(to: value, precise: false)
+                }), in: 0...max(length, 0.01)) { editing in
+                if !editing, let scrubTime {
+                    controller.seek(to: scrubTime, precise: true)
+                    self.scrubTime = nil
+                }
+            }
+            .tint(Theme.Colors.accent)
+            .accessibilityLabel("Position in video")
+            .accessibilityValue("\(Format.duration(time)) of \(Format.duration(length))")
+            Text("\(Format.duration(time)) / \(Format.duration(length))")
+                .font(Theme.Fonts.label)
+                .monospacedDigit()
+                .foregroundStyle(Theme.Colors.inkOnDark)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityHidden(true)
+            Menu {
+                ForEach(PlaybackController.rates, id: \.self) { rate in
+                    Button { controller.setRate(rate) } label: {
+                        if rate == controller.rate {
+                            Label(rateLabel(rate), systemImage: "checkmark")
+                        } else {
+                            Text(rateLabel(rate))
+                        }
+                    }
+                }
+            } label: {
+                Text(rateLabel(controller.rate))
+                    .font(Theme.Fonts.label)
+                    .monospacedDigit()
+                    .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
+            }
+            .accessibilityLabel("Playback speed")
+            .accessibilityValue(rateLabel(controller.rate))
+        }
+        .foregroundStyle(Theme.Colors.headingOnDark)
+        .padding(.horizontal, Theme.Spacing.s)
+        // Like the badges, the row stops growing before it crowds the scrubber out.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private func rateLabel(_ rate: Float) -> String { rate == 1 ? "1×" : String(format: "%g×", rate) }
 
     private func badge(_ text: String, color: Color) -> some View {
         Text(text)
@@ -85,5 +146,22 @@ struct GameVideoCard: View {
         timeline = try? await Task.detached(priority: .userInitiated) {
             try DetectionTimeline(contentsOf: url)
         }.value
+    }
+}
+
+/// Held sideways, a full-width video is taller than the screen, putting Play and the badges below
+/// it. In a compact height the card instead fits the screen's height, keeping the video's shape,
+/// centred.
+private struct FitsScreenHeight: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .containerRelativeFrame(.vertical) { height, _ in max(0, height - 2 * Theme.Spacing.xl) }
+                .frame(maxWidth: .infinity)
+        } else {
+            content
+        }
     }
 }
