@@ -288,7 +288,9 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 
 /* The recording has the same dark court treatment as the supplied game screens. */
 .video-card { position: relative; overflow: hidden; border-radius: var(--radius); background: var(--video); color: white; }
-.video-empty { position: relative; min-height: 300px; aspect-ratio: 16 / 8.2; isolation: isolate; }
+/* Full width, so a phone's minimum height doesn't widen it past its column (it was 468 px wide in a
+   358 px column, cutting off the right-hand badge and pushing Play off centre). */
+.video-empty { position: relative; width: 100%; min-height: 300px; aspect-ratio: 16 / 8.2; isolation: isolate; cursor: pointer; }
 .video-court { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
 .video-change-button {
   position: absolute;
