@@ -1291,7 +1291,10 @@ function setVideo(url, local) {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
   state.videoURL = local ? url : null;
   state.hasVideo = true;
-  $("session-video").src = url;
+  // iPhone Safari draws no frame for a video it has only loaded the metadata of, so the game's
+  // video showed as an empty dark box until played. Asking for a start a millisecond in (a media
+  // fragment, never sent to the server) makes it decode and show the first frame.
+  $("session-video").src = local ? url : `${url}#t=0.001`;
   $("video-empty").hidden = true;
   $("video-container").hidden = false;
   $("video-button").textContent = "Change video";
