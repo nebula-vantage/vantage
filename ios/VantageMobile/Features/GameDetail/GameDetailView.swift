@@ -3,20 +3,26 @@ import VantageKit
 
 /// One analyzed game: the video with overlays, then its stats. Stats come from `stats.json`;
 /// until the engine writes it they read "—", except the ball-tracked share the analyzer measures.
+/// Without a run it shows the sample game (`SampleGame`): its stats, and no video.
 struct GameDetailView: View {
-    let run: AnalysisRun
+    let run: AnalysisRun?
     let store: RunStore
 
     @State private var side = PlayerSide.you
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let stats = store.stats(for: run)
+        let stats = run.map { store.stats(for: $0) } ?? SampleGame.stats
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 header
-                GameVideoCard(run: run, videoURL: store.videoURL(for: run), detectionsURL: store.detectionsURL(for: run),
-                              trackedFraction: run.ballTrackedFraction(with: stats))
+                if let run {
+                    GameVideoCard(run: run, videoURL: store.videoURL(for: run),
+                                  detectionsURL: store.detectionsURL(for: run),
+                                  trackedFraction: run.ballTrackedFraction(with: stats))
+                } else {
+                    SampleVideoCard(stats: stats)
+                }
                 playerSection
                 matchSection(stats)
                 bouncesSection(stats)
@@ -26,15 +32,17 @@ struct GameDetailView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(Theme.Colors.background)
-        .navigationTitle(run.title)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
         #if DEBUG
         .toolbar {
-            // Developer tool: debug builds only.
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: GameRoute.debugPlayback(run)) {
-                    Label("Debug playback", systemImage: "ladybug")
+            // Developer tool: debug builds only, for games with a video.
+            if let run {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: GameRoute.debugPlayback(run)) {
+                        Label("Debug playback", systemImage: "ladybug")
+                    }
                 }
             }
         }
@@ -43,14 +51,16 @@ struct GameDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Pickleball · \(Format.analyzedDate(run.createdAt))").monoLabel()
-            Text(run.title)
+            Text(run.map { "Pickleball · \(Format.analyzedDate($0.createdAt))" } ?? SampleGame.eyebrow).monoLabel()
+            Text(title)
                 .font(Theme.Fonts.display)
                 .foregroundStyle(Theme.Colors.ink)
                 .lineLimit(3)
                 .accessibilityAddTraits(.isHeader)
         }
     }
+
+    private var title: String { run?.title ?? SampleGame.title }
 
     /// Per-player stats need player identification, which the analyzer doesn't do yet, so both
     /// sides read "—" for now.
@@ -78,7 +88,8 @@ struct GameDetailView: View {
                 StatTile(label: "Longest", value: Format.count(measured?.longestRally), unit: "shots"),
                 StatTile(label: "Shots", value: Format.count(measured?.shotCount)),
                 StatTile(label: "Avg speed", value: Format.speed(stats?.avgBallSpeedKmh), unit: Format.kmh),
-                StatTile(label: "Tracked", value: Format.percent(run.ballTrackedFraction(with: stats)),
+                StatTile(label: "Tracked",
+                         value: Format.percent(run?.ballTrackedFraction(with: stats) ?? stats?.quality.ballDetectionCoverage),
                          unit: "of frames"),
             ], columns: 3)
         }

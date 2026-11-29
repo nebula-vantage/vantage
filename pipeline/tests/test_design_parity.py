@@ -93,6 +93,13 @@ class DesignParityTests(unittest.TestCase):
                 self.assertEqual(light[web].lower(), swift[ios][0].lower(), "light")
                 self.assertEqual(dark[web].lower(), swift[ios][1].lower(), "dark")
 
+    def test_sample_game_is_the_same_in_both_apps(self):
+        # The iPhone bundles a copy of the web's synthetic sample game.
+        self.assertEqual(
+            (IOS / "VantageMobile" / "Resources" / "sample-game-stats.json").read_bytes(),
+            (WEB / "demo-stats.json").read_bytes(),
+        )
+
     def test_card_radius_matches(self):
         css = re.search(r"--radius:\s*(\d+)px", (WEB / "app.css").read_text()).group(1)
         swift = re.search(r"static let card: CGFloat = (\d+)", THEME.read_text()).group(1)
