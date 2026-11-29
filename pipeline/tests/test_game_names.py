@@ -1,5 +1,7 @@
+import os
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,14 +32,63 @@ class GameNameTests(unittest.TestCase):
             "Screen Recording 2026-11-28 at 7.05.12 PM.mov",
             "1700000000.mp4",
             "4b2a9c1d-77e0-4c55-9d2a-7f1e2b3c4d5e.mp4",
+            "C0042.MP4",
+            "video.mp4",
+            "Movie 2.mov",
+            "untitled.mov",
         ):
             with self.subTest(filename):
                 self.assertEqual(game_name(filename, SATURDAY_EVENING), "Saturday evening game")
 
     def test_a_timestamp_in_the_file_name_wins_over_the_analysis_time(self):
         self.assertEqual(
-            game_name("PXL_20261126_073015123.mp4", SATURDAY_EVENING), "Thursday morning game"
+            game_name("VID_20261126_073015.mp4", SATURDAY_EVENING), "Thursday morning game"
         )
+        # With separators, as WhatsApp writes it.
+        self.assertEqual(
+            game_name("WhatsApp Video 2026-11-26 at 07.30.15.mp4", SATURDAY_EVENING),
+            "Thursday morning game",
+        )
+        self.assertEqual(
+            game_name("2026-11-26 07.30.15.mov", SATURDAY_EVENING), "Thursday morning game"
+        )
+
+    def test_twelve_hour_times_are_read_as_such(self):
+        for filename, name in (
+            ("Screen Recording 2026-11-28 at 10.05.12 PM.mov", "Saturday night game"),
+            ("Screen Recording 2026-11-28 at 7.05.12 PM.mov", "Saturday evening game"),
+            ("Screen Recording 2026-11-28 at 12.30.00 AM.mov", "Saturday night game"),
+            ("Screen Recording 2026-11-28 at 12.30.00 PM.mov", "Saturday afternoon game"),
+            ("WhatsApp Video 2026-11-26 at 11.15.02 PM.mp4", "Thursday night game"),
+        ):
+            with self.subTest(filename):
+                self.assertEqual(game_name(filename, SATURDAY_EVENING), name)
+
+    def test_pixel_names_are_utc_times(self):
+        # Pixel phones name videos by the UTC time: 00:05 UTC on Nov 29 is 19:05 on Saturday
+        # Nov 28 in Toronto.
+        previous = os.environ.get("TZ")
+        os.environ["TZ"] = "America/Toronto"
+        time.tzset()
+        try:
+            self.assertEqual(
+                game_name("PXL_20261129_000500123.mp4", SATURDAY_EVENING), "Saturday evening game"
+            )
+        finally:
+            if previous is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = previous
+            time.tzset()
+
+    def test_names_with_a_camera_like_word_are_kept(self):
+        for filename, name in (
+            ("C0042 finals.mp4", "C0042 finals"),
+            ("Video of the final.mov", "Video of the final"),
+            ("clipboard.mp4", "Clipboard"),
+        ):
+            with self.subTest(filename):
+                self.assertEqual(game_name(filename, SATURDAY_EVENING), name)
         self.assertEqual(
             game_name("VID_20261127_134501.mp4", SATURDAY_EVENING), "Friday afternoon game"
         )
@@ -177,7 +228,7 @@ class RecordedTimeTests(unittest.TestCase):
         self.assertEqual(game_name("League final.mov", SATURDAY_EVENING, played), "League final")
         # A time in the file name is the recording time too, and wins.
         self.assertEqual(
-            game_name("PXL_20261126_073015123.mp4", SATURDAY_EVENING, played),
+            game_name("VID_20261126_073015.mp4", SATURDAY_EVENING, played),
             "Thursday morning game",
         )
 

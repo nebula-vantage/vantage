@@ -58,6 +58,9 @@ public enum GameName {
     // Counter, timestamp and export names that cameras, phones and screen recorders give videos.
     private static let devicePatterns = [
         #"^(?:img|vid|mvi|mov|dsc[fn]?|dji|gopr|g[hlx]|pxl|mah|video|clip)[ _-]?e?\d"#,  // IMG_4021, GX010123
+        #"^c\d{4}$"#,  // Sony camera clip: C0042
+        #"^whatsapp[ _-]?video"#,  // WhatsApp Video 2026-11-28 at 18.15.02
+        #"^(?:video|movie|clip|untitled)(?:[ _-]?\d+)?$"#,  // a bare "video", "Movie 2"
         #"^trim\."#,  // iOS trimmed export: trim.4B2A…
         #"^rpreplay"#,  // iOS screen recording
         #"^screen[ _-]?recording"#,  // macOS/iOS screen recording
@@ -69,20 +72,31 @@ public enum GameName {
         devicePatterns.contains { stem.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
-    /// YYYYMMDD then HHMMSS, as in PXL_20261128_181502123, VID_20261128_181502 or 20261128_181502.
+    /// A date then a time, as in PXL_20261128_181502123, VID_20261128_181502, 20261128_181502 or
+    /// with separators, as WhatsApp and some cameras write them: 2026-11-28 at 18.15.02.
+    /// A 12-hour time ("at 10.05.12 PM", as screen recordings write it) is read as such. Pixel
+    /// phones name videos by the UTC time, so a `PXL_` time is converted to the local one.
     static func fileNameTimestamp(_ stem: String, calendar: Calendar) -> Date? {
-        guard let range = stem.range(of: #"20\d{6}[ _T-]?\d{6}"#, options: .regularExpression) else { return nil }
-        let digits = stem[range].filter(\.isNumber).map { Int(String($0))! }
-        func number(_ start: Int, _ count: Int) -> Int { digits[start..<start + count].reduce(0) { $0 * 10 + $1 } }
-        var parts = DateComponents()
-        parts.year = number(0, 4)
-        parts.month = number(4, 2)
-        parts.day = number(6, 2)
-        parts.hour = number(8, 2)
-        parts.minute = number(10, 2)
-        parts.second = number(12, 2)
-        guard parts.isValidDate(in: calendar) else { return nil }
-        return calendar.date(from: parts)
+        let pattern = #"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)(?:[ _T-]|\s+at\s+)?(\d{1,2})[.:_-]?(\d\d)[.:_-]?(\d\d)(?:\s*([AaPp])[Mm])?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: stem, range: NSRange(stem.startIndex..., in: stem)) else { return nil }
+        func group(_ index: Int) -> String? {
+            Range(match.range(at: index), in: stem).map { String(stem[$0]) }
+        }
+        guard let year = group(1).flatMap(Int.init), let month = group(2).flatMap(Int.init),
+              let day = group(3).flatMap(Int.init), var hour = group(4).flatMap(Int.init),
+              let minute = group(5).flatMap(Int.init), let second = group(6).flatMap(Int.init) else { return nil }
+        if let half = group(7) {  // 12 AM is midnight, 12 PM noon.
+            guard (1...12).contains(hour) else { return nil }
+            hour = hour % 12 + (half.lowercased() == "p" ? 12 : 0)
+        }
+        // File names count years in the Gregorian calendar, whatever calendar the phone uses (a
+        // Buddhist or Japanese one would read 2026 as another year).
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = stem.lowercased().hasPrefix("pxl_") ? TimeZone(identifier: "UTC")! : calendar.timeZone
+        let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
+        guard parts.isValidDate(in: gregorian) else { return nil }
+        return gregorian.date(from: parts)
     }
 
     /// The local time in a QuickTime creation date ("2026-11-28T10:15:00-0800", what an iPhone

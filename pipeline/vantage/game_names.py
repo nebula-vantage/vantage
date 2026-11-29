@@ -10,7 +10,7 @@ spaces. The iPhone app names games the same way (VantageKit's GameName).
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 
 MAX_LENGTH = 120
 
@@ -18,6 +18,9 @@ MAX_LENGTH = 120
 _DEVICE_NAME = re.compile(
     r"""^(?:
         (?:img|vid|mvi|mov|dsc[fn]?|dji|gopr|g[hlx]|pxl|mah|video|clip)[ _-]?e?\d   # IMG_4021, GX010123
+      | c\d{4}$                                                 # Sony camera clip: C0042
+      | whatsapp[ _-]?video                                     # WhatsApp Video 2026-11-28 at 18.15.02
+      | (?:video|movie|clip|untitled)(?:[ _-]?\d+)?$           # a bare "video", "Movie 2"
       | trim\.                                                  # iOS trimmed export: trim.4B2A…
       | rpreplay                                                # iOS screen recording
       | screen[ _-]?recording                                   # macOS/iOS screen recording
@@ -26,8 +29,12 @@ _DEVICE_NAME = re.compile(
     )""",
     re.IGNORECASE | re.VERBOSE,
 )
-# YYYYMMDD then HHMMSS, as in PXL_20261128_181502123, VID_20261128_181502 or 20261128_181502.
-_TIMESTAMP = re.compile(r"(20\d\d)(\d\d)(\d\d)[ _T-]?(\d\d)(\d\d)(\d\d)")
+# A date then a time, as in PXL_20261128_181502123, VID_20261128_181502, 20261128_181502 or
+# with separators, as WhatsApp and some cameras write them: 2026-11-28 at 18.15.02.
+_TIMESTAMP = re.compile(
+    r"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)(?:[ _T-]|\s+at\s+)?(\d{1,2})[.:_-]?(\d\d)[.:_-]?(\d\d)"
+    r"(?:\s*([AaPp])[Mm])?"  # A 12-hour clock, as screen recordings write it: "at 10.05.12 PM".
+)
 
 
 def part_of_day(hour: int) -> str:
@@ -49,10 +56,20 @@ def _recorded_at(stem: str) -> datetime | None:
     match = _TIMESTAMP.search(stem)
     if not match:
         return None
+    year, month, day, hour, minute, second, half = match.groups()
+    hour = int(hour)
+    if half:  # 12 AM is midnight, 12 PM noon.
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if half.lower() == "p" else 0)
     try:
-        return datetime(*(int(part) for part in match.groups()))
+        when = datetime(int(year), int(month), int(day), hour, int(minute), int(second))
     except ValueError:
         return None
+    if stem[:4].lower() == "pxl_":
+        # Pixel phones name videos by the UTC time; the name is about the local one.
+        when = when.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+    return when
 
 
 def game_name(filename: str, analyzed_at: datetime, recorded_at: datetime | None = None) -> str:
