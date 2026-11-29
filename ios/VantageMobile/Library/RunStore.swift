@@ -16,6 +16,14 @@ final class RunStore {
     /// restart, when iOS can launch the app; reloading once they're readable lists them.
     private(set) var hadUnreadableRuns = false
     private var statsByRun: [UUID: GameStats] = [:]
+    /// The court corners marked for each game (`calibration.json`), from which its stats are measured.
+    private var courtByRun: [UUID: CourtCalibration] = [:]
+    /// Where players stood in each measured game (`positions.json`).
+    private var positionsByRun: [UUID: CourtPositions] = [:]
+    /// Games being measured from their court and detections right now.
+    private(set) var measuring: Set<UUID> = []
+    /// Games whose corners changed while they were being measured: measured again after.
+    private var measureAgain: Set<UUID> = []
     let root: URL
 
     private static let log = Logger(subsystem: "Vantage", category: "RunStore")
@@ -43,6 +51,7 @@ final class RunStore {
             return
         }
         var loaded: [AnalysisRun] = []
+        var removedInterrupted = false
         for folder in folders {
             guard let folderID = UUID(uuidString: folder.lastPathComponent),
                   let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
@@ -67,6 +76,7 @@ final class RunStore {
                 // A corrupt or temporarily unreadable marker must never erase a game.
                 do {
                     try FileManager.default.removeItem(at: folder)
+                    removedInterrupted = true
                 } catch {
                     Self.log.error("Could not remove incomplete run: \(String(describing: error), privacy: .public)")
                 }
@@ -77,9 +87,19 @@ final class RunStore {
                 Self.log.error("Unreadable run \(folderID.uuidString, privacy: .public): \(String(describing: error), privacy: .public)")
             }
         }
+        // Otherwise the video imported before Vantage closed would just be gone, without a word.
+        if removedInterrupted && notice == nil {
+            notice = "An analysis was interrupted when Vantage closed. Analyze the video again."
+        }
         runs = loaded.sorted { $0.createdAt > $1.createdAt }
         statsByRun = [:]
-        for run in loaded { statsByRun[run.id] = loadStats(for: run.id) }
+        courtByRun = [:]
+        positionsByRun = [:]
+        for run in loaded {
+            statsByRun[run.id] = loadStats(for: run.id)
+            courtByRun[run.id] = Self.loadCourt(in: folder(for: run.id))
+            positionsByRun[run.id] = Self.loadPositions(in: folder(for: run.id))
+        }
     }
 
     nonisolated func folder(for id: UUID) -> URL {
@@ -96,6 +116,82 @@ final class RunStore {
     /// Stats the engine wrote after analysis; nil until it has (or if the file is unreadable).
     func stats(for run: AnalysisRun) -> GameStats? { statsByRun[run.id] }
 
+    /// The court corners marked for a game; nil until they are.
+    func court(for run: AnalysisRun) -> CourtCalibration? { courtByRun[run.id] }
+
+    /// Where players stood, measured with the stats; nil until the court is marked.
+    func positions(for run: AnalysisRun) -> CourtPositions? { positionsByRun[run.id] }
+
+    /// Saves the court corners marked for a game and measures it from its detections: rallies,
+    /// shots, ball speed and landing spots. A game still analyzing is measured when it finishes
+    /// (`RunImporter`), from the same saved corners.
+    func saveCourt(_ court: CourtCalibration, for id: UUID) async {
+        do {
+            let data = try Self.encoder.encode(court)
+            try data.write(to: folder(for: id).appending(path: CourtCalibration.fileName), options: .atomic)
+        } catch {
+            notice = "The court couldn't be saved. Try again."
+            Self.log.error("Could not save court: \(String(describing: error), privacy: .public)")
+            return
+        }
+        courtByRun[id] = court
+        if runs.contains(where: { $0.id == id }) { await measure(id) }
+    }
+
+    /// Measures a finished game from its saved detections and court, writing `stats.json` and
+    /// `positions.json`.
+    func measure(_ id: UUID) async {
+        guard let court = courtByRun[id] ?? Self.loadCourt(in: folder(for: id)) else { return }
+        guard !measuring.contains(id) else {
+            measureAgain.insert(id)
+            return
+        }
+        courtByRun[id] = court
+        measuring.insert(id)
+        defer {
+            measuring.remove(id)
+            if measureAgain.remove(id) != nil { Task { await measure(id) } }
+        }
+        let folder = folder(for: id)
+        do {
+            let (stats, positions) = try await Task.detached(priority: .userInitiated) {
+                try Self.writeStats(in: folder, court: court)
+            }.value
+            // Deleted while it was being measured.
+            guard runs.contains(where: { $0.id == id }) else { return }
+            statsByRun[id] = stats
+            positionsByRun[id] = positions
+        } catch {
+            guard runs.contains(where: { $0.id == id }) else { return }
+            notice = "This game couldn't be measured. \(error.localizedDescription)"
+            Self.log.error("Could not measure run: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Computes a game's stats and where its players stood on this iPhone, from its detections and
+    /// court, and saves them. Synchronous; call off the main actor.
+    @discardableResult
+    nonisolated static func writeStats(in folder: URL, court: CourtCalibration) throws -> (GameStats, CourtPositions) {
+        let frames = try DetectionTimeline.load(folder.appending(path: AnalysisRun.detectionsFileName))
+        let stats = try GameStats.compute(frames: frames, calibration: court)
+        let homography = try CourtHomography(calibration: court)
+        let positions = CourtPositions.measure(frames: frames) { homography.project($0) }
+        try CourtPositions.encoder.encode(positions)
+            .write(to: folder.appending(path: CourtPositions.fileName), options: .atomic)
+        try GameStats.encoder.encode(stats).write(to: folder.appending(path: GameStats.fileName), options: .atomic)
+        return (stats, positions)
+    }
+
+    nonisolated static func loadPositions(in folder: URL) -> CourtPositions? {
+        guard let data = try? Data(contentsOf: folder.appending(path: CourtPositions.fileName)) else { return nil }
+        return try? CourtPositions.decoder.decode(CourtPositions.self, from: data)
+    }
+
+    nonisolated static func loadCourt(in folder: URL) -> CourtCalibration? {
+        guard let data = try? Data(contentsOf: folder.appending(path: CourtCalibration.fileName)) else { return nil }
+        return try? JSONDecoder().decode(CourtCalibration.self, from: data)
+    }
+
     /// The run as the library has it now (renamed, say), or as given once it's gone.
     func latest(_ run: AnalysisRun) -> AnalysisRun { runs.first { $0.id == run.id } ?? run }
 
@@ -104,6 +200,8 @@ final class RunStore {
         try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
         runs.insert(run, at: 0)
         statsByRun[run.id] = loadStats(for: run.id)
+        courtByRun[run.id] = Self.loadCourt(in: folder(for: run.id))
+        positionsByRun[run.id] = Self.loadPositions(in: folder(for: run.id))
     }
 
     /// Gives a game a name of the player's own, as the web's Rename does; an empty name goes back to
@@ -133,6 +231,8 @@ final class RunStore {
         }
         runs.removeAll { $0.id == run.id }
         statsByRun[run.id] = nil
+        courtByRun[run.id] = nil
+        positionsByRun[run.id] = nil
     }
 
     /// Decodes a run's stats.json once, so screens don't read disk on every render. A file that

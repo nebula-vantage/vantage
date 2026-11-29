@@ -49,6 +49,18 @@ SCREEN_COPY = (
     "Where your games live",
     "Bring your game into focus.",
     "Your next game starts here.",
+    # The game screen's stats (docs/app-experience.md, Game screen).
+    "Estimated rallies",
+    "Grouped by ball loss or inactivity",
+    "Net crossings",
+    "Supported projected crossings",
+    "Ball observed",
+    "Share of frames with ball evidence",
+    "Projected speed",
+    "Court-plane estimate",
+    "Landing spots",
+    "Close calls",
+    "About these estimates",
 )
 
 

@@ -117,8 +117,37 @@ input yields more ball candidates than the desktop's rectangular input, and the
 remaining fragmentation (missed frames) reflects the generic COCO detector, not
 the port. Track IDs are internal; the player shows a single "ball".
 
-Not yet included: player track IDs, court calibration, speed, match stats, or
-heatmaps. Paddle class 38 remains a tennis-racket proxy, as in the desktop pipeline.
+Not yet included: player track IDs or heatmaps. Paddle class 38 remains a tennis-racket
+proxy, as in the desktop pipeline.
+
+### Post-game statistics
+
+`GameStats.compute(frames:calibration:)` turns a run's saved detections and the four court
+corners the user marks into the desktop's stats.json: rallies, net-crossing shots, court-plane
+ball speed, bounces with IN/OUT calls, coverage, and the same quality warnings. It ports the
+desktop `court.py` (homography, who counts as a player), `ball_physics.py` (interpolation,
+local polynomial smoothing, coasting, bounces, line calls) and `stats.py` (speeds, crossings,
+rallies, aggregate), with `config.py`'s values in `StatsConfig`. Players are the people at or
+above the player confidence standing on or near the court; phone detections carry no player
+identities, so there are no per-player tracks or distances.
+
+The port reproduces the desktop's arithmetic: OpenCV's `getPerspectiveTransform` (float32
+corners, fused multiply-adds in its LU) and convexity check, numpy's projection order, pairwise
+sums and `searchsorted`, and CPython's `math.hypot` and compensated `sum`. Least-squares fits
+(trajectory polynomials, bounce hinges) use Householder QR with an SVD of the triangular factor,
+which matches numpy's `lstsq` to rounding rather than bit for bit.
+
+**Parity with the desktop:** `tools/coreml/make_stats_fixtures.py` runs a real on-device
+detections.jsonl and its corners through the desktop pipeline the way the phone does and records
+the homography, per-frame trajectory, bounce candidates, speeds, and stats. The Swift tests
+require every count, call, flag, frame index, and rally exactly, the homography within 1e-9
+(it comes out bit-identical to OpenCV's), and positions and speeds within 1e-6 (measured
+differences are below 1e-9). Current fixtures (all four outer corners in view):
+
+| Clip | Frames | Ball observed | Bounces | Shots | Rallies | Avg speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| outdoor-webcam (60 fps) | 1151 | 468 | 7 (4 out) | 3 | 1 | 48.6 km/h |
+| indoor-doubles (29.97 fps) | 900 | 170 | 4 (0 out) | 0 | 0 | 70.5 km/h |
 
 ### Run on your iPhone (free Apple ID, no paid developer program)
 
@@ -228,6 +257,22 @@ Regenerate tracker parity fixtures after changing either tracker (from the repos
 ```sh
 uv run python tools/coreml/make_tracker_fixtures.py /tmp/sideview.jsonl \
   ios/VantageKit/Tests/VantageKitTests/Fixtures/tracker-sideview.json
+```
+
+Regenerate the statistics parity fixtures after changing the statistics on either side. The
+clips are `outdoor_webcam_iynbd_1500_long_high_baseline.mp4` and
+`indoor_doubles_fwuks_0500_long_mid_baseline.mp4` from the arnav-pickleball evaluation set
+(`ml/external/eval/arnav-pickleball/clips`), analyzed with
+`artifacts/pickleball-v1-1280/VantageDetector.mlpackage`; corners are near-left, near-right,
+far-right, far-left in video pixels:
+
+```sh
+uv run python tools/coreml/make_stats_fixtures.py /tmp/outdoor_webcam.jsonl \
+  ios/VantageKit/Tests/VantageKitTests/Fixtures/stats-outdoor-webcam.json \
+  --corners 435,712 1482,712 1244,323 676,324
+uv run python tools/coreml/make_stats_fixtures.py /tmp/indoor_doubles.jsonl \
+  ios/VantageKit/Tests/VantageKitTests/Fixtures/stats-indoor-doubles.json \
+  --corners 43,914 1904,905 1148,526 766,526
 ```
 
 ### Detector details

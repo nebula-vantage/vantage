@@ -17,6 +17,10 @@ public struct AnalysisResult: Sendable {
 public actor VideoAnalyzer {
     public init() {}
 
+    /// What the app shows when a video's frames can't be read (a damaged or partial file). Said
+    /// for people, as the app shows it as is: "No frames decoded." told them nothing to do.
+    static let damaged = "This video's frames can't be read. It may be damaged or incomplete; choose another video."
+
     /// Maps a track's preferredTransform (defined in top-left/y-down coordinates) to the
     /// equivalent image orientation. Applying the transform directly to a CIImage (y-up)
     /// rotates portrait video 180° from what AVPlayer displays.
@@ -36,7 +40,7 @@ public actor VideoAnalyzer {
         let detector = try Detector(url: model)
         let asset = AVURLAsset(url: video)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
-            throw AnalysisError.message("No video track found.")
+            throw AnalysisError.message("This file has no video in it. Choose another video.")
         }
         let orientation = VideoAnalyzer.orientation(for: try await track.load(.preferredTransform))
         let duration = try await asset.load(.duration).seconds
@@ -44,9 +48,9 @@ public actor VideoAnalyzer {
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
-        guard reader.canAdd(output) else { throw AnalysisError.message("Unsupported video format.") }
+        guard reader.canAdd(output) else { throw AnalysisError.message("This video's format can't be analyzed. Choose another video.") }
         reader.add(output)
-        guard reader.startReading() else { throw reader.error ?? AnalysisError.message("Cannot decode video.") }
+        guard reader.startReading() else { throw reader.error ?? AnalysisError.message(Self.damaged) }
         FileManager.default.createFile(atPath: destination.path, contents: nil)
         let file = try FileHandle(forWritingTo: destination)
         defer { try? file.close(); reader.cancelReading() }
@@ -60,7 +64,7 @@ public actor VideoAnalyzer {
                 try Task.checkCancellation()
                 guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
                 let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-                guard time.isFinite else { throw AnalysisError.message("Invalid video timestamp.") }
+                guard time.isFinite else { throw AnalysisError.message(Self.damaged) }
                 let record: FrameDetections = try autoreleasepool {
                     let image = CIImage(cvPixelBuffer: buffer).oriented(orientation)
                     let start = CFAbsoluteTimeGetCurrent()
@@ -81,8 +85,8 @@ public actor VideoAnalyzer {
                 totalMilliseconds += record.inferenceMilliseconds
                 if frames % 10 == 0 { await progress(duration > 0 ? min(1, max(0, time/duration)) : 0) }
             }
-            guard reader.status == .completed else { throw reader.error ?? AnalysisError.message("Video decoding stopped.") }
-            guard frames > 0 else { throw AnalysisError.message("No frames decoded.") }
+            guard reader.status == .completed else { throw reader.error ?? AnalysisError.message(Self.damaged) }
+            guard frames > 0 else { throw AnalysisError.message(Self.damaged) }
             await progress(1)
             return AnalysisResult(frames: frames, ballFrames: ballFrames, trackedBallFrames: trackedBallFrames,
                                   averageMilliseconds: totalMilliseconds/Double(frames),

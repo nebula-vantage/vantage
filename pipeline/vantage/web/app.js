@@ -756,7 +756,9 @@ function renderLibrary() {
     const support = element("p", "game-card-quality", quality?.status === "insufficient_evidence"
       ? "More ball observations needed" : quality?.status === "limited_evidence"
         ? "Limited tracking evidence" : "Analysis ready to review");
-    support.prepend(element("span", "status-dot"));
+    // A warning dot where evidence is short: a green one read as "healthy" (as on the iPhone).
+    const lowEvidence = quality?.status === "insufficient_evidence" || quality?.status === "limited_evidence";
+    support.prepend(element("span", lowEvidence ? "status-dot is-warning" : "status-dot"));
     body.append(support);
     const summary = readPlanSummary(game.id);
     const footer = element("div", "game-card-footer");

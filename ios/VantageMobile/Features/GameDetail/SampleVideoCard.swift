@@ -17,10 +17,9 @@ struct SampleVideoCard: View {
                 .background(Theme.Colors.videoBackground)
                 .overlay(alignment: .bottom) {
                     HStack {
-                        badge(stats.map { "\(Format.duration($0.video.durationS)) analysis" } ?? Format.missing,
-                              color: Theme.Colors.headingOnDark)
+                        VideoBadge(text: stats.map { "\(Format.duration($0.video.durationS)) analysis" } ?? Format.missing)
                         Spacer(minLength: Theme.Spacing.s)
-                        badge("\(Format.percent(tracked)) of frames tracked", color: Theme.Colors.positiveOnDark)
+                        VideoBadge(text: "\(Format.percent(tracked)) of frames tracked", color: Theme.Colors.positiveOnDark)
                     }
                     .padding(Theme.Spacing.m)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -33,17 +32,5 @@ struct SampleVideoCard: View {
                 .font(Theme.Fonts.callout)
                 .foregroundStyle(Theme.Colors.inkSecondary)
         }
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(Theme.Fonts.label)
-            .monospacedDigit()
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, Theme.Spacing.s)
-            .padding(.vertical, Theme.Spacing.xs)
-            .background(Theme.Colors.scrim, in: .rect(cornerRadius: Theme.Radius.badge))
     }
 }

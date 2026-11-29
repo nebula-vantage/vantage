@@ -8,14 +8,18 @@ import UniformTypeIdentifiers
 import VantageKit
 
 /// Imports one video at a time: copies it into a new run folder, writes its thumbnail, analyzes
-/// it on device and adds the finished run to the store. Owned by the app, so the job keeps going
-/// while the user moves between screens.
+/// it on device and adds the finished run to the store. Once the video is in its folder, Games
+/// offers to mark the court (`CourtMarkingView`) while the analysis runs: with the corners saved
+/// by the time it finishes, the game is measured then (rallies, shots, speed, landing spots).
+/// Owned by the app, so the job keeps going while the user moves between screens.
 @MainActor @Observable
 final class RunImporter {
     struct Pending: Identifiable {
         let id: UUID
         /// Nil until the video has arrived from Photos.
         var sourceName: String?
+        /// The video in the run's folder, once copied: what the court is marked on.
+        var video: URL?
         /// When the video was recorded, from its metadata, once it has arrived.
         var recordedAt: Date?
         /// Nil while the video is being copied, then 0...1 during analysis.
@@ -86,6 +90,7 @@ final class RunImporter {
                 let video = try await Task.detached { try RunStore.moveVideo(from: source, into: folder) }.value
                 try Task.checkCancellation()
                 await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
+                pending?.video = video
                 pending?.progress = 0
                 pending?.analysisStartedAt = .now
                 pending?.progressAtStart = 0
@@ -98,15 +103,37 @@ final class RunImporter {
                     trackedBallFrames: result.trackedBallFrames,
                     averageMilliseconds: result.averageMilliseconds, width: result.width, height: result.height,
                     durationSeconds: result.durationSeconds, recordedAt: recordedAt)
+                // Corners marked during the analysis: measure the game before it appears, so it
+                // opens with its stats. Marked later, `RunStore.saveCourt` measures it then.
+                if let court = RunStore.loadCourt(in: folder) {
+                    _ = try? await Task.detached(priority: .userInitiated) {
+                        try RunStore.writeStats(in: folder, court: court)
+                    }.value
+                }
                 try store.add(run)
+                if store.court(for: run) != nil, store.stats(for: run) == nil { await store.measure(run.id) }
             } catch is CancellationError {
                 store.discard(id)
                 notice = "Analysis cancelled."
             } catch {
                 store.discard(id)
-                notice = error.localizedDescription
+                notice = Self.message(for: error)
             }
         }
+    }
+
+    /// What went wrong, in words people can act on. The analyzer's own errors already are;
+    /// AVFoundation's aren't ("Cannot Open" for a file that isn't a video), nor is a full disk's.
+    nonisolated static func message(for error: Error) -> String {
+        if let error = error as? AnalysisError { return error.localizedDescription }
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError {
+            return "There isn't enough space on this iPhone to import this video. Free up some space and try again."
+        }
+        if error.domain == AVFoundationErrorDomain {
+            return "This file couldn't be opened as a video. Choose another video."
+        }
+        return "This video couldn't be analyzed. \(error.localizedDescription)"
     }
 
     /// When a video was recorded, from its metadata (Photos' creation date travels in the file);

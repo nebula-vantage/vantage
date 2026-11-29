@@ -25,6 +25,8 @@ struct GamesListView: View {
     @State private var renaming: AnalysisRun?
     @State private var newName = ""
     @State private var showingAccount = false
+    /// Court marking for the video being imported, offered as soon as it's in its folder.
+    @State private var courtRequest: CourtRequest?
     /// Sign out ends the session on disk from the Account sheet, then waits for the sheet to close
     /// before the app returns to Sign in.
     @State private var signingOut = false
@@ -80,6 +82,22 @@ struct GamesListView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("Leave it empty to go back to the automatic name.")
+            }
+            .sheet(item: $courtRequest) { request in
+                CourtMarkingView(video: request.video, onSkip: {}) { court in
+                    Task { await store.saveCourt(court, for: request.id) }
+                }
+                .interactiveDismissDisabled()
+            }
+            .onChange(of: importer.pending?.video) { _, video in
+                guard let video, let id = importer.pending?.id else { return }
+                courtRequest = CourtRequest(id: id, video: video)
+            }
+            .onChange(of: importer.pending?.id) { _, id in
+                // The import stopped (cancelled or failed) before the corners were saved.
+                if id == nil, let request = courtRequest, !store.runs.contains(where: { $0.id == request.id }) {
+                    courtRequest = nil
+                }
             }
             .sheet(isPresented: $showingAccount, onDismiss: signOutIfAsked) {
                 AccountView(accounts: accounts) {
@@ -275,7 +293,19 @@ private struct EmptyGames: View {
                         .foregroundStyle(Theme.Colors.inkSecondary)
                 }
                 .multilineTextAlignment(.center)
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            }
+            .accessibilityElement(children: .combine)
+            // Above the tips: below them it was off the first screen, so someone with no clip at
+            // hand never saw there's a sample game.
+            NavigationLink(value: GameRoute.sample) {
+                Text("Just looking around? \(Text("Explore the sample game").underline()).")
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: Theme.Size.minTouch)
+            }
+            .accessibilityLabel("Explore the sample game")
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     ForEach(Self.tips, id: \.step) { tip in
                         HStack(alignment: .top, spacing: Theme.Spacing.m) {
                             Text(tip.step)
@@ -293,20 +323,11 @@ private struct EmptyGames: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityElement(children: .combine)
-            NavigationLink(value: GameRoute.sample) {
-                Text("Just looking around? \(Text("Explore the sample game").underline()).")
-                    .font(Theme.Fonts.footnote)
-                    .foregroundStyle(Theme.Colors.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(minHeight: Theme.Size.minTouch)
-            }
-            .accessibilityLabel("Explore the sample game")
+                .accessibilityElement(children: .combine)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.xxl)
+        .padding(.vertical, Theme.Spacing.xl)
         .frame(maxWidth: .infinity)
         .background(Theme.Colors.surfaceFaint, in: shape)
         .overlay {
@@ -371,4 +392,10 @@ private struct NoticeCard: View {
         }
         .card()
     }
+}
+
+/// The video to mark the court on while it's analyzed.
+private struct CourtRequest: Identifiable {
+    let id: UUID
+    let video: URL
 }

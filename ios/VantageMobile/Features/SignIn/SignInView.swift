@@ -46,7 +46,8 @@ struct SignInView: View {
                         guard let anchor else { return }
                         reveal = nil
                         // On the next turn, once the keyboard has made room to scroll that far.
-                        Task { withAnimation { proxy.scrollTo(anchor, anchor: .top) } }
+                        // A little down from the top, not under the status bar (this screen has no bar).
+                        Task { withAnimation { proxy.scrollTo(anchor, anchor: UnitPoint(x: 0.5, y: 0.3)) } }
                     }
             }
         }

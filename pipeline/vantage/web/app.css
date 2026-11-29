@@ -192,6 +192,7 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
   border-radius: 50%;
   background: var(--positive);
 }
+.status-dot.is-warning { background: var(--warning); }
 .accent-dot { display: inline-block; width: 7px; height: 7px; margin-right: 4px; border-radius: 50%; background: var(--accent); }
 .badge {
   display: inline-flex;

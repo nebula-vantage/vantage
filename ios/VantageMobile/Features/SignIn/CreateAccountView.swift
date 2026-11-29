@@ -27,7 +27,9 @@ struct CreateAccountView: View {
                         guard let anchor else { return }
                         reveal = nil
                         // On the next turn, once the keyboard has made room to scroll that far.
-                        Task { withAnimation { proxy.scrollTo(anchor, anchor: .top) } }
+                        // A little down from the top: the sign-in screens have no bar, so at the
+                        // very top the field and its heading would sit under the status bar.
+                        Task { withAnimation { proxy.scrollTo(anchor, anchor: UnitPoint(x: 0.5, y: 0.3)) } }
                     }
             }
         }

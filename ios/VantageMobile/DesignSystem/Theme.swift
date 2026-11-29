@@ -30,8 +30,17 @@ enum Theme {
         static let accent = Color(hex: 0xE8590C)
         /// Accent at partial strength, for uncertain marks (close calls).
         static let accentMuted = Color(hex: 0xE8590C).opacity(0.4)
+        /// The accent's channels, for pictures drawn pixel by pixel (the court heat map).
+        static let accentRGB: (red: UInt8, green: UInt8, blue: UInt8) = (0xE8, 0x59, 0x0C)
+        /// Court zones by distance from the net, one hue stepped from the kitchen line (strongest
+        /// against the card) out to the baseline; checked as an ordinal ramp on the card in each mode.
+        static let zoneKitchen = Color(light: 0xC2410C, dark: 0xFDBA8C)
+        static let zoneTransition = Color(light: 0xE8590C, dark: 0xF07A3A)
+        static let zoneBaseline = Color(light: 0xF4A06A, dark: 0xB4470F)
         /// Completed steps and positive calls.
         static let positive = Color(light: 0x0F766E, dark: 0x7EE2C9)
+        /// Something to read with care, such as a game with little ball evidence.
+        static let warning = Color(light: 0x8A4C15, dark: 0xF0B46A)
         /// The opponent's marker; the user's is `accent`. Lighter in dark so it reads on the court.
         static let opponent = Color(light: 0x1D4ED8, dark: 0x7C9BFF)
         /// Form errors ("Enter a valid email address."), the web app's error text colour.
@@ -50,10 +59,14 @@ enum Theme {
         /// Badges drawn over video: dark enough that their text keeps 4.5:1 even over a white wall
         /// or bright court (the web's `#080b0eeb`).
         static let scrim = Color(hex: 0x080B0E).opacity(0.92)
+        /// Tints the glass of controls over video, so white text stays legible on a bright court.
+        static let videoGlass = Color(hex: 0x080B0E).opacity(0.42)
         /// Positive text on a scrim ("94% of frames tracked").
         static let positiveOnDark = Color(hex: 0x7EE2C9)
         /// The soft ring around a focused text field, the web's 30% `--focus` outline.
         static let focusRing = Color(light: 0x0F766E, dark: 0x7EE2C9).opacity(0.3)
+        /// The focus ring around a field with an error.
+        static let errorRing = Color(light: 0x9D3027, dark: 0xEE7671).opacity(0.3)
 
         static let courtSurround = Color(light: 0xCFD8DF, dark: 0x1D242B)
         static let courtSurface = Color(light: 0xE7ECEF, dark: 0x283039)
@@ -204,6 +217,20 @@ enum Theme {
         static let courtLine: CGFloat = 2
         /// A full court is tall; this keeps it to about half a phone screen.
         static let courtMaxWidth: CGFloat = 240
+        /// The heat-map court beside each side's numbers in Where players stood.
+        static let positionsCourtWidth: CGFloat = 132
+        /// Height of a side's zone bar (kitchen line, transition, baseline).
+        static let zoneBar: CGFloat = 8
+        /// Height of a filter chip (Landing spots).
+        static let chip: CGFloat = 36
+        /// The tallest the court marking frame gets (portrait videos), so it stays above the
+        /// floating Measure button.
+        static let markingFrame: CGFloat = 430
+        /// The same held sideways (compact height), where the screen is about 400 pt tall.
+        static let markingFrameCompact: CGFloat = 240
+        /// The tallest a game's video gets on the game screen (portrait videos), so the title and
+        /// its controls stay on the first screen.
+        static let videoMaxHeight: CGFloat = 520
         /// The initials button in the Games header, and the Account screen's header, as on the web
         /// at phone width (44px and 64px).
         static let avatar: CGFloat = 44
