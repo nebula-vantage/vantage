@@ -6,7 +6,7 @@ import Foundation
 /// Phones and cameras name videos by counter or timestamp (IMG_4021.MOV, PXL_20261128_181502.mp4),
 /// which says nothing about the game, so those read "<Weekday> <time of day> game": from the time
 /// in the file name when it has one, else from when the game was analyzed. So do long names that
-/// tools and datasets make, joined by underscores or dashes with a counter or code in them. Any
+/// tools and datasets make, joined by underscores or dashes with a code in them. Any
 /// other file name is kept as the person wrote it, with underscores (and dashes, when there are no
 /// spaces) read as spaces.
 public enum GameName {
@@ -73,15 +73,16 @@ public enum GameName {
         devicePatterns.contains { stem.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
     }
 
-    /// A long name joined by underscores or dashes with a counter or code in it (a zero-padded
-    /// number, or one of five or more digits) was made by a tool or a dataset, not typed
-    /// (indoor_doubles_fwuks_0500_long_mid_baseline read as a title), so it's named by the day
-    /// and time, as camera names are.
+    /// A long name joined by underscores or dashes with a code in it (a four-digit zero-padded
+    /// number such as 0500, or a number of nine or more digits) was made by a tool or a dataset,
+    /// not typed (indoor_doubles_fwuks_0500_long_mid_baseline read as a title), so it's named by
+    /// the day and time, as camera names are. Short counters people type (Game_01, week-03),
+    /// years and dates don't count as codes.
     static func isCodedSlug(_ stem: String) -> Bool {
         guard !stem.contains(where: \.isWhitespace) else { return false }
         let parts = stem.split(whereSeparator: { $0 == "_" || $0 == "-" })
         return parts.count >= 4 && parts.contains { part in
-            part.range(of: #"^(?:0\d+|\d{5,})$"#, options: .regularExpression) != nil
+            part.range(of: #"^(?:0\d{3}|\d{9,})$"#, options: .regularExpression) != nil
         }
     }
 

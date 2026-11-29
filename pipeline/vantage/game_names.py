@@ -3,7 +3,7 @@
 Phones and cameras name videos by counter or timestamp (IMG_4021.MOV, PXL_20261128_181502.mp4),
 which says nothing about the game, so those become "<Weekday> <time of day> game": from the time
 in the file name when it has one, else from when the game was analyzed. So do long names that
-tools and datasets make, joined by underscores or dashes with a counter or code in them. Any
+tools and datasets make, joined by underscores or dashes with a code in them. Any
 other file name is kept as the person wrote it, with underscores (and dashes, when there are no
 spaces) read as spaces. The iPhone app names games the same way (VantageKit's GameName).
 """
@@ -38,13 +38,15 @@ _TIMESTAMP = re.compile(
 )
 
 
-# A counter or code rather than a word: a zero-padded number (0500, 01) or one of five or more digits.
-_CODE = re.compile(r"0\d+|\d{5,}")
+# A code rather than a word: a four-digit zero-padded number (an offset or index such as 0500) or a
+# number of nine or more digits (an ID or Unix time). People number their own videos too (Game_01,
+# week-03, a date's 2026 05 01), so short counters, years and dates don't count.
+_CODE = re.compile(r"0\d{3}|\d{9,}")
 
 
 def _coded_slug(stem: str) -> bool:
-    """A long name joined by underscores or dashes with a counter or code in it was made by a tool
-    or a dataset, not typed (indoor_doubles_fwuks_0500_long_mid_baseline read as a title), so it's
+    """A long name joined by underscores or dashes with a code in it was made by a tool or a
+    dataset, not typed (indoor_doubles_fwuks_0500_long_mid_baseline read as a title), so it's
     named by the day and time, as camera names are."""
     if any(character.isspace() for character in stem):
         return False

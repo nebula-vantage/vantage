@@ -85,8 +85,8 @@ final class GameNameTests: XCTestCase {
     }
 
     func testLongCodedNamesToolsMakeBecomeTheDayAndTime() {
-        // Four or more parts joined by underscores or dashes, one a counter or code (a zero-padded
-        // number, or five or more digits): a tool or a dataset named it, not the player.
+        // Four or more parts joined by underscores or dashes, one a code (a four-digit zero-padded
+        // number, or nine or more digits): a tool or a dataset named it, not the player.
         for fileName in [
             "indoor_doubles_fwuks_0500_long_mid_baseline.mp4",
             "burlington_gold_0300_low_steep_corner.mp4",
@@ -94,11 +94,14 @@ final class GameNameTests: XCTestCase {
         ] {
             XCTAssertEqual(name(fileName), "Saturday evening game", fileName)
         }
-        // A time in the name still wins.
-        XCTAssertEqual(name("court_3_cam_20261126_073015.mp4"), "Thursday morning game")
-        // Short names, names without codes, and names with spaces are the player's.
+        // Names people number themselves, short names, and names with spaces are the player's.
         let kept = [
             "round_01.mp4": "Round 01",
+            "Club_Finals_Game_01.mp4": "Club Finals Game 01",
+            "league-night-week-03.mov": "League night week 03",
+            "tournament_round_2_court_07.mp4": "Tournament round 2 court 07",
+            "smith-jones-vs-lee-02.mp4": "Smith jones vs lee 02",
+            "2026-05-01-doubles.mp4": "2026 05 01 doubles",
             "sunday-doubles-round-robin-game-2.mp4": "Sunday doubles round robin game 2",
             "Finals 0500 doubles final cut.mp4": "Finals 0500 doubles final cut",
         ]

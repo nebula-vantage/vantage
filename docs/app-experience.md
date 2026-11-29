@@ -200,9 +200,10 @@ A game is named from its video's file name, the same way in both apps
   when the video was recorded (the metadata phones store in it: an iPhone's
   `com.apple.quicktime.creationdate`, else `creation_time`), else from when the game was analyzed.
 - So do long names that tools and datasets make rather than people: four or more parts joined by
-  underscores or dashes, one of them a counter or code (a zero-padded number such as `0500`, or a
-  number of five or more digits). `indoor_doubles_fwuks_0500_long_mid_baseline.mp4` read
-  "Indoor doubles fwuks 0500 long mid baseline"; it's now named by its day and time.
+  underscores or dashes, one of them a code (a four-digit zero-padded number such as `0500`, or a
+  number of nine or more digits). `indoor_doubles_fwuks_0500_long_mid_baseline.mp4` read
+  "Indoor doubles fwuks 0500 long mid baseline"; it's now named by its day and time. The counters
+  people type themselves (`Game_01`, `league-night-week-03`), years and dates aren't codes.
 - Any other name is kept as written, without its suffix, with underscores (and dashes, when it
   has no spaces) read as spaces and a capital first letter when it's all lowercase:
   `tuesday-league-final.mov` reads "Tuesday league final", and `round_01.mov` "Round 01".
