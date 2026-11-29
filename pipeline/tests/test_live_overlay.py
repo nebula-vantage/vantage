@@ -363,5 +363,31 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(built.call_count, 1)
 
 
+class AcceptEncodingTests(unittest.TestCase):
+    def test_gzip_is_sent_only_when_the_browser_takes_it(self):
+        from vantage.coaching_server import _accepts_gzip
+
+        for header, expected in (
+            ("gzip, deflate, br", True),
+            ("br, gzip;q=0.8", True),
+            ("GZIP", True),
+            ("x-gzip", True),
+            ("*", True),
+            ("br, *;q=0.5", True),
+            ("", False),
+            ("identity", False),
+            ("br, deflate", False),
+            ("gzip;q=0", False),
+            ("*;q=0", False),
+            ("gzip;q=nonsense", False),
+            # A coding named outright overrides the wildcard, either way round (RFC 9110).
+            ("gzip;q=0, *", False),
+            ("*, gzip;q=0", False),
+            ("*;q=0, gzip", True),
+        ):
+            with self.subTest(header=header):
+                self.assertIs(_accepts_gzip(header), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

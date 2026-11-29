@@ -73,10 +73,14 @@ def decode_json(raw: bytes):
 
 
 def _accepts_gzip(header: str) -> bool:
-    """Whether an Accept-Encoding header takes gzip (by name or *, with a nonzero q)."""
+    """Whether an Accept-Encoding header takes gzip: named (gzip, or its old alias x-gzip) with a
+    nonzero q, or only covered by * with a nonzero q. A coding named outright overrides * (RFC
+    9110 12.5.3), so "gzip;q=0, *" refuses it."""
+    named = wildcard = None
     for part in header.split(","):
         name, *params = [item.strip() for item in part.split(";")]
-        if name.lower() not in ("gzip", "*"):
+        name = name.lower()
+        if name not in ("gzip", "x-gzip", "*"):
             continue
         quality = 1.0
         for param in params:
@@ -86,9 +90,12 @@ def _accepts_gzip(header: str) -> bool:
                     quality = float(value)
                 except ValueError:
                     quality = 0.0
-        if quality > 0:
-            return True
-    return False
+        if name == "*":
+            wildcard = quality if wildcard is None else max(wildcard, quality)
+        else:
+            named = quality if named is None else max(named, quality)
+    quality = named if named is not None else wildcard
+    return quality is not None and quality > 0
 
 
 def read_stats(path: Path):
