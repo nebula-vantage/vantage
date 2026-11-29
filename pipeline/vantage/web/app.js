@@ -377,6 +377,26 @@ async function signOut() {
   }
 }
 
+// The game tabs' one underline: placed under the current tab without motion the first time, then
+// slid there (CSS) when the tab changes or the tabs resize.
+function positionTabIndicator() {
+  const nav = $("game-tabs");
+  const bar = $("game-tabs-indicator");
+  const current = nav.querySelector("a[aria-current]");
+  if (!current || !nav.offsetWidth) {
+    bar.hidden = true;
+    bar.classList.remove("is-placed");
+    nav.classList.remove("has-indicator");
+    return;
+  }
+  const first = bar.hidden;
+  bar.hidden = false;
+  bar.style.transform = `translateX(${current.offsetLeft}px) scaleX(${current.offsetWidth})`;
+  nav.classList.add("has-indicator");
+  if (first) requestAnimationFrame(() => bar.classList.add("is-placed"));
+}
+new ResizeObserver(() => positionTabIndicator()).observe(document.getElementById("game-tabs"));
+
 function gamePath(id, tab = "overview") {
   const key = id === "demo" ? "sample" : id;
   return `/games/${encodeURIComponent(key)}${tab === "overview" ? "" : `/${tab}`}`;
@@ -491,6 +511,7 @@ function applyAppLayout() {
       if (route.tab === tab) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    positionTabIndicator();
     $("game-coach-link").href = gamePath(state.session.id, "coaching");
     $("replay-link").href = gamePath(state.session.id, "replay");
     $("temporary-note").hidden = !state.session.is_temporary;

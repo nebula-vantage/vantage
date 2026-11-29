@@ -22,6 +22,14 @@
   --court-surface: #e7ecef;
   --sidebar: 232px;
   --radius: 18px;
+  /* Motion, as Blob's and Action's: things arrive quickly on an ease-out and leave quicker on an
+     ease-in, on opacity and transform only. Reduced motion turns it all off (below). */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --motion-fast: 120ms;
+  --motion-enter: 160ms;
+  --motion-exit: 100ms;
+  --motion-slide: 200ms;
   --font-body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
@@ -44,7 +52,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 3px solid #0f766e80;
   outline-offset: 4px;
 }
-button, a, input, select, textarea { transition: background-color .15s, border-color .15s; }
+button, a, input, select, textarea {
+  transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
+}
 [hidden] { display: none !important; }
 svg { display: block; }
 .icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -421,10 +432,15 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .error-banner, .subtle-banner { margin-bottom: 22px; padding: 14px 18px; border: 1px solid var(--error-line); border-radius: 12px; background: var(--error-surface); color: var(--error); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .subtle-banner { border-color: var(--line); background: white; color: var(--muted); white-space: pre-wrap; }
 .loading-state { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 240px; color: var(--muted); font-size: 14px; }
+/* A load that finishes within 150 ms never flashes its spinner (Blob's LoadingMark). */
+.loading-state:not([hidden]) { animation: vantage-reveal var(--motion-enter) var(--ease-out) 150ms both; }
+@keyframes vantage-reveal { from { opacity: 0; } }
 .loading-ring { width: 21px; height: 21px; border: 2px solid var(--line); border-top-color: var(--ink); border-radius: 50%; animation: rotate .8s linear infinite; }
 .is-loading #workspace { opacity: .5; pointer-events: none; }
 .is-loading .main { cursor: progress; }
-.toast { position: fixed; left: calc(50% + var(--sidebar) / 2); bottom: 24px; z-index: 50; max-width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); padding: 13px 18px; border-radius: 12px; background: var(--ink); color: white; font-size: 13px; line-height: 1.5; box-shadow: 0 6px 24px #0f141a18; }
+.toast { position: fixed; left: calc(50% + var(--sidebar) / 2); bottom: 24px; z-index: 50; max-width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); padding: 13px 18px; border-radius: 12px; background: var(--ink); color: white; font-size: 13px; line-height: 1.5; box-shadow: 0 6px 24px #0f141a18; transition: opacity var(--motion-enter) var(--ease-out), translate var(--motion-enter) var(--ease-out); }
+/* A toast rises 8 px as it fades in. */
+@starting-style { .toast { opacity: 0; translate: 0 8px; } }
 .page-footer { display: flex; align-items: center; gap: 14px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .footer-brand { font-family: var(--font-mono); font-weight: 500; letter-spacing: .6px; }
 .page-footer > span:last-child { margin-left: auto; font-family: var(--font-mono); font-size: 9px; letter-spacing: .5px; }
@@ -539,7 +555,8 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 }
 @media (prefers-reduced-motion: reduce) {
   html, .chat-log { scroll-behavior: auto; }
-  *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; }
+  /* ::backdrop isn't matched by *, so the panel's dimmed background is listed too. */
+  *, *::before, *::after, ::backdrop { animation-duration: .01ms !important; transition: none !important; }
 }
 
 /* Local upload, court calibration, and measured analysis progress. */
@@ -548,7 +565,35 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .analysis-banner p { margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .analysis-banner .button { flex-shrink: 0; }
 .analysis-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
-.analysis-dialog::backdrop { background: #0f141a99; }
+/* The upload panel fades in and settles from 97%, then leaves faster than it came, over a lighter
+   scrim that keeps the page readable behind it (Action's dialog: black 25%, a 1 px blur). */
+.analysis-dialog {
+  opacity: 0;
+  transform: scale(.97);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 24px 48px -16px rgb(15 20 26 / 28%);
+  transition: opacity var(--motion-exit) var(--ease-in), transform var(--motion-exit) var(--ease-in),
+    overlay var(--motion-exit) allow-discrete, display var(--motion-exit) allow-discrete;
+}
+.analysis-dialog[open] {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--motion-enter);
+  transition-timing-function: var(--ease-out);
+}
+@starting-style { .analysis-dialog[open] { opacity: 0; transform: scale(.97); } }
+.analysis-dialog::backdrop {
+  background: rgb(0 0 0 / 0%);
+  transition: background-color var(--motion-exit) var(--ease-in), backdrop-filter var(--motion-exit) var(--ease-in),
+    overlay var(--motion-exit) allow-discrete, display var(--motion-exit) allow-discrete;
+}
+.analysis-dialog[open]::backdrop {
+  background: rgb(0 0 0 / 25%);
+  -webkit-backdrop-filter: blur(1px);
+  backdrop-filter: blur(1px);
+  transition-duration: var(--motion-enter);
+  transition-timing-function: var(--ease-out);
+}
+@starting-style { .analysis-dialog[open]::backdrop { background: rgb(0 0 0 / 0%); } }
 .analysis-dialog-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
 .analysis-dialog-header h2 { margin: 0 0 8px; font-size: 32px; font-weight: 800; letter-spacing: -.8px; }
 .analysis-dialog-header .eyebrow { font-size: 10px; margin-bottom: 8px; }
@@ -640,7 +685,11 @@ polyline.calibration-outline { fill: none; }
 .game-breadcrumb a:hover { color: var(--ink); text-decoration: underline; }
 .game-breadcrumb > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .game-breadcrumb:not([hidden]) + .page-header { padding-top: 22px; }
-.game-tabs { display: flex; gap: 8px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+.game-tabs { position: relative; display: flex; gap: 8px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+/* One underline slides to the current tab (app.js positionTabIndicator), as Blob's tabs do. */
+.game-tabs-indicator { position: absolute; bottom: -1px; left: 0; width: 1px; height: 2px; background: var(--ink); transform-origin: left; pointer-events: none; }
+.game-tabs-indicator.is-placed { transition: transform var(--motion-slide) var(--ease-out); }
+.game-tabs.has-indicator a[aria-current] { border-bottom-color: transparent; }
 .game-tabs a { min-width: 130px; padding: 14px 24px; margin-bottom: -1px; border-bottom: 2px solid transparent; text-align: center; text-decoration: none; color: var(--muted); font-size: 14px; font-weight: 600; }
 .game-tabs a:hover { color: var(--ink); background: #ffffff60; }
 .game-tabs a[aria-current] { border-bottom-color: var(--ink); color: var(--ink); }
@@ -653,7 +702,7 @@ polyline.calibration-outline { fill: none; }
 .coaching-status h2 { font-size: 24px; }
 .coaching-status p { color: var(--muted); font-size: 14px; }
 .games-upload { width: 100%; display: flex; align-items: center; gap: 24px; min-height: 172px; padding: 32px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); text-align: left; }
-.games-upload:hover { border-color: #9da8b4; box-shadow: 0 4px 18px #0f141a06; }
+.games-upload:hover { border-color: #9da8b4; }
 .upload-tile-icon { display: grid; place-items: center; flex: 0 0 62px; width: 62px; height: 62px; border-radius: 18px; background: var(--ink); color: white; font-size: 34px; line-height: 1; }
 .upload-tile-copy { display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
 .upload-tile-copy strong { font-family: var(--font-display); font-size: 27px; font-weight: 750; letter-spacing: -.7px; line-height: 1.2; }
@@ -666,7 +715,7 @@ polyline.calibration-outline { fill: none; }
 .games-heading-tools .text-button { font-size: 12px; }
 .games-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 .game-card { display: block; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); text-decoration: none; }
-.game-card:hover { border-color: #9da8b4; box-shadow: 0 6px 20px #0f141a08; }
+.game-card:hover { border-color: #9da8b4; }
 .game-cover { position: relative; height: 170px; overflow: hidden; background: #202e36; }
 .game-cover::after { position: absolute; inset: 0; content: ""; background: linear-gradient(0deg, #0f141a66, transparent 50%); pointer-events: none; }
 .card-court { position: absolute; width: 145px; height: 210px; top: 28px; left: 50%; transform: translateX(-50%) rotate(-14deg); border: 2px solid #ffffff50; background: linear-gradient(to bottom, transparent 28%, #ffffff40 28%, #ffffff40 29%, transparent 29%, transparent 49%, #ffffff60 49%, #ffffff60 50%, transparent 50%, transparent 70%, #ffffff40 70%, #ffffff40 71%, transparent 71%); }
