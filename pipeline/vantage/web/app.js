@@ -1064,7 +1064,7 @@ function renderCourt() {
   const counts = {
     all: candidates.length,
     in: candidates.filter((b) => b.call !== "OUT" && !isCloseBounce(b)).length,
-    out: candidates.filter((b) => b.call === "OUT").length,
+    out: candidates.filter((b) => b.call === "OUT" && !isCloseBounce(b)).length,
     close: candidates.filter(isCloseBounce).length,
   };
   const filterDefs = [
@@ -1094,7 +1094,7 @@ function renderCourt() {
   );
   const visible = candidates.filter((bounce) => {
     if (state.bounceFilter === "in") return bounce.call !== "OUT" && !isCloseBounce(bounce);
-    if (state.bounceFilter === "out") return bounce.call === "OUT";
+    if (state.bounceFilter === "out") return bounce.call === "OUT" && !isCloseBounce(bounce);
     if (state.bounceFilter === "close") return isCloseBounce(bounce);
     return true;
   });
