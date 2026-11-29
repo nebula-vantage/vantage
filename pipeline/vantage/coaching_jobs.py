@@ -133,10 +133,24 @@ def _pipeline_config(model: Path):
 
     config = deepcopy(CONFIG)
     config["model"] = {"path": str(model), "classes": {"player": 0, "ball": 1, "paddle": 2}}
-    config["detection"]["ball_confidence"] = 0.20
-    config["detection"]["device"] = (
+    device = (
         "0" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     )
+    config["detection"]["device"] = device
+    # With a GPU (CUDA or Apple's MPS), detect at 1536 px and keep the ball from 0.25: on the team's
+    # evaluation set (35,477 labeled pickleball frames, ml/evaluate_external.py) that tracks the
+    # ball in 64.1% of labeled frames at 92.2% precision, against 60.0% at the same precision for
+    # 1280 px and 0.20, and in half precision it's still faster than full precision at 1280 px.
+    # A CPU runs neither half precision nor batches, so there it keeps 1280 px and 0.20.
+    if device == "cpu":
+        config["detection"]["ball_confidence"] = 0.20
+    else:
+        config["detection"]["image_size"] = 1536
+        config["detection"]["ball_confidence"] = 0.25
+        # Four frames per call at 1536 px, not eight: on an Apple GPU, eight 1536 px frames in half
+        # precision returned no boxes at all in 4 of 5 runs, while batches of 2 and 4, and of 8 at
+        # 1280 px, worked in every run.
+        config["detection"]["batch_size"] = 4
     return config
 
 
