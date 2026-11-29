@@ -20,6 +20,8 @@ from vantage.ball_physics import build_trajectory
 from vantage.coaching_server import CoachingServer
 from vantage.court import compute_homography, save_calibration
 from vantage.live_overlay import (
+    OVERLAY_FILE,
+    OVERLAY_KEY_FILE,
     OverlayUnavailable,
     build_overlay,
     overlay_data,
@@ -343,6 +345,39 @@ class ServerTests(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(self.request(overlay)[0], 200)
             self.assertEqual(built.call_count, 1)  # rebuilt, saved, then served from the file
+
+    def test_a_game_analyzed_before_gets_its_overlay_built_once_and_saved(self):
+        (self.run / OVERLAY_FILE).unlink()
+        (self.run / OVERLAY_KEY_FILE).unlink()
+        shutil.copy2(self.run / "source.mp4", self.run / "annotated.mp4")
+        # At startup, before it's opened, it keeps its annotated video's playback copy.
+        self.assertEqual(self.server.library.videos(), [self.run / "annotated.mp4"])
+        with patch("vantage.coaching_server.build_overlay", wraps=build_overlay) as built:
+            self.assertEqual(self.session()["overlay_url"], f"/api/sessions/{self.sid}/overlay")
+            self.assertEqual(self.request(f"/api/sessions/{self.sid}/overlay")[0], 200)
+            self.session()
+            self.assertEqual(built.call_count, 1)
+        self.assertTrue((self.run / OVERLAY_FILE).is_file())
+        # Opened once, it plays its recording from then on, and its copy goes at the next start.
+        self.assertEqual(self.server.library.videos(), [])
+
+    def test_a_game_whose_overlay_cant_be_built_plays_its_annotated_video(self):
+        # An older game with annotated.mp4 beside a tracks.jsonl that was cut short.
+        shutil.copy2(self.run / "source.mp4", self.run / "annotated.mp4")
+        (self.run / OVERLAY_FILE).unlink()
+        (self.run / OVERLAY_KEY_FILE).unlink()
+        tracks = (self.run / "tracks.jsonl").read_text().splitlines(keepends=True)
+        (self.run / "tracks.jsonl").write_text("".join(tracks[:-5]))
+        with patch("vantage.coaching_server.build_overlay", wraps=build_overlay) as built:
+            for _ in range(3):
+                session = self.session()
+                self.assertEqual(session["video_url"], f"/media/{self.sid}/playback.mp4")
+                self.assertIsNone(session["overlay_url"])
+                self.assertEqual(self.request(f"/api/sessions/{self.sid}/overlay")[0], 422)
+            # The failure is remembered: tracks.jsonl isn't read again on every request.
+            self.assertEqual(built.call_count, 1)
+        # Its playback copy is kept at startup, as it still plays it.
+        self.assertEqual(self.server.library.videos(), [self.run / "annotated.mp4"])
 
     def test_older_games_keep_playing(self):
         shutil.copy2(self.run / "source.mp4", self.run / "annotated.mp4")

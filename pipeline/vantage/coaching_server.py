@@ -212,12 +212,13 @@ class SessionLibrary:
         relative = str(Path(directory).resolve().relative_to(self.root))
         return hashlib.sha256(relative.encode()).hexdigest()[:20]
 
-    def playback(self, directory: Path, stats=None):
+    def playback(self, directory: Path, stats=None, *, build=True):
         """(video name, live overlay) for a saved game: its own recording, sound and all, with the
-        overlay drawn over it from tracks.jsonl, when the run has the very video it analyzed
-        (source.mp4 from an upload, prepared.mp4 from the command line); else annotated.mp4,
-        whose overlay is burnt in, as runs from the command line have; else (None, False).
-        `stats` is stats.json's document, if already read."""
+        overlay drawn over it, when the run has the very video it analyzed (source.mp4 from an
+        upload, prepared.mp4 from the command line) and its overlay can be had; else
+        annotated.mp4, whose overlay is burnt in (older games, command-line runs); else the
+        recording without an overlay, or (None, False). `stats` is stats.json's document, if
+        already read; with build=False an overlay not saved yet counts as unavailable."""
         clean = next((name for name in CLEAN_VIDEOS if self._media_file(directory, name)), None)
         if clean and self._media_file(directory, "tracks.jsonl"):
             try:
@@ -227,20 +228,24 @@ class SessionLibrary:
                 size = source.get("size_bytes") if isinstance(source, dict) else None
                 # A command-line run into a folder that kept an earlier prepared.mp4 analyzed
                 # another video: its boxes would land on the wrong frames.
-                if size is None or size == (directory / clean).stat().st_size:
+                if (size is None or size == (directory / clean).stat().st_size) and (
+                    self.overlays.get(directory, stats, build=build) is not None
+                ):
                     return clean, True
-            except (OSError, ValueError):
+            except (OSError, ValueError):  # OverlayUnavailable is a ValueError
                 pass
         if self._media_file(directory, "annotated.mp4"):
             return "annotated.mp4", False
         return clean, False
 
     def videos(self):
-        """The annotated videos games still play, which browser playback copies are made from."""
+        """The annotated videos games still play, which browser playback copies are made from.
+        A game whose overlay isn't saved yet keeps its copy: it's built when the game is opened,
+        and the copy goes at a later start."""
         return [
             directory / "annotated.mp4"
             for directory in self.directories().values()
-            if self.playback(directory)[0] == "annotated.mp4"
+            if self.playback(directory, build=False)[0] == "annotated.mp4"
         ]
 
     def media(self, session_id: str, name: str):
@@ -440,10 +445,8 @@ class CoachingServer(ThreadingHTTPServer):
         """Get a just-analyzed game ready to play while its analysis finishes: check the live
         overlay its analysis saved (building it if it somehow hasn't), or convert its annotated
         video for the browser if that's what it plays."""
-        video, overlay = self.library.playback(run_dir)
-        if overlay:
-            self.library.overlays.get(run_dir)
-        elif video == "annotated.mp4":
+        video, _ = self.library.playback(run_dir)
+        if video == "annotated.mp4":
             self.playback.get(run_dir / "annotated.mp4")
 
     def __init__(self, address, runs_dir: Path):

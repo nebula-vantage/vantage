@@ -99,8 +99,8 @@ shown. The analysis saves it beside the run as `overlay.json.gz` (about 0.6 MB f
 game), with `overlay.key.json` recording what it was drawn from, and the server sends that file.
 A game analyzed before has its overlay built from its `tracks.jsonl` and `stats.json` the first
 time it's opened, rebuilding the ball's trajectory with the settings the run was analyzed with,
-and saved the same way; one whose tracking data can't be drawn (cut short or unreadable) isn't
-tried again until its files change.
+and saved the same way; a game whose tracking data can't be drawn (cut short or unreadable)
+plays its `annotated.mp4`, if it has one, and isn't tried again until its files change.
 
 The drawing follows the frame on screen (`requestVideoFrameCallback`; browsers without it use
 the playback clock, up to a frame early), so it stays on the players while playing at any
