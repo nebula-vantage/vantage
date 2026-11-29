@@ -77,6 +77,12 @@ class _Job:
     published: bool = False
 
 
+def library_id(root: Path, directory: Path) -> str:
+    """The ID the games library lists a run folder under: a hash of its path inside the library
+    (coaching_server.SessionLibrary), reported to the browser when an analysis finishes."""
+    return hashlib.sha256(str(Path(directory).relative_to(root)).encode()).hexdigest()[:20]
+
+
 def size_label(size: int) -> str:
     """'4 GB' or '512 MB', as the upload limit is shown."""
     return f"{size / 1024**3:g} GB" if size >= 1024**3 else f"{size // 1024**2} MB"
@@ -787,7 +793,7 @@ class AnalysisJobs:
             job.result.rename(job.destination)
             job.published = True
             relative = str(job.destination.relative_to(self.root))
-            session_id = hashlib.sha256(relative.encode()).hexdigest()[:20]
+            listed_id = library_id(self.root, job.destination)
             if self._prepare_playback is not None:
                 # The game is in the library now, so it can't be cancelled; the panel hides Cancel.
                 job.public.update(
@@ -806,7 +812,7 @@ class AnalysisJobs:
                 stage="Ready to review",
                 progress=1.0,
                 frames_done=job.public["total_frames"],
-                session_id=session_id,
+                session_id=listed_id,
             )
             job.public.pop("preview_url", None)
             job.public.pop("cancellable", None)

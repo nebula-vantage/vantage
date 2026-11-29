@@ -29,7 +29,7 @@ import numpy as np
 
 from vantage.ball_physics import build_trajectory
 from vantage.config import CONFIG
-from vantage.records import Detection, FrameRecord
+from vantage.tracking_cache import read_tracks
 
 OVERLAY_VERSION = 1
 # Saved beside the run's analysis: the overlay, gzipped as it's served, and what it was drawn from.
@@ -146,39 +146,19 @@ def _text_width(text, font_scale, thickness):
     return cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, font_scale, thickness)[0][0]
 
 
-def _detection(data):
-    if data is None:
-        return None
-    return Detection(tuple(data["box"]), data["confidence"], data["track_id"], data["class_id"])
-
-
 def _records(path: Path, frame_count: int, fps: float):
+    """tracks.jsonl's records, if they're one per frame of the analyzed video."""
     try:
         if path.stat().st_size > MAX_TRACK_BYTES:
             raise OverlayUnavailable(
                 "This game's tracking data is too large to draw over its video."
             )
-        records = []
-        with path.open() as stream:
-            for index, line in enumerate(stream):
-                if index >= min(frame_count, MAX_FRAMES):
-                    raise OverlayUnavailable("This game's tracking data doesn't match its video.")
-                row = json.loads(line)
-                if row["index"] != index:
-                    raise OverlayUnavailable("This game's tracking data is out of order.")
-                records.append(
-                    FrameRecord(
-                        index,
-                        float(row["time_s"]),
-                        [_detection(d) for d in row["players"]],
-                        _detection(row["ball"]),
-                    )
-                )
+        records = read_tracks(path, fps)
+    except OverlayUnavailable:
+        raise
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
-        if isinstance(exc, OverlayUnavailable):
-            raise
         raise OverlayUnavailable("This game's tracking data couldn't be read.") from exc
-    if len(records) != frame_count:
+    if len(records) != frame_count or frame_count > MAX_FRAMES:
         raise OverlayUnavailable("This game's tracking data doesn't match its video.")
     return records
 

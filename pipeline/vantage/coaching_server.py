@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import gzip
-import hashlib
 import json
 import logging
 import os
@@ -22,10 +21,10 @@ from urllib.parse import parse_qs, urlsplit
 
 from vantage.accounts import SESSION_SECONDS, SIGNED_OUT_ERROR, AccountError, AccountStore
 from vantage.coach_engines import EngineError
-from vantage.coach_evidence import EvidenceError
+from vantage.coach_evidence import CLEAN_VIDEO_NAMES, EvidenceError
 from vantage.coaching import build_report, validate_stats
 from vantage.coaching_ai import answer_question, configuration
-from vantage.coaching_jobs import AnalysisJobs, size_label
+from vantage.coaching_jobs import AnalysisJobs, library_id, size_label
 from vantage.coaching_video import PlaybackCache
 from vantage.game_names import readable_name
 from vantage.live_overlay import (
@@ -138,7 +137,7 @@ class SessionLibrary:
             sorted(p for p in self.root.iterdir() if p.is_dir() and not p.name.startswith("."))
         )
         return {
-            hashlib.sha256(str(p.relative_to(self.root)).encode()).hexdigest()[:20]: p
+            library_id(self.root, p): p
             for p in candidates
             if self._inside(p) and (p / "stats.json").is_file() and self._inside(p / "stats.json")
         }
@@ -153,7 +152,8 @@ class SessionLibrary:
                 supported = quality["status"] != "insufficient_evidence"
                 # List cards use saved metadata only: never decode or transcode every video.
                 has_video = any(
-                    self._media_file(directory, name) for name in (*CLEAN_VIDEOS, "annotated.mp4")
+                    self._media_file(directory, name)
+                    for name in (*CLEAN_VIDEO_NAMES, "annotated.mp4")
                 )
                 thumbnail = self._media_file(directory, "thumbnail.png")
                 coach_file = directory / ".coach" / "analysis.json"
@@ -207,11 +207,6 @@ class SessionLibrary:
         path = directory / name
         return path if path.is_file() and self._inside(path) else None
 
-    def session_id(self, directory: Path):
-        """The ID a run directory inside the library is listed under."""
-        relative = str(Path(directory).resolve().relative_to(self.root))
-        return hashlib.sha256(relative.encode()).hexdigest()[:20]
-
     def playback(self, directory: Path, stats=None, *, build=True):
         """(video name, live overlay) for a saved game: its own recording, sound and all, with the
         overlay drawn over it, when the run has the very video it analyzed (source.mp4 from an
@@ -219,7 +214,9 @@ class SessionLibrary:
         annotated.mp4, whose overlay is burnt in (older games, command-line runs); else the
         recording without an overlay, or (None, False). `stats` is stats.json's document, if
         already read; with build=False an overlay not saved yet counts as unavailable."""
-        clean = next((name for name in CLEAN_VIDEOS if self._media_file(directory, name)), None)
+        clean = next(
+            (name for name in CLEAN_VIDEO_NAMES if self._media_file(directory, name)), None
+        )
         if clean and self._media_file(directory, "tracks.jsonl"):
             try:
                 if stats is None:
@@ -249,7 +246,12 @@ class SessionLibrary:
         ]
 
     def media(self, session_id: str, name: str):
-        if name not in (*CLEAN_VIDEOS, "annotated.mp4", "landing_heatmap.png", "thumbnail.png"):
+        if name not in (
+            *CLEAN_VIDEO_NAMES,
+            "annotated.mp4",
+            "landing_heatmap.png",
+            "thumbnail.png",
+        ):
             return None
         directory = self.directories().get(session_id)
         if directory is None:
@@ -328,9 +330,6 @@ class SessionLibrary:
 # would invalidate the AI coach's evidence and reviews, which are tied to its exact contents.
 NAME_FILE = "name.json"
 MAX_NAME = 120
-# The recording a run analyzed, as the browser can play it (H.264 with its sound, made by
-# video_input.prepare_video): from an upload, then from the command line. Same order as the coach's.
-CLEAN_VIDEOS = ("source.mp4", "prepared.mp4")
 
 
 def _chosen_name(directory: Path) -> str | None:
