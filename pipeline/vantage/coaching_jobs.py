@@ -281,6 +281,50 @@ class AnalysisJobs:
             path = job.directory / "preview.png"
             return path if path.is_file() else None
 
+    def preview_at(self, identity: str, seconds: float):
+        import cv2
+
+        if not math.isfinite(seconds) or seconds < 0:
+            return None
+        with self._lock:
+            job = self._jobs.get(identity)
+            if not job or job.public["status"] != "awaiting_calibration":
+                return None
+            source = job.result / "source.mp4"
+            video = job.public.get("video") or {}
+            if not source.is_file():
+                return None
+            duration = float(video.get("duration_s") or 0)
+            clamped = min(
+                seconds, max(0.0, duration - 1.0 / max(1.0, float(video.get("fps") or 30)))
+            )
+            stamp_ms = int(round(clamped * 1000))
+            if stamp_ms <= 0:
+                path = job.directory / "preview.png"
+                return path if path.is_file() else None
+            cached = job.directory / f"preview-{stamp_ms}.png"
+            if cached.is_file():
+                return cached
+        capture = cv2.VideoCapture(str(source))
+        try:
+            capture.set(cv2.CAP_PROP_POS_MSEC, float(stamp_ms))
+            ok, frame = capture.read()
+        finally:
+            capture.release()
+        if not ok or frame is None:
+            return self.preview(identity)
+        with self._lock:
+            job = self._jobs.get(identity)
+            if (
+                not job
+                or job.public["status"] != "awaiting_calibration"
+                or not job.directory.is_dir()
+            ):
+                return None
+            if cv2.imwrite(str(cached), frame, [cv2.IMWRITE_PNG_COMPRESSION, 3]):
+                return cached
+            return self.preview(identity)
+
     def start(self, identity: str, corners, synthetic=False):
         from vantage.court import compute_homography, save_calibration
 

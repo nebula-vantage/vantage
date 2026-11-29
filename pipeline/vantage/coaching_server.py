@@ -362,7 +362,9 @@ class CoachingHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._local_request():
             return
-        path = urlsplit(self.path).path
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
         try:
             if path in STATIC_FILES:
                 filename, content_type = STATIC_FILES[path]
@@ -390,7 +392,15 @@ class CoachingHandler(BaseHTTPRequestHandler):
                     if job:
                         return self._json(job)
                 elif len(parts) == 5 and parts[4] == "preview":
-                    preview = self.server.jobs.preview(parts[3])
+                    at_raw = query.get("at", [None])[0]
+                    if at_raw is not None:
+                        try:
+                            at_s = float(at_raw)
+                        except ValueError:
+                            return self._json({"error": "Preview timestamp must be a number."}, 400)
+                        preview = self.server.jobs.preview_at(parts[3], at_s)
+                    else:
+                        preview = self.server.jobs.preview(parts[3])
                     if preview:
                         return self._file(preview, "image/png")
                 return self._json(
