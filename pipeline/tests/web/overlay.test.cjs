@@ -170,3 +170,94 @@ test("painting scales video pixels onto the picture, with minimum sizes on small
   // 110 px of Hershey text is 22 px at this scale: the 10 px font minimum.
   assert.match(text.at(-1).font, /^600 10\.00px /);
 });
+
+// The controller on a page, with stand-ins for the video, canvas, stage and button it attaches to.
+function page({ request }) {
+  const listeners = { video: {}, stage: {}, button: {}, document: {} };
+  const on = (bag) => (type, handler) => {
+    (bag[type] ||= []).push(handler);
+  };
+  const video = {
+    videoWidth: 1920,
+    videoHeight: 1080,
+    currentTime: 0,
+    paused: true,
+    ended: false,
+    frameRequests: 0,
+    requestVideoFrameCallback() {
+      this.frameRequests += 1;
+      return this.frameRequests;
+    },
+    cancelVideoFrameCallback() {},
+    addEventListener: on(listeners.video),
+    getBoundingClientRect: () => ({ top: 0, bottom: 540, left: 0, right: 960 }),
+  };
+  const ctx = new Proxy({}, {
+    get: (target, name) => (name in target ? target[name] : name === "measureText" ? () => ({ width: 100 }) : () => {}),
+    set: (target, name, value) => {
+      target[name] = value;
+      return true;
+    },
+  });
+  const canvas = { clientWidth: 960, clientHeight: 540, width: 0, height: 0, hidden: true, dataset: {}, getContext: () => ctx };
+  const stage = {
+    requests: 0,
+    requestFullscreen() {
+      this.requests += 1;
+      return Promise.resolve();
+    },
+    classList: { toggle() {}, add() {}, remove() {} },
+    addEventListener: on(listeners.stage),
+  };
+  const button = { hidden: true, title: "", setAttribute() {}, addEventListener: on(listeners.button) };
+  const document = {
+    fullscreenElement: null,
+    exits: 0,
+    exitFullscreen() {
+      this.exits += 1;
+      return Promise.resolve();
+    },
+    addEventListener: on(listeners.document),
+    getElementById: () => null, // nothing to attach to by itself
+  };
+  const context = {
+    document,
+    window: { devicePixelRatio: 1, addEventListener() {} },
+    VantageAPI: { request },
+    setTimeout,
+    clearTimeout,
+  };
+  runInNewContext(source, context);
+  const controller = context.VantageOverlay.attach(video, canvas, stage, button);
+  const fire = (who, type, event = {}) => (listeners[who][type] || []).forEach((handler) => handler(event));
+  return { controller, video, canvas, stage, document, button, fire };
+}
+
+test("a failed overlay load is asked for again, and no frame is followed without an overlay", async () => {
+  let calls = 0;
+  const responses = [
+    () => Promise.reject(new Error("offline")),
+    () => Promise.resolve({ ...data(), version: 99 }), // a newer server's: not drawable here
+    () => Promise.resolve(data()),
+  ];
+  const site = page({ request: () => responses[calls++]() });
+  const url = "/api/sessions/0123456789abcdef0123/overlay";
+  await site.controller.show(url);
+  assert.equal(calls, 1);
+  assert.equal(site.video.frameRequests, 0);
+  assert.equal(site.canvas.hidden, true);
+  // Reopening the game asks again, until an overlay that can be drawn arrives.
+  await site.controller.show(url);
+  assert.equal(calls, 2);
+  assert.equal(site.video.frameRequests, 0);
+  await site.controller.show(url);
+  assert.equal(calls, 3);
+  assert.equal(site.canvas.hidden, false);
+  assert.equal(site.video.frameRequests, 1);
+  // Loaded: showing it again draws it without asking.
+  await site.controller.show(url);
+  assert.equal(calls, 3);
+  // Another video (a local file) clears it.
+  await site.controller.show(null);
+  assert.equal(site.canvas.hidden, true);
+});

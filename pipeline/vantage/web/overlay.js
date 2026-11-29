@@ -218,9 +218,9 @@
       follow();
     }
 
-    // Draw each new frame as it reaches the screen, while there's (or will be) an overlay.
+    // Draw each new frame as it reaches the screen, while there's an overlay to draw.
     function follow() {
-      if (!overlay.url) return;
+      if (!overlay.data) return;
       if (followsFrames) {
         if (!overlay.frameHandle) overlay.frameHandle = video.requestVideoFrameCallback(onFrame);
       } else if (!overlay.rafHandle && !video.paused && !video.ended) {
@@ -260,22 +260,26 @@
     }
 
     async function show(url) {
+      // This game's overlay, drawn or on its way: nothing to ask for again.
       if (url && url === overlay.url) return redraw();
       clear();
       if (!url) return;
       overlay.url = url;
-      follow();
       const generation = overlay.generation;
       try {
         const data = await globalThis.VantageAPI.request(url, undefined, { timeoutMs: 60_000 });
         if (generation !== overlay.generation) return;
-        if (data?.version !== 1 || !(data.fps > 0) || !Array.isArray(data.players)) return;
+        if (data?.version !== 1 || !(data.fps > 0) || !Array.isArray(data.players)) {
+          throw new Error("An overlay this page can't draw.");
+        }
         overlay.data = data;
         canvas.hidden = false;
         overlay.drawn = "";
         redraw();
       } catch {
         // The recording still plays, without boxes; nothing else on the page depends on them.
+        // Forgetting the address lets showing this game again (reopening it) ask once more.
+        if (generation === overlay.generation) overlay.url = null;
       }
     }
 
