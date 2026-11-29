@@ -55,6 +55,10 @@ struct GameVideoCard: View {
         }
         .background(Theme.Colors.videoBackground)
         .clipShape(.rect(cornerRadius: Theme.Radius.card, style: .continuous))
+        // A portrait video at full width is taller than the screen, its controls below the fold:
+        // no taller than `videoMaxHeight`, narrower instead, centred.
+        .frame(maxWidth: verticalSizeClass == .compact ? nil : Theme.Size.videoMaxHeight * run.videoAspectRatio)
+        .frame(maxWidth: verticalSizeClass == .compact ? nil : .infinity)
         .modifier(FitsScreenHeight(enabled: verticalSizeClass == .compact))
         .task(id: court) {
             if controller == nil { controller = PlaybackController(url: videoURL) }

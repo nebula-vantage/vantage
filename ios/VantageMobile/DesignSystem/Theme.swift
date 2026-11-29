@@ -224,6 +224,9 @@ enum Theme {
         static let markingFrame: CGFloat = 430
         /// The same held sideways (compact height), where the screen is about 400 pt tall.
         static let markingFrameCompact: CGFloat = 240
+        /// The tallest a game's video gets on the game screen (portrait videos), so the title and
+        /// its controls stay on the first screen.
+        static let videoMaxHeight: CGFloat = 520
         /// The initials button in the Games header, and the Account screen's header, as on the web
         /// at phone width (44px and 64px).
         static let avatar: CGFloat = 44
