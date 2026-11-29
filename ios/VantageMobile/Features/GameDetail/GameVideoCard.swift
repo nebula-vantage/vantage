@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import VantageKit
 
@@ -11,6 +12,9 @@ struct GameVideoCard: View {
     let run: AnalysisRun
     let videoURL: URL
     let detectionsURL: URL
+    /// The overlay saved when the analysis finished (`PlaybackTrack`), made from the detections
+    /// the first time an older game is opened.
+    let playbackURL: URL
     let trackedFraction: Double?
     var court: CourtCalibration? = nil
     /// Set by the screen to play from a moment (a rally, a landing spot).
@@ -223,23 +227,33 @@ struct GameVideoCard: View {
     }
 
     private func loadTimeline() async {
-        let url = detectionsURL
+        let detections = detectionsURL, saved = playbackURL
         let court = court
+        #if DEBUG
+        let start = ContinuousClock.now
+        #endif
         // Without detections the video still plays, just without overlays.
         timeline = try? await Task.detached(priority: .userInitiated) {
-            var frames = try DetectionTimeline.load(url)
-            if let court, let homography = try? CourtHomography(calibration: court) {
-                frames = frames.map { frame in
-                    FrameDetections(timeSeconds: frame.timeSeconds, width: frame.width, height: frame.height,
-                                    inferenceMilliseconds: frame.inferenceMilliseconds,
-                                    detections: frame.detections.filter {
-                                        $0.classID != DetectionClass.player || homography.standsNearCourt(box: $0.box)
-                                    })
-                }
+            let timeline = try PlaybackTrack.timeline(detections: detections, saved: saved)
+            guard let court, let homography = try? CourtHomography(calibration: court) else { return timeline }
+            return timeline.keepingDetections {
+                $0.classID != DetectionClass.player || homography.standsNearCourt(box: $0.box)
             }
-            return DetectionTimeline(frames: frames)
         }.value
+        #if DEBUG
+        let elapsed = (ContinuousClock.now - start).components
+        let milliseconds = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+        Self.log.notice("""
+            Overlay of \(run.id.uuidString, privacy: .public) ready in \(milliseconds, format: .fixed(precision: 1), privacy: .public) ms
+            """)
+        #endif
     }
+
+    #if DEBUG
+    /// How long a game's overlay takes to open: `log show --predicate 'subsystem == "Vantage" AND
+    /// category == "Playback"'` on the Simulator.
+    private static let log = Logger(subsystem: "Vantage", category: "Playback")
+    #endif
 }
 
 /// A request to play the video from a moment; a new one each time, so the same moment can be

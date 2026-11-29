@@ -97,6 +97,11 @@ final class RunImporter {
                 let result = try await VideoAnalyzer().analyze(video: video, model: model, destination: detections) { value in
                     await MainActor.run { self.pending?.progress = value }
                 }
+                // What the game's video draws, saved now so opening the game doesn't decode every
+                // detection and track the ball again. If it can't be saved, opening builds it.
+                _ = try? await Task.detached(priority: .userInitiated) {
+                    try PlaybackTrack.timeline(detections: detections, saved: folder.appending(path: PlaybackTrack.fileName))
+                }.value
                 let run = AnalysisRun(
                     id: id, createdAt: .now, sourceName: source.lastPathComponent,
                     videoFileName: video.lastPathComponent, frames: result.frames, ballFrames: result.ballFrames,

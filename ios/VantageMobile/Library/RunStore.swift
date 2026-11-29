@@ -112,6 +112,11 @@ final class RunStore {
     func thumbnailURL(for run: AnalysisRun) -> URL {
         folder(for: run.id).appending(path: AnalysisRun.thumbnailFileName)
     }
+    /// The video's overlay, saved when the analysis finished (`PlaybackTrack`); games analyzed
+    /// before that get it the first time they're opened.
+    func playbackURL(for run: AnalysisRun) -> URL {
+        folder(for: run.id).appending(path: PlaybackTrack.fileName)
+    }
 
     /// Stats the engine wrote after analysis; nil until it has (or if the file is unreadable).
     func stats(for run: AnalysisRun) -> GameStats? { statsByRun[run.id] }

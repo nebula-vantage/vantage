@@ -29,6 +29,7 @@ struct GameDetailView: View {
                     if let run {
                         GameVideoCard(run: run, videoURL: store.videoURL(for: run),
                                       detectionsURL: store.detectionsURL(for: run),
+                                      playbackURL: store.playbackURL(for: run),
                                       trackedFraction: run.ballTrackedFraction(with: stats),
                                       court: store.court(for: run), seek: seek)
                             .id(Self.videoID)

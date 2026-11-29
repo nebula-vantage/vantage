@@ -64,7 +64,8 @@ is the shared spec. Current features:
 - Import a video from Photos (the upload tile on Games) and run the detector on every frame
   on-device, with progress and cancel. The screen stays awake during analysis; keep the app open.
 - Each analysis is saved as a run (`Documents/Runs/<id>/`: the copied video,
-  `detections.jsonl`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine writes it).
+  `detections.jsonl`, `playback.bin`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine
+  writes it).
   Games are listed on the Games screen, each with a cover from its video. Touch and hold a game
   for Delete (with a confirmation) and, in debug builds, Debug playback. Interrupted analyses are
   discarded on next launch.
@@ -91,10 +92,17 @@ as leaves), and two-observation acquisition, all in capture-time seconds.
 track (not its display-only smoothing or coasting). Interpolated positions are
 never counted as detections.
 
-Tracking runs from the saved raw detections when a run is opened, so runs analyzed
-before tracking existed are tracked too, and tuning `BallTrackerConfig` needs no
-re-analysis. The analyzer also tracks inline to store the tracked-frame count
-(`trackedBallFrames` in `run.json`; absent on older runs, which show "ball seen").
+When the analysis finishes, the ball is tracked from the saved raw detections and what the
+game screen's video draws is saved as `playback.bin` (VantageKit's `PlaybackTrack`): each
+frame's time, the player and paddle boxes, the tracked ball and its gap-filled positions, in
+binary at Float32 precision. Opening a game reads that instead of decoding all of
+`detections.jsonl` and tracking again. It's a cache: a game analyzed before it existed, or one
+whose file is damaged or was made with other `BallTrackerConfig` values (the file carries a
+fingerprint of them), is tracked from its raw detections when opened and the file is written
+then, so runs analyzed before tracking existed are tracked too and tuning the tracker needs no
+re-analysis. Debug playback and the statistics read `detections.jsonl` itself. The analyzer
+also tracks inline to store the tracked-frame count (`trackedBallFrames` in `run.json`; absent
+on older runs, which show "ball seen").
 
 **Parity with the desktop:** `tools/coreml/make_tracker_fixtures.py` feeds the raw ball
 candidates of real on-device runs through the Python tracker and records each
