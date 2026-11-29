@@ -32,6 +32,9 @@
     out: "#ff7a59",
   };
   // Orbit views: azimuth 0 looks from behind the near baseline; elevation is above the court.
+  // The views below are framed for a 16:10 canvas. A narrower one (a phone held upright) keeps
+  // that framing's width rather than its height, so the court isn't cut off at the sides.
+  const DESIGN_ASPECT = 16 / 10;
   const VIEWS = {
     angle: { name: "Angled", az: -38, el: 30, dist: 17, fov: 40, target: [3.05, 6.2, 0] },
     // Overhead lays the court across the wide stage, near baseline on the left. Sideline sits
@@ -124,8 +127,9 @@
     };
   }
 
-  // `frameAspect` fits a whole recorded frame of that aspect inside the canvas (Original view),
-  // so the projection and the footage drawn under it share one frame.
+  // `frameAspect` fits a whole frame of that aspect inside the canvas: the recorded frame in the
+  // Original view, so the projection and the footage under it share one frame, and the other
+  // views' 16:10 framing on a narrower canvas.
   function makeView(state, width, height, frameAspect = null) {
     const { target, az, el, dist } = state;
     const eye = [
@@ -737,7 +741,7 @@
     ctx.fillStyle = COLORS.background;
     ctx.fillRect(0, 0, width, height);
     const state = currentCamera();
-    const view = makeView(state, width, height, replay.view === "camera" ? match.camera.aspect : null);
+    const view = makeView(state, width, height, replay.view === "camera" ? match.camera.aspect : DESIGN_ASPECT);
     const t = replay.time;
     const video = $("replay-video");
     const footage = replay.show.footage && replay.view === "camera" && videoReady();
