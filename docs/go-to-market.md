@@ -44,7 +44,18 @@ Research across live pricing pages, App Store reviews, and `r/Pickleball` player
 - **Axis 1:** *Raw Stats / Neon Trails* ←→ *Actionable Coaching & Practice Plan*
 - **Axis 2:** *Cloud Upload Queue & Per-Minute Metering* ←→ *Instant Private On-Device / Local Analysis*
 
-Vantage owns the **upper-right quadrant**: **Private, local-first match analysis that finishes in a concrete next-session practice plan** — treating tracking honestly as *evidence to inspect*, never pretending a single phone camera is an infallible tournament line judge.
+Vantage owns the **upper-right quadrant**: **Private, local-first match and drill analysis that finishes in a concrete next-session practice plan** — treating tracking honestly as *evidence to inspect*, never pretending a single phone camera is an infallible tournament line judge.
+
+### Three Unfair Wedges Competitors Cannot Easily Copy
+1. **Works on Drills & Short Clips, Not Just Full Unedited Games:** PB Vision's help center explicitly forbids uploading drills, warmups, or trimmed clips (requiring one complete first-serve-to-paddle-tap game with untrimmed dead time). Vantage analyzes **any fixed-camera clip from 15 seconds to 20 minutes** — skinny singles, 7–11 transition resets, third-shot drop reps, or full doubles games.
+2. **25× Lower Marginal Compute Cost (Zero "Dead-Time Minute Tax"):** Running `pickleball-v1` on the iPhone Neural Engine or Mac Apple Silicon GPU costs **$0.00/minute** in cloud GPU compute, while multimodal AI coaching samples ~12 key rally frames (~$0.03–$0.08/review). Competitors transcoding and running frame-by-frame cloud inference on raw 4K uploads must ration minutes (1,200 min/yr) and charge $100–$300/yr.
+3. **Privacy by Default for Crowded Indoor Clubs:** Many indoor clubs restrict uploading video of neighboring courts or unconsenting club members to third-party cloud servers. Because Vantage keeps full recordings on the player's own iPhone or Mac, clubs can permit personal film study without cloud surveillance pushback.
+
+### Honest Product Bridge: iPhone vs. Desktop Today
+Marketing must match shipped reality (`site/README.md`, `docs/app-experience.md`):
+- **On iPhone today:** On-device player, paddle, and ball tracking (`pickleball-v1` Core ML), ball trajectory trail, slow-motion (`0.5×` / `0.25×`), and frame-by-frame courtside review — completely offline right after a game.
+- **On Mac / Desktop Web today:** Full 4-corner court calibration, interactive **3D multi-angle replay** (Original, Angled, Overhead, Sideline, Behind you), kitchen/transition/baseline zone breakdown, clickable bounce landing map, multimodal **AI Video Coach**, and checkable practice plans.
+- **Near-term unification milestone:** Porting 4-corner calibration + `replay.py` projection into `VantageKit` brings 3D replay and landing maps onto the iPhone immediately after courtside recording. Until that lands, position the pair honestly as **"Courtside slow-mo tracking on iPhone · Deep 3D film room & AI coaching on Mac."**
 
 ---
 
@@ -86,6 +97,20 @@ The landing page has one job: convert a curious 3.0–4.5 player (arriving from 
    - *Does dead time between points cost me minutes?* (Never — tracking runs locally on your iPhone or Mac.)
    - *How accurate is single-camera tracking?* (Transparent metrics: 96.2% ball precision on held-out court clips, with explicit confidence & close-call flags rather than uncorrectable black-box scores.)
    - *Where does my video go?* (Stays on your device; AI coaching sends ~12 sampled still frames only when you request a written review.)
+
+### Hero Copy Variants for A/B Testing
+- **Variant A (Outcome-led — recommended default):**
+  - *Eyebrow:* `PICKLEBALL FILM REVIEW & AI COACH`
+  - *Headline:* `See why the point broke down. Know what to drill next.`
+  - *Subhead:* `One steady phone — or a clip from your club's court camera. Track every rally privately on your device, replay the court in 3D, and walk into your next session with a 20-minute practice plan.`
+- **Variant B (Brand-editorial continuity with current site):**
+  - *Eyebrow:* `PRIVATE ON-DEVICE PICKLEBALL ANALYSIS`
+  - *Headline:* `Your game. A sharper perspective.`
+  - *Subhead:* `Follow the ball, orbit the rally in 3D, and turn the moments you missed into a focused practice plan — with no cloud queues or minute caps.`
+- **Variant C (Anti-incumbent switcher hook for Reddit / search):**
+  - *Eyebrow:* `NO CLOUD QUEUES · NO DEAD-TIME MINUTE CAPS`
+  - *Headline:* `Stop paying cloud apps to watch you walk after dead balls.`
+  - *Subhead:* `Vantage tracks matches AND 5-minute drill clips locally on your iPhone or Mac, rebuilds your court positioning in 3D, and links every coaching fix to the exact frame.`
 
 ---
 
@@ -154,3 +179,24 @@ This structural cost advantage unlocks **anti-minute-tax pricing**:
 - Turn on **Founding Player ($49/yr)** early-adopter plan while keeping on-device tracking 100% free forever.
 - Launch **Save My Play / PodPlay 1-Click Preset** (auto-save court corner calibration per club court so returning players at Court 3 never re-click the 4 corners again!).
 - Expand club poster + coach ambassador kit to 10 GTA / Midwest indoor pickleball clubs.
+
+---
+
+## 9. Ready-to-Use Channel Copy Kit
+
+### A. Indoor Club Fence / Lobby QR Poster Copy (pairs with `marketing/print/exports/`)
+> **Headline:** Think you made it to the kitchen line? Check the 3D replay.  
+> **Body:** Prop your phone behind the baseline (or grab your court's replay clip). Vantage tracks the ball on your device, redraws the rally in 3D, and builds a 20-minute drill plan for your next session. Works on matches *and* 5-minute drills.  
+> **Footer beside QR:** Scan for early iPhone & Mac beta access · Built at Waterloo · Videos stay on your device.
+
+### B. Independent Coach Outreach DM / Email
+> **Subject:** Free 3D film-homework tool for your 3.5–4.0 students  
+> Hi [Name] — we're a Waterloo engineering team building **Vantage**, a local pickleball video analyzer & 3D replay tool. Unlike PB Vision or SwingVision, there's no cloud queue and it works on short 3-minute drill clips as well as games. A few local coaches use it as "between-lesson homework": students film one game, and bring the 1-page timestamped Vantage report to their next lesson so you see their kitchen arrival % and transition stalls in 60 seconds. Want a free Coach build to try with 2–3 students this week?
+
+### C. `r/Pickleball` Gameplay Breakdown Comment Template (Zero-Spam Value First)
+> Ran your clip through a 3D court projection from your four baseline corners so we could see spacing overhead:
+> - At **0:18** and **0:41**, after your third-shot drop, Near-Right advances to 0.4 m off the kitchen line while Near-Left pauses at **2.6 m (mid-transition)** — opening a **3.4 m diagonal gap** right through the middle that Far-Left attacks on ball 5.
+> - Ball 3 actually cleared the net with plenty of margin; the pop-up came on ball 5 because your feet were still moving forward through contact.
+> - **10-min fix next session:** Split-step transition reset (stop both feet as your opponent's paddle starts forward; target 8/10 resets landing inside the kitchen before taking another step).
+> *(Attached: 12s overhead + sideline 3D clip)*
+
