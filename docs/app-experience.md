@@ -116,7 +116,8 @@ the headline, so the form still starts on the first screen.
 **Form:** on the page background, not in a card. Eyebrow, title (display font), body, then
 fields. Field labels are sentence case in IBM Plex Sans SemiBold ("Email", not "EMAIL"). Inputs
 are white with a hairline border, 12-point corners and at least 48 points tall; an invalid
-field's border turns to the error colour and its message sits under it. Errors that belong to
+field's border turns to the error colour (and so does its focus ring while it's focused, in both
+apps) and its message sits under it. Errors that belong to
 the whole form ("That email and password don't match.") sit in a tinted banner above the
 fields. The primary button spans the form's width. **Forgot password?** sits at the right of
 the Password label row.

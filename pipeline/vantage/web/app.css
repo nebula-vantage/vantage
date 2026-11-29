@@ -1297,6 +1297,9 @@ polyline.calibration-outline { fill: none; }
 .field input:hover { border-color: var(--line-strong); }
 .field input:focus-visible { border-color: var(--ink); outline: 3px solid color-mix(in srgb, var(--focus) 30%, transparent); outline-offset: 1px; }
 .field input[aria-invalid] { border-color: var(--error-border); }
+/* Focused with an error, the ring is the error colour too, as on iPhone (Theme.Colors.errorRing):
+   a teal ring around a red border read as right and wrong at once. */
+.field input[aria-invalid]:focus-visible { outline-color: color-mix(in srgb, var(--error) 30%, transparent); }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .field-error { margin: 0; color: var(--error); font-size: 13px; line-height: 1.45; }
 .password-input { position: relative; }
