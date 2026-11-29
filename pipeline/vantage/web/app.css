@@ -675,6 +675,12 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .calibration-frame { position: relative; overflow: hidden; border-radius: 14px; background: var(--video); }
 #analysis-preview { display: block; width: 100%; height: auto; min-height: 80px; }
 .calibration-overlay { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+.calibration-overlay.is-dragging { cursor: grabbing; }
+/* The loupe: the frame at 3x around the pointer while a corner is placed or dragged. */
+.calibration-loupe { position: absolute; top: 0; left: 0; z-index: 2; border: 2px solid #fff; border-radius: 50%; background-color: var(--video); background-repeat: no-repeat; box-shadow: 0 12px 30px -12px #000000b0, 0 0 0 1px #0f141a40; pointer-events: none; }
+.calibration-loupe::before, .calibration-loupe::after { position: absolute; top: 50%; left: 50%; content: ""; background: #7ee2c9; box-shadow: 0 0 0 1px #0f141a80; transform: translate(-50%, -50%); }
+.calibration-loupe::before { width: 2px; height: 22px; }
+.calibration-loupe::after { width: 22px; height: 2px; }
 .calibration-outline { fill: #0f766e25; stroke: #7ee2c9; stroke-width: 2; vector-effect: non-scaling-stroke; }
 polyline.calibration-outline { fill: none; }
 .calibration-point { fill: #0f141a; stroke: white; stroke-width: 2; vector-effect: non-scaling-stroke; }
@@ -709,6 +715,9 @@ polyline.calibration-outline { fill: none; }
   .analysis-steps span { font-size: 12px; margin-left: 4px; }
   .analysis-drop-zone { padding: 28px 18px; }
   .calibration-heading { flex-direction: column; gap: 12px; }
+  /* Room for the instruction's longest (two-line) text, so the frame doesn't jump down under the
+     finger when the fourth corner lands. */
+  #calibration-instruction { min-height: 3em; }
   .corner-input-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .corner-input-grid input { font-size: 16px; }
   .analysis-dialog-footer { flex-wrap: wrap; gap: 8px; }
