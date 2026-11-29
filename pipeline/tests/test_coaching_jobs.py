@@ -4,7 +4,6 @@ import hashlib
 import io
 import json
 import os
-import shutil
 import tempfile
 import threading
 import time
@@ -79,7 +78,6 @@ def fake_pipeline(source, output, *, config, progress_callback):
         "".join(json.dumps({"index": i, "time_s": i / fps}) + "\n" for i in range(frames))
     )
     (output / "events.jsonl").write_text("")
-    shutil.copy2(source, output / "annotated.mp4")
     cv2.imwrite(str(output / "landing_heatmap.png"), np.zeros((30, 30, 3), np.uint8))
     return stats
 
@@ -141,7 +139,7 @@ class AnalysisJobsTests(unittest.TestCase):
         def prepare(run_dir):
             # The run is published, with its video, but the job isn't reported ready yet.
             job = next(iter(self.jobs._jobs.values()))
-            seen.append((run_dir, (run_dir / "annotated.mp4").is_file(), job.public["status"]))
+            seen.append((run_dir, (run_dir / "source.mp4").is_file(), job.public["status"]))
             raise RuntimeError("converter missing")  # A failure must not fail the analysis.
 
         self.jobs._prepare_playback = prepare
@@ -402,7 +400,8 @@ class AnalysisJobsTests(unittest.TestCase):
         self.pipeline.side_effect = reported_pipeline
         self.jobs.start(job["id"], [[10, 110], [170, 110], [170, 10], [10, 10]])
         self.wait_for(job["id"], {"completed"})
-        self.assertEqual([stage["status"] for stage in stages], ["analyzing", "rendering"])
+        # Nothing is rendered any more (no annotated.mp4), so finishing up is still analyzing.
+        self.assertEqual([stage["status"] for stage in stages], ["analyzing", "analyzing"])
         self.assertEqual([stage["progress"] for stage in stages], [None, None])
 
     def test_pipeline_failure_preserves_existing_run_and_suppresses_private_error(self):
@@ -470,6 +469,15 @@ class PipelineConfigTests(unittest.TestCase):
                 ),
                 expected,
             )
+
+    def test_the_app_draws_its_overlays_live_instead_of_rendering_a_video(self):
+        from vantage.coaching_jobs import _pipeline_config
+
+        with patch("torch.backends.mps.is_available", return_value=False):
+            visual = _pipeline_config(Path("model.pt"))["visual"]
+        self.assertFalse(visual["annotated_video"])
+        self.assertFalse(visual["stats_panel"])
+        self.assertFalse(visual["track_labels"])
 
 
 class StaleUploadTests(unittest.TestCase):

@@ -40,13 +40,13 @@ To analyze your footage in the browser:
 2. Let the app prepare a constant-frame-rate video and show its first frame.
 3. Mark the outer court corners in order: **near-left, near-right, far-right,
    far-left**. You can undo/reset marks or enter pixel coordinates with the keyboard.
-4. Choose **Run analysis**. Progress comes from the detector and renderer.
-5. When analysis finishes, open the new game from Games. Its Overview plays the
-   annotated video and shows measurements; **Coaching** uses the same analysis
+4. Choose **Run analysis**. Progress and the time left come from the detector.
+5. When analysis finishes, open the new game from Games. Its Overview plays your
+   recording, with its sound, and shows measurements; **Coaching** uses the same analysis
    for review moments and a practice plan. No second upload or statistics import is required.
-   The app's videos draw player boxes, the ball's trail and bounce calls, as the iPhone app's
-   playback does; the command line's statistics panel and tracker IDs are left out, since the
-   page shows the statistics.
+   Player boxes, the ball's trail and bounce calls are drawn over the video as it plays, as the
+   iPhone app's playback does; the command line's statistics panel and tracker IDs are left
+   out, since the page shows the statistics. See [Game video](#game-video).
 
 The camera must remain fixed and the whole court must be visible. The current
 model and court dimensions are for pickleball. Uploads are limited to 4 GiB (a whole
@@ -78,15 +78,39 @@ uv run vantage-app --runs-dir output --open
 
 `--runs-dir` accepts a completed run or a folder containing completed runs. The
 workspace reads `stats.json` from that directory and its immediate subdirectories;
-it does not recursively scan your computer. A run's `annotated.mp4` (or
-`prepared.mp4`) and `landing_heatmap.png` are available when present. Annotated
-video is converted to a browser-compatible H.264 copy on first playback, using the
-existing FFmpeg dependency. This can take a moment for long recordings. The copy
-is kept in `<runs-dir>/.vantage/playback`, so it's reused after a restart too; when
-the server starts it removes copies whose video was deleted or has changed. Original
-analysis files remain unchanged. Use `--port`
+it does not recursively scan your computer. A run's video and `landing_heatmap.png`
+are available when present; [Game video](#game-video) says which video a game plays.
+Original analysis files remain unchanged. Use `--port`
 to run another workspace on a different port. `python -m vantage.coaching_server`
 is equivalent to the installed entry point.
+
+### Game video
+
+A game plays its own recording, with its sound: `source.mp4` for an upload, or
+`prepared.mp4` from the command line (made for non-MP4 input or with `--prepare`), when it's
+the video the run analyzed. The browser draws the detection overlay over it on a canvas
+(`web/overlay.js`), from `GET /api/sessions/<id>/overlay`: player and ball boxes, the ball's
+fading trail (interpolated and coasted positions hollow and orange) and bounce calls, per
+frame in video pixels. The server derives that from the run's `tracks.jsonl` and `stats.json`
+(`vantage/live_overlay.py`), rebuilding the ball's trajectory with the settings the run was
+analyzed with, so it draws exactly what an annotated video would have shown; it's built once
+per game (when its analysis finishes) and sent gzipped, about 0.5 MB for a 20-minute game.
+
+The drawing follows the frame on screen (`requestVideoFrameCallback`; browsers without it use
+the playback clock, up to a frame early), so it stays on the players while playing at any
+speed, paused, and after seeking. It scales with the picture, letterboxing included, and keeps
+lines, dots and labels legible on a phone. The full-screen button at the video's top left puts
+the video and its overlay full screen; the browser's own full-screen button, which would show
+the video alone, is hidden where it can be (Chrome). An iPhone can only put the video itself full
+screen, so there the overlay shows in the page (turn the phone sideways), not full screen.
+
+The app's analyses don't render an annotated video: re-encoding every frame took about a third
+of the analysis time and four times the recording's disk space, and dropped its sound. A run
+from the command line that has only `annotated.mp4` (an MP4 input analyzed in place) plays that,
+with its overlay burnt in: it's converted to a browser-compatible H.264 copy on first playback,
+using the existing FFmpeg dependency, kept in `<runs-dir>/.vantage/playback` and reused after a
+restart; when the server starts it removes copies whose video was deleted, has changed or is no
+longer played.
 
 You can also import a desktop `stats.json` from Games (**Import analysis**) and attach its matching
 video. Imported games are labeled as temporary and last only for the current tab;
@@ -426,12 +450,13 @@ the video. The demo is synthetic and must never be mistaken for an analyzed matc
 | `vantage/coaching_jobs.py` | Local video uploads, preparation, calibrated pipeline jobs, and cancellation |
 | `vantage/accounts.py` | The library's local account: validation, scrypt password hashes, sessions, and the sign-in lockout |
 | `vantage/coaching_server.py` | Shared app routes, the sign-in gate, game library, local HTTP API, and range-aware video serving |
-| `vantage/coaching_video.py` | Temporary H.264 playback copies of annotated videos |
+| `vantage/coaching_video.py` | H.264 playback copies of annotated videos, for command-line runs that have no other video |
+| `vantage/live_overlay.py` | The live video overlay's drawing data (boxes, trail, bounce calls per frame), from a run's `tracks.jsonl` and `stats.json` |
 | `vantage/replay.py` | 3D replay: camera pose from the calibration, court-slot player tracks, gravity-fitted ball flight, and the synthetic sample replay |
 | `vantage/coach_evidence.py` | AI coach evidence: on-court player positions from `tracks.jsonl`, key-moment selection, and court-cropped stills in `.coach/` (deterministic, no AI) |
 | `vantage/coach_engines.py` | Runs one request (text, JPEG stills, strict JSON schema) through the `claude` CLI, the `codex` CLI, or the Anthropic API, with cancel, timeouts, and safe error messages |
 | `vantage/video_coach.py` | AI coach prompts and answer schemas, sanitising answers, the background review worker and saved reviews, and chat |
-| `vantage/web/` | Sign-in, Games, Overview, 3D replay, Coaching, and Account views in one browser app; no framework or build step. `replay.js` draws the replay with Canvas 2D |
+| `vantage/web/` | Sign-in, Games, Overview, 3D replay, Coaching, and Account views in one browser app; no framework or build step. `replay.js` draws the replay with Canvas 2D; `overlay.js` draws the detection overlay over a game's video |
 
 The pure Python engine depends only on the standard library. It accepts desktop
 statistics schemas 1 and 2 and produces coaching schema 1. Validation drops local

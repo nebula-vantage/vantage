@@ -1645,6 +1645,7 @@ function clearVideo() {
   video.pause();
   video.removeAttribute("src");
   video.load();
+  globalThis.VantageOverlay?.clear?.();
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
   state.videoURL = null;
   state.videoFile = null;
@@ -1681,6 +1682,9 @@ function setVideo(url, local) {
     ? "Local video · match it to this analysis for accurate timestamps."
     : "Session video · timestamps match the analyzed recording.";
   if (state.report) renderMoments();
+  // A saved game's own recording gets its detection overlay drawn live; a file picked here
+  // might not be the analyzed recording, so it plays as it is.
+  globalThis.VantageOverlay?.show?.(local ? null : state.session?.overlay_url);
 }
 
 function seekVideo(moment) {
@@ -3167,10 +3171,8 @@ function acceptAnalysisJob(job, autoOpen = true) {
   }
 }
 // Time left, from how fast the current step has gone over the last 20 seconds of progress.
-// Detecting is followed by drawing the overlays into the video, which takes about RENDER_SHARE
-// of the detecting time per frame (a 10-minute game on a Mac mini: 4.3 min detecting, 1.3 min
-// rendering), so its estimate includes that step too.
-const RENDER_SHARE = 0.5;
+// Detecting is the last long step: the statistics after it take seconds, and the game page draws
+// the overlays over the video itself rather than waiting for them to be rendered into a copy.
 const analysisPace = { key: "", samples: [] };
 function analysisTimeLeft(job) {
   const stage = job?.stage || "";
@@ -3191,8 +3193,7 @@ function analysisTimeLeft(job) {
   // Wait for a few seconds of steady progress before promising anything.
   if (lastTime - startTime < 4000 || lastFrames <= startFrames) return "";
   const perSecond = (lastFrames - startFrames) / ((lastTime - startTime) / 1000);
-  let seconds = (job.total_frames - done) / perSecond;
-  if (/^detect/i.test(stage)) seconds += (job.total_frames / perSecond) * RENDER_SHARE;
+  const seconds = (job.total_frames - done) / perSecond;
   if (seconds < 50) return "less than a minute left";
   return `about ${Math.round(seconds / 60)} min left`;
 }

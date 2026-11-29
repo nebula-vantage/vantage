@@ -172,6 +172,11 @@ def _pipeline_config(model: Path):
     # playback does by default: no statistics panel, and no tracker IDs such as "Player 304".
     config["visual"]["stats_panel"] = False
     config["visual"]["track_labels"] = False
+    # And no annotated.mp4: the game page plays source.mp4 itself, with its sound, and draws those
+    # boxes, trail and bounce calls over it from tracks.jsonl (live_overlay.py, web/overlay.js).
+    # Re-encoding every frame took about a third of the analysis, and four times the recording's
+    # disk space, without its sound.
+    config["visual"]["annotated_video"] = False
     return config
 
 
@@ -600,9 +605,9 @@ class AnalysisJobs:
             self._check_cancel(job)
             with self._lock:
                 self._check_cancel(job)
-                phase = (
-                    "rendering" if stage.lower().startswith(("render", "final")) else "analyzing"
-                )
+                # The app's analyses no longer render an annotated video (_pipeline_config), so
+                # finishing up is part of analyzing, not "Creating your annotated replay".
+                phase = "rendering" if stage.lower().startswith("render") else "analyzing"
                 measured_progress = stage.lower().startswith(("detect", "render"))
                 fraction = (
                     min(1.0, max(0.0, count / total)) if total and measured_progress else None
@@ -625,7 +630,6 @@ class AnalysisJobs:
         )
         self._check_cancel(job)
         for name in (
-            "annotated.mp4",
             "stats.json",
             "tracks.jsonl",
             "events.jsonl",

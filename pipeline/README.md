@@ -91,7 +91,10 @@ automatically. For separate camera setups, use separate output directories.
   rally/shot counts. Yellow is observed ball evidence; orange hollow points are
   interpolated/coasted positions. Missing-ball status is explicit. Near-line
   bounce calls show a question mark. Audio is not copied. Odd input dimensions
-  receive one black padding pixel for MPEG-4 compatibility.
+  receive one black padding pixel for MPEG-4 compatibility. `--no-annotated-video`
+  skips it (about a third of the processing time, and four times the input's size on
+  disk): the [desktop/web app](COACHING.md#game-video) draws the same overlay live over
+  the run's own `prepared.mp4`, with its sound, and its uploads never make one.
 - `stats.json`: video metadata, rally count, shots per rally, longest rally in
   estimated shots, average projected speed in km/h, timestamped bounce calls,
   rally details and per-rally ball coverage, player-track visibility, and
@@ -115,7 +118,7 @@ to stderr, so redirecting is safe:
 uv run vantage --input input/sample.mp4 > run-stats.json
 ```
 
-Detection and rendering use two video passes. Only compact records are retained,
+Detection and rendering use two video passes (one without `annotated.mp4`). Only compact records are retained,
 not decoded frames. The output is fully decoded to verify frame count and format
 before final artifacts replace previous results. Failed processing leaves prior
 results intact. The five output files are replaced individually after success;
@@ -195,6 +198,7 @@ name the requested weights and explain how to prepare an offline run.
 | `vantage/ball_physics.py` | Segments, smoothing, interpolation/coasting, bounce estimates |
 | `vantage/stats.py` | Crossings, rally grouping, speed, quality metadata |
 | `vantage/visualize.py` | Overlays, fading trails, video writing and decode verification |
+| `vantage/live_overlay.py` | The same overlay as drawing data for the web app, which draws it live over the video |
 | `vantage/heatmap.py` | Court diagram, event density, landing dots, and verified PNG export |
 
 ## Tests
