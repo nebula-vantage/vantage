@@ -34,6 +34,8 @@ const state = {
   // The game being renamed in its header ({ id, busy }), else null.
   renaming: null,
   deleting: false,
+  bounceFilter: "all",
+  selectedBounceFrame: null,
   completed: new Set(),
 };
 // The AI video coach belongs to saved games only. Its status is server-owned; the
@@ -784,6 +786,8 @@ async function openSession(fetchSession) {
   state.reportLoading = false;
   state.reportError = "";
   state.focus = "consistency";
+  state.bounceFilter = "all";
+  state.selectedBounceFrame = null;
   resetChat();
   applyAppLayout();
   loading(true);
@@ -933,6 +937,46 @@ function renderMetrics() {
   );
 }
 
+function isCloseBounce(bounce) {
+  return (bounce.quality_flags || []).some((flag) => /boundary|uncertain/.test(flag));
+}
+
+function bounceZoneLabel(bounce) {
+  const [x, y] = bounce.court;
+  const edgeDist = Math.min(Math.abs(x), Math.abs(6.1 - x), Math.abs(y), Math.abs(13.41 - y));
+  const half = y < 6.705 ? "Near half" : "Far half";
+  const inKitchen = y >= 4.575 && y <= 8.835 && x >= 0 && x <= 6.1;
+  const zone = bounce.call === "OUT" ? "Outside boundary" : inKitchen ? `${half} · kitchen` : `${half} · court`;
+  return `${zone} · ${edgeDist.toFixed(1)} m from line`;
+}
+
+function watchBounce(bounce) {
+  const start = Math.max(0, number(bounce.time_s) - 1);
+  if (state.hasVideo) {
+    reviewMoment({
+      start_s: start,
+      end_s: number(bounce.time_s) + 1.5,
+      title: `Bounce candidate (${bounce.call || "location"})`,
+    });
+    return;
+  }
+  if (!state.session?.is_temporary) {
+    void navigate(gamePath(state.session.id, "replay")).then(() => {
+      setTimeout(() => {
+        globalThis.VantageReplay?.seek(start);
+        globalThis.VantageReplay?.play(true);
+      }, 150);
+    });
+    notice(`Inspecting ${time(bounce.time_s)} bounce in 3D replay.`);
+    return;
+  }
+  reviewMoment({
+    start_s: start,
+    end_s: number(bounce.time_s) + 1.5,
+    title: `Bounce candidate (${bounce.call || "location"})`,
+  });
+}
+
 function renderCourt() {
   const supported = qualityForGame().status !== "insufficient_evidence";
   const candidates = (
@@ -950,34 +994,126 @@ function renderCourt() {
       bounce.court[1] >= -0.8 &&
       bounce.court[1] <= 14.21,
   );
-  const dots = candidates.map((bounce) => {
-    const dot = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      "circle",
-    );
-    dot.setAttribute("cx", bounce.court[0]);
-    dot.setAttribute("cy", 13.41 - bounce.court[1]);
-    dot.setAttribute("r", "0.13");
+  const counts = {
+    all: candidates.length,
+    in: candidates.filter((b) => b.call !== "OUT" && !isCloseBounce(b)).length,
+    out: candidates.filter((b) => b.call === "OUT").length,
+    close: candidates.filter(isCloseBounce).length,
+  };
+  const filterDefs = [
+    ["all", "All", counts.all],
+    ["in", "Inside", counts.in],
+    ["out", "Outside", counts.out],
+    ["close", "Close calls", counts.close],
+  ].filter(([key, , count]) => key === "all" || count > 0);
+  if (!filterDefs.some(([key]) => key === state.bounceFilter)) {
+    state.bounceFilter = "all";
+  }
+  replace(
+    "court-filters",
+    candidates.length
+      ? filterDefs.map(([key, label, count]) => {
+          const btn = element("button", "court-filter");
+          btn.type = "button";
+          btn.setAttribute("aria-pressed", String(state.bounceFilter === key));
+          btn.append(document.createTextNode(label), element("span", "", String(count)));
+          btn.addEventListener("click", () => {
+            state.bounceFilter = key;
+            renderCourt();
+          });
+          return btn;
+        })
+      : [],
+  );
+  const visible = candidates.filter((bounce) => {
+    if (state.bounceFilter === "in") return bounce.call !== "OUT" && !isCloseBounce(bounce);
+    if (state.bounceFilter === "out") return bounce.call === "OUT";
+    if (state.bounceFilter === "close") return isCloseBounce(bounce);
+    return true;
+  });
+  if (
+    state.selectedBounceFrame !== null &&
+    !visible.some((b) => b.frame_index === state.selectedBounceFrame)
+  ) {
+    state.selectedBounceFrame = visible[0]?.frame_index ?? null;
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const dots = visible.map((bounce) => {
+    const cx = bounce.court[0];
+    const cy = 13.41 - bounce.court[1];
+    const selected = bounce.frame_index === state.selectedBounceFrame;
+    const close = isCloseBounce(bounce);
+    const group = document.createElementNS(ns, "g");
+    group.setAttribute("class", selected ? "court-dot-group is-selected" : "court-dot-group");
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+    const callText = close ? `Close call (${bounce.call})` : bounce.call === "OUT" ? "Outside" : "Inside";
+    group.setAttribute("aria-label", `${time(bounce.time_s)} · ${callText}`);
+
+    const hit = document.createElementNS(ns, "circle");
+    hit.setAttribute("cx", cx);
+    hit.setAttribute("cy", cy);
+    hit.setAttribute("r", "0.34");
+    hit.setAttribute("fill", "transparent");
+    hit.setAttribute("class", "court-dot-hit");
+
+    const halo = document.createElementNS(ns, "circle");
+    halo.setAttribute("cx", cx);
+    halo.setAttribute("cy", cy);
+    halo.setAttribute("r", "0.26");
+    halo.setAttribute("class", "court-dot-halo");
+
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", cx);
+    dot.setAttribute("cy", cy);
+    dot.setAttribute("r", "0.14");
     // Coloured by the stylesheet, with the same tokens as the legend, in light and dark.
     dot.setAttribute("class", bounce.call === "OUT" ? "court-map-landing out" : "court-map-landing");
     dot.setAttribute("stroke-width", "0.055");
-    if (
-      (bounce.quality_flags || []).some((flag) =>
-        /boundary|uncertain/.test(flag),
-      )
-    )
-      dot.setAttribute("opacity", "0.5");
-    const title = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      "title",
-    );
-    title.textContent = `Bounce candidate at ${time(bounce.time_s)} · estimated ${bounce.call || "location"}`;
-    dot.append(title);
-    return dot;
+    if (close) dot.setAttribute("opacity", "0.55");
+
+    const selectBounce = () => {
+      state.selectedBounceFrame = bounce.frame_index;
+      renderCourt();
+    };
+    group.addEventListener("click", selectBounce);
+    group.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectBounce();
+      }
+    });
+    const title = document.createElementNS(ns, "title");
+    title.textContent = `Bounce candidate at ${time(bounce.time_s)} · ${callText}`;
+    group.append(hit, halo, dot, title);
+    return group;
   });
   replace("court-dots", dots);
+
+  const activeBounce = visible.find((b) => b.frame_index === state.selectedBounceFrame) || null;
+  const inspector = $("court-selected");
+  inspector.hidden = !candidates.length;
+  if (activeBounce) {
+    const close = isCloseBounce(activeBounce);
+    const heading = `${time(activeBounce.time_s)} · ${close ? `Close call (projected ${activeBounce.call})` : `Projected ${activeBounce.call}`}`;
+    const meta = element("div", "court-selected-meta");
+    meta.append(element("strong", "", heading), element("span", "", bounceZoneLabel(activeBounce)));
+    const action = element(
+      "button",
+      "court-selected-play",
+      state.hasVideo ? `Watch at ${time(Math.max(0, activeBounce.time_s - 1))} ↗` : "Inspect in 3D ↗",
+    );
+    action.type = "button";
+    action.addEventListener("click", () => watchBounce(activeBounce));
+    inspector.classList.remove("court-selected-empty");
+    inspector.replaceChildren(meta, action);
+  } else if (candidates.length) {
+    inspector.classList.add("court-selected-empty");
+    inspector.textContent = "Select any mark on the court to check its timestamp and replay the bounce.";
+  }
+
   $("court-caption").textContent = candidates.length
-    ? `${candidates.length} estimated landings · both sides`
+    ? `${visible.length} of ${candidates.length} estimated landings shown`
     : "No supported bounce locations";
 }
 
