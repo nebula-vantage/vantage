@@ -548,28 +548,38 @@
 
   // Every label also keeps clear of the player figures in `obstacles`; measurement chips
   // (priority 2) are dropped rather than drawn over something. Labels near an edge slide
-  // inward so a narrow (phone) stage never cuts one off.
-  function drawLabels(ctx, obstacles = [], stageWidth = Infinity) {
+  // inward so a narrow (phone) stage never cuts one off. The stage's own overlays in `hud`
+  // (the Original view inset, the rally caption, the camera readout) sit above the canvas, so
+  // no label is ever placed under one: it's nudged up or down, else moved just beside it.
+  function drawLabels(ctx, obstacles = [], stageWidth = Infinity, hud = []) {
     ctx.font = '500 11px "IBM Plex Mono", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const placed = [...obstacles];
-    const placedLabels = [];
+    const placed = [...obstacles, ...hud];
+    const placedLabels = [...hud];
     const hits = (r, list) => list.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
     const offsets = [0, -21, 21, -42, 42, -63, 63];
     labels.sort((a, b) => a.priority - b.priority);
     for (const label of labels) {
       const width = ctx.measureText(label.text).width + 12;
-      const x = Math.max(width / 2 + 4, Math.min(label.x, stageWidth - width / 2 - 4));
-      const at = (dy) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
-      let offset = offsets.find((dy) => !hits(at(dy), placed));
-      if (offset === undefined && label.priority > 1) continue;
+      const inside = (x) => Math.max(width / 2 + 4, Math.min(x, stageWidth - width / 2 - 4));
+      const home = inside(label.x);
+      // Where the label belongs, nudged up or down; then, only if an overlay covers that column,
+      // just beside that overlay, so the label stays next to what it names.
+      const over = hud.filter((q) => q.x1 < home + width / 2 && q.x2 > home - width / 2 &&
+        q.y1 < label.y + 73 && q.y2 > label.y - 73);
+      const xs = [home, ...over.flatMap((q) => [inside(q.x1 - width / 2), inside(q.x2 + width / 2)])];
+      const spots = xs.flatMap((x) => offsets.map((dy) => [x, dy]));
+      const at = ([x, dy]) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
+      let spot = spots.find((candidate) => !hits(at(candidate), placed));
+      if (spot === undefined && label.priority > 1) continue;
       // Crowded (partners side by side on a small court): over a figure rather than over
-      // another player's label.
-      if (offset === undefined) offset = offsets.find((dy) => !hits(at(dy), placedLabels)) ?? 0;
+      // another player's label or an overlay.
+      if (spot === undefined) spot = spots.find((candidate) => !hits(at(candidate), placedLabels)) ?? [xs[0], 0];
+      const [x, offset] = spot;
       const y = label.y + offset;
-      placed.push(at(offset));
-      placedLabels.push(at(offset));
+      placed.push(at(spot));
+      placedLabels.push(at(spot));
       ctx.fillStyle = label.background;
       ctx.beginPath();
       ctx.roundRect(x - width / 2, y - 10, width, 20, 3);
@@ -578,6 +588,26 @@
       ctx.fillText(label.text, x, y + 0.5);
     }
     labels.length = 0;
+  }
+
+  // The stage's overlays that are showing, as rectangles in the canvas's own pixels (with a few
+  // pixels to spare), for drawLabels to keep clear of.
+  function hudRects() {
+    const origin = $("replay-canvas").getBoundingClientRect();
+    const rects = [];
+    for (const id of ["replay-inset", "replay-caption", "replay-coordinate"]) {
+      const node = $(id);
+      if (!node || node.hidden) continue;
+      const box = node.getBoundingClientRect();
+      if (!box.width || !box.height) continue; // Not drawn (phones hide the camera readout).
+      rects.push({
+        x1: box.left - origin.left - 4,
+        x2: box.right - origin.left + 4,
+        y1: box.top - origin.top - 4,
+        y2: box.bottom - origin.top + 4,
+      });
+    }
+    return rects;
   }
 
   function drawBall(ctx, view, ball) {
@@ -841,7 +871,9 @@
         isYou ? 0 : 1,
       );
     }
-    drawLabels(ctx, boxes.map(({ box }) => box), width);
+    // The caption for this moment first, so the labels make room for it in the same frame.
+    updateCaption(match, t, ball);
+    drawLabels(ctx, boxes.map(({ box }) => box), width, hudRects());
     replay.hits = boxes;
     drawCrosshairs(ctx, width, height);
     updateOverlays(view, state, t, ball);
@@ -1120,17 +1152,20 @@
       const [first, second] = coordinate.split("|");
       $("replay-coordinate").replaceChildren(document.createTextNode(first), document.createElement("br"), document.createTextNode(second));
     }
+    const now = performance.now();
+    if (now - replay.liveAt > 120 || !replay.playing) {
+      replay.liveAt = now;
+      renderLive(t, ball);
+    }
+  }
+
+  function updateCaption(match, t, ball) {
     const caption = captionAt(match, t, ball);
     const key = caption || "";
     if (key !== replay.captionKey) {
       replay.captionKey = key;
       $("replay-caption").hidden = !caption;
       $("replay-caption-text").textContent = caption || "";
-    }
-    const now = performance.now();
-    if (now - replay.liveAt > 120 || !replay.playing) {
-      replay.liveAt = now;
-      renderLive(t, ball);
     }
   }
 
