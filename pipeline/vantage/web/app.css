@@ -816,7 +816,9 @@ polyline.calibration-outline { fill: none; }
 .corner-input-grid input { min-width: 0; width: 100%; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); font-family: var(--font-body); font-size: 14px; }
 /* Run analysis stays in view at the bottom of the panel while you mark the court: on a phone the
    guide, the frame and the coordinates had pushed it a screen below the corners you mark. */
-.calibration-actions { position: sticky; bottom: -28px; z-index: 5; margin: 0 -28px -28px; padding: 14px 28px 48px; border-top: 1px solid var(--line); background: var(--bg); }
+/* A sticky box stops at the dialog's padding, so it's offset by that much to sit on the panel's
+   bottom edge. */
+.calibration-actions { position: sticky; bottom: -28px; z-index: 5; margin: 0 -28px; padding: 14px 28px 20px; border-top: 1px solid var(--line); background: var(--bg); }
 .analysis-synthetic-label { display: flex; align-items: center; gap: 9px; min-height: 34px; font-size: 13px; font-weight: 500; }
 .analysis-synthetic-label input { width: 18px; height: 18px; margin: 0; accent-color: var(--positive); }
 .analysis-synthetic-note { margin: 0 0 18px 27px; color: var(--muted); font-size: 12px; }
@@ -842,8 +844,7 @@ polyline.calibration-outline { fill: none; }
   #calibration-instruction { min-height: 3em; }
   .corner-input-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .corner-input-grid input { font-size: 16px; }
-  /* Flush with the panel's bottom edge: a sticky box stops at the dialog's padding otherwise. */
-  .calibration-actions { bottom: -20px; margin: 0 -20px -20px; padding: 12px 20px 36px; }
+  .calibration-actions { bottom: -20px; margin: 0 -20px; padding: 12px 20px 16px; }
   .calibration-actions .button { width: 100%; }
   .analysis-dialog-footer { flex-wrap: wrap; gap: 8px; }
   .analysis-dialog-footer .text-button { padding-bottom: 0; }
