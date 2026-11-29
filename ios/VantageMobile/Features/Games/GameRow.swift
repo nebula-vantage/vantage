@@ -78,10 +78,14 @@ struct GameRow: View {
             }
             .clipped()
             .overlay(alignment: .topLeading) {
+                // On the same dark badge as the length: a shadow alone washed out over bright
+                // frames (white walls, scoreboards).
                 Text("Pickleball")
                     .monoLabel(Theme.Colors.headingOnDark)
-                    .shadowOverPhoto()
-                    .padding(Theme.Spacing.l)
+                    .padding(.horizontal, Theme.Spacing.s)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(Theme.Colors.scrim, in: .rect(cornerRadius: Theme.Radius.badge))
+                    .padding(Theme.Spacing.m)
             }
             .overlay(alignment: .bottomTrailing) {
                 Text(Format.duration(run.durationSeconds))

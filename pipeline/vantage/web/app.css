@@ -674,7 +674,9 @@ polyline.calibration-outline { fill: none; }
 .game-thumbnail { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .game-cover-labels { position: absolute; z-index: 1; inset: 15px 15px auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .game-sport, .game-tag, .game-duration { font-family: var(--font-mono); font-size: 9px; font-weight: 500; letter-spacing: .5px; }
-.game-sport { color: white; text-shadow: 0 1px 3px #000; }
+/* On the same dark badge as the duration: a shadow alone washed out over bright frames
+   (white walls, scoreboards). */
+.game-sport { padding: 4px 7px; border-radius: 5px; background: #0f141ab0; color: white; }
 .game-tag { padding: 4px 7px; border-radius: 5px; background: #f5f6f8ed; color: var(--ink); font-size: 8px; }
 .game-duration { position: absolute; right: 14px; bottom: 13px; z-index: 1; padding: 4px 7px; border-radius: 5px; background: #0f141ab0; color: white; }
 .game-card-body { padding: 20px 19px 16px; }
