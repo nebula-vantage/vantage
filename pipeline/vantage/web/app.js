@@ -3399,9 +3399,6 @@ function calibrationProblem(corners, video) {
   }
   return null;
 }
-function calibrationOrderIssue(corners, video) {
-  return calibrationProblem(corners, video)?.text || "";
-}
 
 function renderCalibration() {
   const job = analysis.job;
@@ -3510,7 +3507,7 @@ async function startVideoAnalysis() {
     analysis.actionBusy ||
     !analysis.previewReady ||
     !analysis.corners.every((point) => validCorner(point, job.video)) ||
-    Boolean(calibrationOrderIssue(analysis.corners, job.video))
+    Boolean(calibrationProblem(analysis.corners, job.video))
   )
     return;
   invalidateAnalysisRequests();
