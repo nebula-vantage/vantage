@@ -109,7 +109,9 @@ class AnalysisJobsTests(unittest.TestCase):
         self.pipeline_patch = patch("vantage.coaching_jobs.run_pipeline", side_effect=fake_pipeline)
         self.pipeline = self.pipeline_patch.start()
         self.addCleanup(self.pipeline_patch.stop)
-        self.jobs = AnalysisJobs(self.root / "runs")
+        # In this process, so these tests' replacement run_pipeline is the one that runs; the
+        # worker process the server uses is tested in test_analysis_worker.py.
+        self.jobs = AnalysisJobs(self.root / "runs", isolate=False)
         self.addCleanup(self.close_jobs)
 
     def close_jobs(self):

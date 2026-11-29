@@ -65,7 +65,10 @@ player=0, ball=1, paddle=2. There is no automatic download or model substitution
 
 You can close the analysis panel while processing and reopen it from its status
 banner. Reloading the page resumes polling the saved job ID while the server is
-running. Server restarts end unfinished jobs; completed sessions remain on disk.
+running. Each analysis runs in a worker process of its own, so the app keeps answering pages
+and progress requests while the detector works, and the model (PyTorch) is only loaded there.
+Cancelling, or stopping the app, stops that process. Server restarts end unfinished jobs, and a
+worker left behind by a server that was killed stops itself; completed sessions remain on disk.
 Cancelling discards unfinished results. During video preparation, cancellation
 discards the prepared result after conversion returns.
 
