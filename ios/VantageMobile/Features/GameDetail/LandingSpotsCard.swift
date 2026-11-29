@@ -200,14 +200,21 @@ struct LandingSpotsCard: View {
         }
     }
 
+    /// In a row, or a column where a row doesn't fit (large text), rather than breaking words.
     private var legend: some View {
-        HStack(spacing: Theme.Spacing.l) {
-            legendItem("Inside") { LandingMark(call: .inBounds, uncertain: false, selected: false) }
-            legendItem("Outside") { LandingMark(call: .out, uncertain: false, selected: false) }
-            legendItem("Close call") { LandingMark(call: .inBounds, uncertain: true, selected: false) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Spacing.l) { legendItems }
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) { legendItems }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Legend: inside is a filled dot, outside a ring, a close call a pale dot")
+    }
+
+    @ViewBuilder
+    private var legendItems: some View {
+        legendItem("Inside") { LandingMark(call: .inBounds, uncertain: false, selected: false) }
+        legendItem("Outside") { LandingMark(call: .out, uncertain: false, selected: false) }
+        legendItem("Close call") { LandingMark(call: .inBounds, uncertain: true, selected: false) }
     }
 
     private func legendItem(_ title: String, @ViewBuilder mark: () -> some View) -> some View {
