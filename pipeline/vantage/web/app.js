@@ -392,13 +392,33 @@ function readRoute() {
 }
 
 async function navigate(path, replace = false) {
+  const from = state.route;
   if (window.location.pathname !== path) {
     window.history[replace ? "replaceState" : "pushState"]({}, "", path);
   }
   const opened = await applyRoute();
   $("main").focus({ preventScroll: true });
-  window.scrollTo({ top: 0, behavior: "instant" });
+  const to = state.route;
+  const switchedTab =
+    from?.kind === "game" && to.kind === "game" && from.id === to.id && from.tab !== to.tab;
+  if (switchedTab) showGameTabs();
+  else window.scrollTo({ top: 0, behavior: "instant" });
   return opened;
+}
+
+// A game's tabs switch in place rather than jumping to the top of the page. On a phone the
+// tab bar moves to the top, so the tab you picked fills the screen (the header would otherwise
+// leave the 3D replay's Play button below it); elsewhere the page only moves if you had
+// scrolled past the tabs.
+function showGameTabs() {
+  const tabs = $("game-tabs");
+  if (!tabs || tabs.hidden) return;
+  const phone = window.matchMedia("(max-width: 760px)").matches;
+  // Once the tab's content has laid out: a shorter tab can pull the page up past the tabs.
+  window.requestAnimationFrame(() => {
+    if (phone || tabs.getBoundingClientRect().top < 0)
+      tabs.scrollIntoView({ block: "start", behavior: "instant" });
+  });
 }
 
 async function applyRoute() {
