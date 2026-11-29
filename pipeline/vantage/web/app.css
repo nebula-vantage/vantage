@@ -476,12 +476,14 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
   .main { width: 100%; margin: 0; padding: 0 20px 24px; }
   .topbar { height: 54px; }
   .topbar-note { display: none; }
-  .page-header { padding: 28px 0; align-items: flex-start; gap: 16px; }
+  /* Phones stack the game's title above its export control, so the title keeps the full width
+     instead of wrapping beside the button. */
+  .page-header { flex-direction: column; align-items: stretch; padding: 28px 0 24px; gap: 16px; }
   .page-header h1 { font-size: 36px; letter-spacing: -1.1px; }
   .page-header p { font-size: 13px; }
-  .export-control { flex-direction: column-reverse; align-items: flex-end; gap: 2px; }
-  .export-control select { font-size: 11px; max-width: 110px; min-height: 34px; }
-  .export-control .button { padding-right: 12px; padding-left: 12px; font-size: 13px; }
+  .export-control { justify-content: flex-start; gap: 4px; }
+  .export-control select { min-height: 40px; padding-left: 0; font-size: 13px; }
+  .export-control .button { min-height: 40px; padding-right: 13px; padding-left: 13px; font-size: 13px; }
   .workspace-grid { gap: 24px; }
   .review-column { gap: 20px; }
   .video-empty { min-height: 240px; }
