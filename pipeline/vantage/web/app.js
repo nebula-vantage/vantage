@@ -34,6 +34,8 @@ const state = {
   // The game being renamed in its header ({ id, busy }), else null.
   renaming: null,
   deleting: false,
+  bounceFilter: "all",
+  selectedBounceFrame: null,
   completed: new Set(),
 };
 // The AI video coach belongs to saved games only. Its status is server-owned; the
@@ -665,12 +667,65 @@ function analyzedDate(value) {
   return `Analyzed ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(date)}`;
 }
 
+function planSummaryKey(id) {
+  return `vantage.coaching.summary.v1.${id}`;
+}
+
+function readPlanSummary(id) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(planSummaryKey(id)) || "null");
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function gameStatsLine(game) {
+  const parts = [];
+  if (typeof game.rally_count === "number" && game.rally_count > 0) {
+    parts.push(`${game.rally_count} ${game.rally_count === 1 ? "rally" : "rallies"}`);
+  }
+  if (typeof game.shot_count === "number" && game.shot_count > 0) {
+    parts.push(`${game.shot_count} ${game.shot_count === 1 ? "shot" : "shots"}`);
+  }
+  if (typeof game.quality?.coverage === "number" && game.quality.coverage > 0) {
+    parts.push(`${percent(game.quality.coverage)} tracked`);
+  }
+  return parts.join(" · ");
+}
+
+function renderReturnFocus(games) {
+  const card = $("return-focus");
+  const candidates = games
+    .map((game) => ({ game, summary: readPlanSummary(game.id) }))
+    .filter(({ game, summary }) =>
+      (summary && summary.total > 0 && summary.done < summary.total) || Boolean(game.coach_next_focus),
+    )
+    .sort((a, b) => (b.summary?.updatedAt || 0) - (a.summary?.updatedAt || 0));
+  if (!candidates.length) {
+    card.hidden = true;
+    return;
+  }
+  const { game, summary } = candidates[0];
+  const title = game.coach_next_focus
+    ? game.coach_next_focus
+    : `Continue practice drill: ${summary.nextDrill || "Your next session plan"}`;
+  const detailParts = [game.name || "Recent game"];
+  if (summary && summary.total > 0) detailParts.push(`${summary.done} of ${summary.total} drills completed`);
+  else if (game.has_coach_review) detailParts.push("From your AI coach review");
+  $("return-focus-title").textContent = title;
+  $("return-focus-meta").textContent = detailParts.join(" · ");
+  $("return-focus-link").href = gamePath(game.id, "coaching");
+  card.hidden = false;
+}
+
 function renderLibrary() {
   const games = libraryEntries();
   $("games-count").textContent = `${games.length} ${games.length === 1 ? "game" : "games"}`;
   $("games-empty").hidden = games.length > 0 || state.libraryError;
   // An empty library offers the sample in its empty state instead.
   $("sample-link").hidden = !$("games-empty").hidden;
+  renderReturnFocus(games);
   replace("games-list", games.map((game) => {
     const card = element("a", "game-card");
     card.href = gamePath(game.id);
@@ -689,19 +744,33 @@ function renderLibrary() {
     labels.append(element("span", "game-sport", "PICKLEBALL"));
     if (game.is_demo) labels.append(element("span", "game-tag", "SYNTHETIC"));
     else if (game.is_temporary) labels.append(element("span", "game-tag", "TEMPORARY IMPORT"));
+    else if (game.has_coach_review) labels.append(element("span", "game-tag game-tag-positive", "AI REVIEWED"));
     cover.append(labels);
     cover.append(element("span", "game-duration", typeof game.duration_s === "number" ? time(game.duration_s) : "Game analysis"));
     const body = element("div", "game-card-body");
     body.append(element("p", "game-date", game.is_temporary ? "Available in this browser session" : analyzedDate(game.analyzed_at)));
     body.append(element("h3", "game-card-title", game.name || "Analyzed game"));
+    const statsLine = gameStatsLine(game);
+    if (statsLine) body.append(element("p", "game-card-stats", statsLine));
     const quality = game.quality;
     const support = element("p", "game-card-quality", quality?.status === "insufficient_evidence"
       ? "More ball observations needed" : quality?.status === "limited_evidence"
         ? "Limited tracking evidence" : "Analysis ready to review");
     support.prepend(element("span", "status-dot"));
     body.append(support);
+    const summary = readPlanSummary(game.id);
     const footer = element("div", "game-card-footer");
-    footer.append(element("span", "", game.has_video ? "Replay + coaching" : "Stats + coaching"));
+    if (summary && summary.total > 0 && summary.done > 0) {
+      footer.append(
+        element(
+          "span",
+          "game-card-plan",
+          summary.done >= summary.total ? "✓ Plan complete" : `${summary.done}/${summary.total} drills done`,
+        ),
+      );
+    } else {
+      footer.append(element("span", "", game.has_video ? "Replay + coaching" : "Stats + coaching"));
+    }
     footer.append(element("span", "", "Open game →"));
     body.append(footer);
     card.append(cover, body);
@@ -784,6 +853,8 @@ async function openSession(fetchSession) {
   state.reportLoading = false;
   state.reportError = "";
   state.focus = "consistency";
+  state.bounceFilter = "all";
+  state.selectedBounceFrame = null;
   resetChat();
   applyAppLayout();
   loading(true);
@@ -933,6 +1004,46 @@ function renderMetrics() {
   );
 }
 
+function isCloseBounce(bounce) {
+  return (bounce.quality_flags || []).some((flag) => /boundary|uncertain/.test(flag));
+}
+
+function bounceZoneLabel(bounce) {
+  const [x, y] = bounce.court;
+  const edgeDist = Math.min(Math.abs(x), Math.abs(6.1 - x), Math.abs(y), Math.abs(13.41 - y));
+  const half = y < 6.705 ? "Near half" : "Far half";
+  const inKitchen = y >= 4.575 && y <= 8.835 && x >= 0 && x <= 6.1;
+  const zone = bounce.call === "OUT" ? "Outside boundary" : inKitchen ? `${half} · kitchen` : `${half} · court`;
+  return `${zone} · ${edgeDist.toFixed(1)} m from line`;
+}
+
+function watchBounce(bounce) {
+  const start = Math.max(0, number(bounce.time_s) - 1);
+  if (state.hasVideo) {
+    reviewMoment({
+      start_s: start,
+      end_s: number(bounce.time_s) + 1.5,
+      title: `Bounce candidate (${bounce.call || "location"})`,
+    });
+    return;
+  }
+  if (!state.session?.is_temporary) {
+    void navigate(gamePath(state.session.id, "replay")).then(() => {
+      setTimeout(() => {
+        globalThis.VantageReplay?.seek(start);
+        globalThis.VantageReplay?.play(true);
+      }, 150);
+    });
+    notice(`Inspecting ${time(bounce.time_s)} bounce in 3D replay.`);
+    return;
+  }
+  reviewMoment({
+    start_s: start,
+    end_s: number(bounce.time_s) + 1.5,
+    title: `Bounce candidate (${bounce.call || "location"})`,
+  });
+}
+
 function renderCourt() {
   const supported = qualityForGame().status !== "insufficient_evidence";
   const candidates = (
@@ -950,34 +1061,126 @@ function renderCourt() {
       bounce.court[1] >= -0.8 &&
       bounce.court[1] <= 14.21,
   );
-  const dots = candidates.map((bounce) => {
-    const dot = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      "circle",
-    );
-    dot.setAttribute("cx", bounce.court[0]);
-    dot.setAttribute("cy", 13.41 - bounce.court[1]);
-    dot.setAttribute("r", "0.13");
+  const counts = {
+    all: candidates.length,
+    in: candidates.filter((b) => b.call !== "OUT" && !isCloseBounce(b)).length,
+    out: candidates.filter((b) => b.call === "OUT" && !isCloseBounce(b)).length,
+    close: candidates.filter(isCloseBounce).length,
+  };
+  const filterDefs = [
+    ["all", "All", counts.all],
+    ["in", "Inside", counts.in],
+    ["out", "Outside", counts.out],
+    ["close", "Close calls", counts.close],
+  ].filter(([key, , count]) => key === "all" || count > 0);
+  if (!filterDefs.some(([key]) => key === state.bounceFilter)) {
+    state.bounceFilter = "all";
+  }
+  replace(
+    "court-filters",
+    candidates.length
+      ? filterDefs.map(([key, label, count]) => {
+          const btn = element("button", "court-filter");
+          btn.type = "button";
+          btn.setAttribute("aria-pressed", String(state.bounceFilter === key));
+          btn.append(document.createTextNode(label), element("span", "", String(count)));
+          btn.addEventListener("click", () => {
+            state.bounceFilter = key;
+            renderCourt();
+          });
+          return btn;
+        })
+      : [],
+  );
+  const visible = candidates.filter((bounce) => {
+    if (state.bounceFilter === "in") return bounce.call !== "OUT" && !isCloseBounce(bounce);
+    if (state.bounceFilter === "out") return bounce.call === "OUT" && !isCloseBounce(bounce);
+    if (state.bounceFilter === "close") return isCloseBounce(bounce);
+    return true;
+  });
+  if (
+    state.selectedBounceFrame !== null &&
+    !visible.some((b) => b.frame_index === state.selectedBounceFrame)
+  ) {
+    state.selectedBounceFrame = visible[0]?.frame_index ?? null;
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const dots = visible.map((bounce) => {
+    const cx = bounce.court[0];
+    const cy = 13.41 - bounce.court[1];
+    const selected = bounce.frame_index === state.selectedBounceFrame;
+    const close = isCloseBounce(bounce);
+    const group = document.createElementNS(ns, "g");
+    group.setAttribute("class", selected ? "court-dot-group is-selected" : "court-dot-group");
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+    const callText = close ? `Close call (${bounce.call})` : bounce.call === "OUT" ? "Outside" : "Inside";
+    group.setAttribute("aria-label", `${time(bounce.time_s)} · ${callText}`);
+
+    const hit = document.createElementNS(ns, "circle");
+    hit.setAttribute("cx", cx);
+    hit.setAttribute("cy", cy);
+    hit.setAttribute("r", "0.34");
+    hit.setAttribute("fill", "transparent");
+    hit.setAttribute("class", "court-dot-hit");
+
+    const halo = document.createElementNS(ns, "circle");
+    halo.setAttribute("cx", cx);
+    halo.setAttribute("cy", cy);
+    halo.setAttribute("r", "0.26");
+    halo.setAttribute("class", "court-dot-halo");
+
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", cx);
+    dot.setAttribute("cy", cy);
+    dot.setAttribute("r", "0.14");
     // Coloured by the stylesheet, with the same tokens as the legend, in light and dark.
     dot.setAttribute("class", bounce.call === "OUT" ? "court-map-landing out" : "court-map-landing");
     dot.setAttribute("stroke-width", "0.055");
-    if (
-      (bounce.quality_flags || []).some((flag) =>
-        /boundary|uncertain/.test(flag),
-      )
-    )
-      dot.setAttribute("opacity", "0.5");
-    const title = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      "title",
-    );
-    title.textContent = `Bounce candidate at ${time(bounce.time_s)} · estimated ${bounce.call || "location"}`;
-    dot.append(title);
-    return dot;
+    if (close) dot.setAttribute("opacity", "0.55");
+
+    const selectBounce = () => {
+      state.selectedBounceFrame = bounce.frame_index;
+      renderCourt();
+    };
+    group.addEventListener("click", selectBounce);
+    group.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectBounce();
+      }
+    });
+    const title = document.createElementNS(ns, "title");
+    title.textContent = `Bounce candidate at ${time(bounce.time_s)} · ${callText}`;
+    group.append(hit, halo, dot, title);
+    return group;
   });
   replace("court-dots", dots);
+
+  const activeBounce = visible.find((b) => b.frame_index === state.selectedBounceFrame) || null;
+  const inspector = $("court-selected");
+  inspector.hidden = !candidates.length;
+  if (activeBounce) {
+    const close = isCloseBounce(activeBounce);
+    const heading = `${time(activeBounce.time_s)} · ${close ? `Close call (projected ${activeBounce.call})` : `Projected ${activeBounce.call}`}`;
+    const meta = element("div", "court-selected-meta");
+    meta.append(element("strong", "", heading), element("span", "", bounceZoneLabel(activeBounce)));
+    const action = element(
+      "button",
+      "court-selected-play",
+      state.hasVideo ? `Watch at ${time(Math.max(0, activeBounce.time_s - 1))} ↗` : "Inspect in 3D ↗",
+    );
+    action.type = "button";
+    action.addEventListener("click", () => watchBounce(activeBounce));
+    inspector.classList.remove("court-selected-empty");
+    inspector.replaceChildren(meta, action);
+  } else if (candidates.length) {
+    inspector.classList.add("court-selected-empty");
+    inspector.textContent = "Select any mark on the court to check its timestamp and replay the bounce.";
+  }
+
   $("court-caption").textContent = candidates.length
-    ? `${candidates.length} estimated landings · both sides`
+    ? `${visible.length} of ${candidates.length} estimated landings shown`
     : "No supported bounce locations";
 }
 
@@ -1157,6 +1360,23 @@ function renderProgress() {
   const done = drills.filter((drill) => state.completed.has(drill.id)).length;
   $("plan-progress").textContent =
     `${done} of ${drills.length} drills completed${done === drills.length && done ? " · Nice work." : ""}`;
+  if (state.session && state.session.id !== "demo" && !state.session.is_temporary && drills.length) {
+    const nextIncomplete = drills.find((drill) => !state.completed.has(drill.id));
+    try {
+      localStorage.setItem(
+        planSummaryKey(state.session.id),
+        JSON.stringify({
+          focus: state.focus,
+          total: drills.length,
+          done,
+          nextDrill: nextIncomplete?.title || drills[0]?.title || "",
+          updatedAt: Date.now(),
+        }),
+      );
+    } catch {
+      /* Summary badge is optional if browser storage is full. */
+    }
+  }
 }
 
 function renderQuality() {
@@ -1825,6 +2045,29 @@ function coachNote(status, engine, running, hasReview) {
   return null;
 }
 
+const COACH_SLOT_LABELS = ["Near left", "Near right", "Far left", "Far right"];
+function replayLabelKey() {
+  return `vantage.replay.you_label.${state.session?.id || ""}`;
+}
+function matchCoachSlot(value) {
+  const clean = value.trim().toLowerCase();
+  return COACH_SLOT_LABELS.find((slot) => clean.startsWith(slot.toLowerCase())) || "";
+}
+function syncCoachSlotChips(syncedFromReplay = false) {
+  const current = $("ai-coach-player").value;
+  const activeSlot = matchCoachSlot(current);
+  document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
+    chip.setAttribute("aria-pressed", String(chip.dataset.coachSlot === activeSlot));
+  });
+  const note = $("ai-coach-player-sync");
+  if (syncedFromReplay && activeSlot) {
+    note.textContent = "Synced from 3D replay · add shirt color if players switched ends.";
+    note.hidden = false;
+  } else if (!activeSlot) {
+    note.hidden = true;
+  }
+}
+
 function renderCoach() {
   if (!state.session) return;
   const status = currentCoachStatus();
@@ -1853,8 +2096,13 @@ function renderCoach() {
   $("ai-coach-start").hidden = !showStart;
   if (showStart) {
     if (coach.formFor !== state.session.id) {
-      $("ai-coach-player").value = readStorage(playerKey());
+      const savedCoach = readStorage(playerKey());
+      const savedReplay = readStorage(replayLabelKey());
+      $("ai-coach-player").value = savedCoach || savedReplay;
       coach.formFor = state.session.id;
+      syncCoachSlotChips(!savedCoach && Boolean(savedReplay));
+    } else {
+      syncCoachSlotChips(false);
     }
     $("ai-coach-engine-field").hidden = coach.engines.length < 2;
     $("ai-coach-engine-select").value = engine.id;
@@ -2225,6 +2473,9 @@ function renderMomentControls() {
   const label = at === null ? "" : `· ${coachTime(at)}`;
   if ($("coach-moment-time").textContent !== label) $("coach-moment-time").textContent = label;
   $("coach-ask-moment").disabled = state.chatBusy || at === null;
+  $("coach-ask-moment").textContent = at === null
+    ? "Play video to ask about a moment"
+    : `Ask about ${coachTime(at)}`;
 }
 
 function coachChatResult(result, engine) {
@@ -2462,7 +2713,39 @@ $("ai-coach-start").addEventListener("submit", (event) => {
   void startCoachAnalysis();
 });
 $("ai-coach-player").addEventListener("input", (event) => {
-  if (state.session) writeStorage(playerKey(), event.target.value.trim());
+  if (!state.session) return;
+  const val = event.target.value.trim();
+  writeStorage(playerKey(), val);
+  const slot = matchCoachSlot(val);
+  if (slot) writeStorage(replayLabelKey(), slot);
+  syncCoachSlotChips(false);
+});
+document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    if (!state.session) return;
+    const slot = chip.dataset.coachSlot;
+    const raw = $("ai-coach-player").value.trim();
+    const prev = matchCoachSlot(raw);
+    const rest = prev ? raw.slice(prev.length).replace(/^[,\s·-]+/, "").trim() : raw;
+    const next = prev === slot ? rest : (rest ? `${slot}, ${rest}` : slot);
+    $("ai-coach-player").value = next;
+    writeStorage(playerKey(), next);
+    if (prev === slot) writeStorage(replayLabelKey(), "");
+    else writeStorage(replayLabelKey(), slot);
+    const match = globalThis.VantageReplay?.players?.().find(
+      (p) => p.label.toLowerCase() === slot.toLowerCase(),
+    );
+    if (match) globalThis.VantageReplay?.choose?.(prev === slot ? null : match.id);
+    syncCoachSlotChips(false);
+    $("ai-coach-player").focus({ preventScroll: true });
+  });
+});
+window.addEventListener("vantage:player-chosen", (event) => {
+  if (!state.session || event.detail?.sessionId !== state.session.id) return;
+  if (!readStorage(playerKey()) && event.detail.label) {
+    $("ai-coach-player").value = event.detail.label;
+    syncCoachSlotChips(true);
+  }
 });
 $("ai-coach-engine-select").addEventListener("change", (event) => {
   writeStorage(COACH_ENGINE_KEY, event.target.value);
@@ -2727,6 +3010,7 @@ function renderAnalysis() {
   $("analysis-another").disabled = analysis.openingResult;
   $("analysis-banner").hidden =
     analysis.dismissed || (!job && !analysis.uploading);
+  $("analysis-banner-dismiss").hidden = !terminal;
   $("analysis-banner-title").textContent = analysisStageLabel();
   $("analysis-banner-copy").textContent = analysis.uploading
     ? analysis.uploadName
@@ -2789,6 +3073,12 @@ function acceptAnalysisJob(job, autoOpen = true) {
       $("corner-" + index + "-x").max = String(job.video.width - 1);
       $("corner-" + index + "-y").max = String(job.video.height - 1);
     }
+    const maxTime = Math.max(0, Math.floor((job.video.duration_s || 0) * 2) / 2);
+    $("calibration-frame-time").max = String(maxTime || 1);
+    $("calibration-frame-time").value = "0";
+    $("calibration-frame-time").disabled = maxTime <= 0;
+    $("calibration-frame-label").textContent = "0:00";
+    $("calibration-frame").style.aspectRatio = `${job.video.width} / ${job.video.height}`;
     $("analysis-preview").src =
       `/api/analysis/${encodeURIComponent(job.id)}/preview`;
   }
@@ -2997,21 +3287,63 @@ function validCorner(point, video) {
     point[1] < video.height
   );
 }
+function segmentsCross(a, b, c, d) {
+  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+function calibrationOrderIssue(corners, video) {
+  if (!corners.every((point) => validCorner(point, video))) return "";
+  for (let i = 0; i < 4; i++) {
+    for (let j = i + 1; j < 4; j++) {
+      if (Math.hypot(corners[i][0] - corners[j][0], corners[i][1] - corners[j][1]) < 10) {
+        return "Two corners sit on the same spot. Place each mark on a distinct outer court corner.";
+      }
+    }
+  }
+  if (segmentsCross(corners[0], corners[1], corners[2], corners[3]) ||
+      segmentsCross(corners[1], corners[2], corners[3], corners[0])) {
+    return "Corners cross over each other. Click around the outer perimeter in order: 1 near-left → 2 near-right → 3 far-right → 4 far-left.";
+  }
+  return "";
+}
+
 function renderCalibration() {
   const job = analysis.job;
   if (job?.status !== "awaiting_calibration" || !job.video) return;
   const video = job.video;
+  $("calibration-loading").hidden = analysis.previewReady;
   const next = analysis.corners.findIndex(
     (point) => !validCorner(point, video),
   );
-  $("calibration-instruction").textContent =
-    next === -1
+  const issue = next === -1 ? calibrationOrderIssue(analysis.corners, video) : "";
+  $("calibration-warning").textContent = issue;
+  $("calibration-warning").hidden = !issue;
+  document.querySelectorAll("[data-corner-step]").forEach((pill) => {
+    const idx = Number(pill.dataset.cornerStep);
+    const done = validCorner(analysis.corners[idx], video);
+    const stateName = done ? "done" : idx === next ? "active" : "pending";
+    pill.dataset.state = stateName;
+    pill.querySelector("span").textContent = done ? "✓" : String(idx + 1);
+  });
+  document.querySelectorAll("[data-mini-corner]").forEach((dot) => {
+    const idx = Number(dot.dataset.miniCorner);
+    const done = validCorner(analysis.corners[idx], video);
+    dot.dataset.state = done ? "done" : idx === next ? "active" : "pending";
+  });
+  $("calibration-instruction").textContent = issue
+    ? "Drag the corners so the outline traces the outer court, or start again with Reset."
+    : next === -1
       ? "All four corners selected. Drag a corner to adjust it, then run analysis."
       : `Select corner ${next + 1}: ${CORNER_NAMES[next]}.`;
   $("calibration-video-meta").textContent =
     `${video.width} × ${video.height} · ${time(video.duration_s)} · ${Number(video.fps).toFixed(1)} fps`;
   $("analysis-start").disabled =
-    next !== -1 || !analysis.previewReady || analysis.actionBusy;
+    next !== -1 || Boolean(issue) || !analysis.previewReady || analysis.actionBusy;
   $("analysis-start").textContent = analysis.actionBusy
     ? "Starting analysis…"
     : "Run analysis";
@@ -3033,7 +3365,7 @@ function renderCalibration() {
       "points",
       points.map((point) => point.join(",")).join(" "),
     );
-    outline.setAttribute("class", "calibration-outline");
+    outline.setAttribute("class", issue ? "calibration-outline is-invalid" : "calibration-outline");
     nodes.push(outline);
   }
   const radius = Math.max(video.width, video.height) * 0.013;
@@ -3071,7 +3403,8 @@ async function startVideoAnalysis() {
     job?.status !== "awaiting_calibration" ||
     analysis.actionBusy ||
     !analysis.previewReady ||
-    !analysis.corners.every((point) => validCorner(point, job.video))
+    !analysis.corners.every((point) => validCorner(point, job.video)) ||
+    Boolean(calibrationOrderIssue(analysis.corners, job.video))
   )
     return;
   invalidateAnalysisRequests();
@@ -3332,6 +3665,20 @@ $("calibration-reset").addEventListener("click", () => {
   analysis.corners = [null, null, null, null];
   writeCornerInputs();
 });
+let previewSeekTimer = null;
+$("calibration-frame-time").addEventListener("input", (event) => {
+  const seconds = Number(event.target.value) || 0;
+  $("calibration-frame-label").textContent = time(seconds);
+  clearTimeout(previewSeekTimer);
+  previewSeekTimer = setTimeout(() => {
+    const job = analysis.job;
+    if (job?.status !== "awaiting_calibration") return;
+    analysis.previewReady = false;
+    renderCalibration();
+    const query = seconds > 0 ? `?at=${encodeURIComponent(seconds.toFixed(1))}` : "";
+    $("analysis-preview").src = `/api/analysis/${encodeURIComponent(job.id)}/preview${query}`;
+  }, 140);
+});
 $("analysis-start").addEventListener("click", startVideoAnalysis);
 $("analysis-cancel").addEventListener("click", cancelVideoAnalysis);
 $("analysis-view-results").addEventListener("click", openCompletedAnalysis);
@@ -3339,6 +3686,12 @@ $("analysis-another").addEventListener("click", resetAnalysis);
 $("analysis-banner-open").addEventListener("click", () => {
   if (analysis.job?.status === "completed") void openCompletedAnalysis();
   else openAnalysisPanel();
+});
+$("analysis-banner-dismiss").addEventListener("click", () => {
+  if (!analysisTerminal()) return;
+  analysis.dismissed = true;
+  rememberAnalysisJob(null);
+  renderAnalysis();
 });
 $("analysis-retry").addEventListener("click", async () => {
   analysis.error = "";
