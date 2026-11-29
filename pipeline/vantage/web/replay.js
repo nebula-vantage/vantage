@@ -72,6 +72,7 @@
     frameDt: 1 / 60,
     clock: null, // Virtual milliseconds while a recording steps frames; null in normal use.
     hits: [],
+    starts: [], // Where ‹ and › jump: rally starts, or bursts of ball flight (exchanges()).
     facing: new Map(),
     pointers: new Map(),
     drag: null,
@@ -1075,16 +1076,20 @@
     return starts;
   }
 
+  // Where ‹ (-1) or › (1) goes from time t: just before the previous or next start, else back to
+  // the beginning; null when there's nowhere to go, as at the end of a game's last rally.
+  function jumpTarget(direction, t) {
+    const start = direction > 0
+      ? replay.starts.find((s) => s > t + 0.6)
+      : replay.starts.filter((s) => s < t - 1.2).pop(); // Not findLast: Safari before 15.4 lacks it.
+    if (start !== undefined) return Math.max(0, start - 0.4);
+    return direction < 0 && t > 0 ? 0 : null;
+  }
+
   function jumpRally(direction) {
-    const match = replay.data;
-    if (!match) return;
-    const t = replay.time;
-    const starts = exchanges(match);
-    const target = direction > 0
-      ? starts.find((start) => start > t + 0.6)
-      : [...starts].reverse().find((start) => start < t - 1.2);
-    if (target !== undefined) setTime(Math.max(0, target - 0.4));
-    else if (direction < 0) setTime(0);
+    if (!replay.data) return;
+    const target = jumpTarget(direction, replay.time);
+    if (target !== null) setTime(target);
   }
 
   // ---- DOM ------------------------------------------------------------------------------
@@ -1097,6 +1102,11 @@
   function updateOverlays(view, state, t, ball) {
     const match = replay.data;
     const progress = $("replay-progress");
+    // A rally button with nowhere to go says so, and keeps focus (aria-disabled, not disabled).
+    for (const [id, direction] of [["replay-prev", -1], ["replay-next", 1]]) {
+      const stuck = String(jumpTarget(direction, t) === null);
+      if ($(id).getAttribute("aria-disabled") !== stuck) $(id).setAttribute("aria-disabled", stuck);
+    }
     if (document.activeElement !== progress || !replay.scrubbing) {
       progress.value = String(Math.round((t / match.duration) * 1000));
     }
@@ -1415,7 +1425,8 @@
       $("replay-next").textContent = `${name} ›`;
       $("replay-prev").setAttribute("aria-label", `Previous ${unit}`);
       $("replay-next").setAttribute("aria-label", `Next ${unit}`);
-      $("replay-prev").disabled = $("replay-next").disabled = !exchanges(replay.data).length;
+      replay.starts = exchanges(replay.data);
+      $("replay-prev").disabled = $("replay-next").disabled = !replay.starts.length;
       message("");
       renderTrack();
       renderAbout();
