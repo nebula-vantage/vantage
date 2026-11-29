@@ -6,10 +6,15 @@ import VantageKit
 /// iPhone analysis gets its stats once the court's corners are marked (`CourtMarkingView`, when
 /// the video is imported or later from here): they're measured on this iPhone from the saved
 /// detections. Until then the screen says what marking the court adds, rather than tiles of "—".
-/// Without a run it shows the sample game (`SampleGame`): its stats, and no video.
+/// Without a run it shows the sample game (`SampleGame`): its stats, and no video, then the upload
+/// tile, so someone who has looked around can go on to their own game.
 struct GameDetailView: View {
     let run: AnalysisRun?
     let store: RunStore
+    /// Opens the import from Photos, as the upload tile on Games does: the sample game ends with it.
+    var analyzeVideo: (() -> Void)? = nil
+    /// An import is already running; the tile waits for it, as on Games.
+    var importing = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var markingCourt = false
@@ -53,6 +58,10 @@ struct GameDetailView: View {
                         estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
                     } else {
                         markCourtCard
+                    }
+                    if run == nil, let analyzeVideo {
+                        UploadTile(action: analyzeVideo)
+                            .disabled(importing)
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.l)

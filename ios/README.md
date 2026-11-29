@@ -73,6 +73,8 @@ is the shared spec. Current features:
   pause), then its stats, which read "—" until the engine has measured them. A button beside the
   playback speed hides or shows the boxes and the ball's trail, remembered across launches
   (`showsVideoOverlay` in the app's defaults).
+- The sample game (Sample game on Games) shows the web's synthetic game and ends with the upload
+  tile, which opens the same import from Photos as on Games.
 - Debug playback (debug builds only: the ladybug button on a Game screen, or Debug playback in a
   game's menu) shows players (green), the tracked ball (yellow ring with track ID and confidence;
   orange dashed when interpolated), a 0.5 s trail of that one track, and paddles (cyan). Raw ball
