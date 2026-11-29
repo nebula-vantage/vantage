@@ -172,6 +172,6 @@ the navigation bar, with Done).
 | Body | Your game. A clearer picture. A next step. |
 | Upload tile | "Bring your game into focus." / "Upload a match video. Review the play. Find your next practice focus." / action "Analyze a video" |
 | List heading | Your games, with the count ("2 games") |
-| Empty state | "Your next game starts here." / "Uploaded games and their analysis stay together in this library." |
+| Empty state | "Your next game starts here." / "Uploaded games and their analysis stay together in this library." followed by three short filming setup tips (steady baseline mount, four outer corners visible, 1080p 60 fps or club camera clip). |
 | Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration on a dark badge at the bottom right; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows the share of frames with the ball tracked and has no coaching yet. |
 | Sample | Named "Sample game" everywhere. On the web it's offered once: in the empty state when the library is empty, otherwise next to the game count. |

@@ -211,6 +211,12 @@ struct GamesListView: View {
 /// web's empty library. The upload tile above is the one way to add a game, so there's no second
 /// button here.
 private struct EmptyGames: View {
+    private static let tips = [
+        (step: "01", title: "Steady behind the baseline", detail: "Fence mount or tripod at chest height or higher."),
+        (step: "02", title: "All four outer corners in view", detail: "Use 0.5× or 1× wide so the full court stays visible."),
+        (step: "03", title: "Matches, drills, or club replays", detail: "1080p at 60 fps — or any saved court-camera clip."),
+    ]
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
         VStack(spacing: Theme.Spacing.l) {
@@ -226,8 +232,26 @@ private struct EmptyGames: View {
                     .font(Theme.Fonts.callout)
                     .foregroundStyle(Theme.Colors.inkSecondary)
             }
+            .multilineTextAlignment(.center)
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                ForEach(Self.tips, id: \.step) { tip in
+                    HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                        Text(tip.step)
+                            .monoLabel()
+                            .frame(width: 24, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tip.title)
+                                .font(Theme.Fonts.headline)
+                                .foregroundStyle(Theme.Colors.ink)
+                            Text(tip.detail)
+                                .font(Theme.Fonts.footnote)
+                                .foregroundStyle(Theme.Colors.inkSecondary)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.vertical, Theme.Spacing.xxl)

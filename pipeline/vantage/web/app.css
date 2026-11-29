@@ -687,8 +687,16 @@ polyline.calibration-outline { fill: none; }
 .game-card-footer > span:last-child { font-weight: 600; }
 .games-empty { display: flex; flex-direction: column; align-items: center; padding: 42px 24px; border: 1px dashed #c6cdd5; border-radius: var(--radius); text-align: center; background: #ffffff75; }
 .games-empty h3, .games-empty h2 { margin: 18px 0 10px; font-family: var(--font-display); font-size: 26px; letter-spacing: -.6px; }
-.games-empty p { max-width: 440px; margin-bottom: 22px; color: var(--muted); font-size: 14px; line-height: 1.6; }
-.games-empty .empty-sample { margin: 18px 0 0; font-size: 12px; }
+.games-empty > p { max-width: 440px; margin-bottom: 22px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+.filming-tips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; max-width: 780px; padding: 0; margin: 4px 0 24px; list-style: none; text-align: left; }
+.filming-tips li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; padding: 14px 15px; border: 1px solid var(--line); border-radius: 14px; background: white; }
+.filming-tips li > span { display: grid; place-items: center; align-self: start; width: 26px; height: 26px; border-radius: 7px; background: var(--track); color: var(--muted); font-family: var(--font-mono); font-size: 10px; }
+.filming-tips strong { display: block; margin-bottom: 3px; color: var(--ink); font-size: 13px; font-weight: 600; line-height: 1.35; }
+.filming-tips p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.games-empty .empty-sample { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 0; color: var(--muted); font-size: 13px; }
+@media (max-width: 860px) {
+  .filming-tips { grid-template-columns: minmax(0, 1fr); max-width: 420px; }
+}
 .empty-court { width: 82px; height: 108px; border: 2px solid white; outline: 8px solid #d9e1e6; border-radius: 2px; background: linear-gradient(to bottom, #c4d0d8 30%, #fff 30%, #fff 32%, #dde5e9 32%, #dde5e9 49%, #fff 49%, #fff 51%, #dde5e9 51%, #dde5e9 68%, #fff 68%, #fff 70%, #c4d0d8 70%); }
 .library-note { margin: 28px 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
 @media (max-width: 1250px) {
