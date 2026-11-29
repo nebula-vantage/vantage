@@ -93,7 +93,8 @@ an accent-coloured line icon (upload arrow, target, check):
 - Take a focused plan into your next session.
 
 A perspective court outline (from the web's `auth-court` SVG, with an accent ball) sits at the
-bottom of the panel.
+bottom of the panel. At accessibility text sizes the iPhone panel keeps only the wordmark and
+the headline, so the form still starts on the first screen.
 
 **Form:** on the page background, not in a card. Eyebrow, title (display font), body, then
 fields. Field labels are sentence case in IBM Plex Sans SemiBold ("Email", not "EMAIL"). Inputs
