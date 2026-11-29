@@ -272,6 +272,11 @@ def validate_stats(stats):
     return canonical
 
 
+def _count(number, singular, plural=None):
+    """'1 estimated rally', '3 estimated rallies'."""
+    return f"{number} {singular if number == 1 else plural or singular + 's'}"
+
+
 def _clock(seconds):
     minutes, seconds = divmod(int(seconds), 60)
     return f"{minutes}:{seconds:02d}"
@@ -366,7 +371,7 @@ def build_report(stats, focus="consistency"):
         moments.append(
             {
                 "id": moment_id,
-                "title": f"Rally {best['id']} · {best['shots']} estimated crossings",
+                "title": f"Rally {best['id']} · {_count(best['shots'], 'estimated crossing')}",
                 "reason": "Use the longest supported exchange as a review reference."
                 if supported
                 else "Coverage is sparse; inspect this candidate exchange before interpreting it.",
@@ -383,7 +388,7 @@ def build_report(stats, focus="consistency"):
                 "title": "Find a repeatable exchange to study"
                 if supported
                 else "Check how missing detections affect an exchange",
-                "body": f"Rally {best['id']} contains {best['shots']} estimated net crossings over {best['duration_s']:.1f} seconds, with {best['ball_observation_coverage']:.0%} ball coverage. Watch the sequence and choose one repeatable pattern to practice. These measurements do not identify who played a shot or why the rally ended.",
+                "body": f"Rally {best['id']} contains {_count(best['shots'], 'estimated net crossing')} over {best['duration_s']:.1f} seconds, with {best['ball_observation_coverage']:.0%} ball coverage. Watch the sequence and choose one repeatable pattern to practice. These measurements do not identify who played a shot or why the rally ended.",
                 "evidence": [
                     {
                         "label": "Review window",
@@ -432,7 +437,7 @@ def build_report(stats, focus="consistency"):
             {
                 "id": "landing-review",
                 "title": "Review placement before changing your target",
-                "body": f"The tracker found {len(bounces)} bounce candidates: {len(bounces) - len(outside)} projected inside and {len(outside)} outside the court. {len(uncertain)} are marked near a boundary. Check these locations in the video; they are not verified line calls, an error rate, or a complete map of either player's shots.",
+                "body": f"The tracker found {_count(len(bounces), 'bounce candidate')}: {len(bounces) - len(outside)} projected inside and {len(outside)} outside the court. {len(uncertain)} {'is' if len(uncertain) == 1 else 'are'} marked near a boundary. Check these locations in the video; they are not verified line calls, an error rate, or a complete map of either player's shots.",
                 "evidence": [
                     {"label": "Bounce candidates", "value": len(bounces)},
                     {"label": "Near a boundary", "value": len(uncertain)},
@@ -452,7 +457,7 @@ def build_report(stats, focus="consistency"):
         summary = f"This {duration} recording does not contain enough ball evidence for play-specific coaching. Start with a short review and a cleaner recording."
     elif focus == "placement":
         headline = "Turn reviewed landings into a practice target"
-        summary = f"Review {len(bounces)} candidate landings from this {duration} session, then choose a controlled placement exercise. All suggestions are for practice; player-specific accuracy is not measured."
+        summary = f"Review {_count(len(bounces), 'candidate landing')} from this {duration} session, then choose a controlled placement exercise. All suggestions are for practice; player-specific accuracy is not measured."
     elif focus == "review":
         headline = "Find one useful pattern in the replay"
         summary = f"Use the timestamped evidence from this {duration} session to review an exchange, check the tracking, and choose one thing to repeat in practice."
@@ -470,7 +475,7 @@ def build_report(stats, focus="consistency"):
                 )
     else:
         headline = "Build your next session around a repeatable rally"
-        summary = f"This {duration} session contains {stats['rally_count']} estimated rallies and {stats['shot_count']} supported net crossings. Review a reference exchange, then practice keeping a controlled rally going."
+        summary = f"This {duration} session contains {_count(stats['rally_count'], 'estimated rally', 'estimated rallies')} and {_count(stats['shot_count'], 'supported net crossing')}. Review a reference exchange, then practice keeping a controlled rally going."
     if stats.get("synthetic"):
         summary = "Synthetic demo data — this is not an analysis of a real match. " + summary
     return {
@@ -532,7 +537,7 @@ def _practice_plan(focus, available, limited):
             "Count successful exchanges together, resetting the count when the rally stops.",
             "Complete three rounds and record your best controlled sequence.",
         ],
-        "target": "Aim for 10 consecutive controlled exchanges; adjust the target to your current level.",
+        "target": "10 consecutive controlled exchanges; adjust the target to your current level.",
     }
     placement = {
         "id": "large-target-placement",
