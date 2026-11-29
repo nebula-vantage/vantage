@@ -2806,7 +2806,7 @@ function acceptAnalysisJob(job, autoOpen = true) {
 // Detecting is followed by drawing the overlays into the video, which takes about RENDER_SHARE
 // of the detecting time per frame (a 10-minute game on a Mac mini: 4.3 min detecting, 1.3 min
 // rendering), so its estimate includes that step too.
-const RENDER_SHARE = 0.3;
+const RENDER_SHARE = 0.5;
 const analysisPace = { key: "", samples: [] };
 function analysisTimeLeft(job) {
   const stage = job?.stage || "";
