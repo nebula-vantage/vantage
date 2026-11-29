@@ -14,6 +14,10 @@ struct GameDetailView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var markingCourt = false
     @State private var seek: VideoSeek?
+    /// Once the title above the video has scrolled under the toolbar, the toolbar shows it, so
+    /// the stats further down still say which game they're for.
+    @State private var headerHeight: CGFloat = 0
+    @State private var titleInToolbar = false
 
     var body: some View {
         let stats = run.map { store.stats(for: $0) } ?? SampleGame.stats
@@ -21,6 +25,7 @@ struct GameDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     header
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                     if let run {
                         GameVideoCard(run: run, videoURL: store.videoURL(for: run),
                                       detectionsURL: store.detectionsURL(for: run),
@@ -52,11 +57,17 @@ struct GameDetailView: View {
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.bottom, Theme.Spacing.xl)
             }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                headerHeight > 0 && geometry.contentOffset.y + geometry.contentInsets.top > headerHeight
+            } action: { _, hidden in
+                withAnimation(.easeOut(duration: 0.2)) { titleInToolbar = hidden }
+            }
         }
         .background(Theme.Colors.background)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(removing: .title)
+        // The big title above the video stands in for the bar's own until it scrolls away.
+        .toolbar(removing: titleInToolbar ? nil : .title)
         .modifier(GameMenu(run: run, store: store, markCourt: run == nil ? nil : { markingCourt = true }))
         .sheet(isPresented: $markingCourt) {
             if let run {
