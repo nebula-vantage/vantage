@@ -711,7 +711,14 @@ async function loadLibrary() {
     return true;
   } catch (error) {
     state.libraryError = true;
-    $("session-errors").textContent = "Couldn't load your saved games. Check the connection, then refresh the library.";
+    // There's no Refresh button any more, so the message carries its own retry.
+    const retry = element("button", "text-button", "Try again");
+    retry.type = "button";
+    retry.addEventListener("click", () => void refreshLibrary());
+    $("session-errors").replaceChildren(
+      "Couldn't load your saved games. Check that Vantage is running. ",
+      retry,
+    );
     $("session-errors").hidden = false;
     renderLibrary();
     return false;
@@ -2725,6 +2732,9 @@ function acceptAnalysisJob(job, autoOpen = true) {
     throw new Error(
       "The analyzer returned an unreadable job. Please reconnect.",
     );
+  const justCompleted =
+    job.status === "completed" &&
+    !(analysis.job?.id === job.id && analysis.job.status === "completed");
   analysis.job = job;
   analysis.error = "";
   analysis.connectionError = false;
@@ -2751,6 +2761,9 @@ function acceptAnalysisJob(job, autoOpen = true) {
     void openCompletedAnalysis();
   } else if (!analysisTerminal(job) && job.status !== "awaiting_calibration") {
     scheduleAnalysisPoll();
+  } else if (justCompleted) {
+    // Finished with the panel hidden: put the new game in Your games now, not after a reload.
+    void refreshLibrary();
   }
 }
 // Time left, from how fast the current step has gone over the last 20 seconds of progress.
@@ -3117,7 +3130,16 @@ async function openCompletedAnalysis() {
 for (const id of ["upload-button", "games-upload"]) {
   $(id).addEventListener("click", openAnalysisPanel);
 }
-$("games-refresh").addEventListener("click", () => { void refreshLibrary(); });
+// Coming back to the tab picks up games added meanwhile, such as a command-line analysis saved
+// into the same folder, so the library needs no Refresh button.
+let libraryCheckedAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !account.started) return;
+  if (document.body.classList.contains("is-auth")) return; // Signed out.
+  if (Date.now() - libraryCheckedAt < 5000) return;
+  libraryCheckedAt = Date.now();
+  void refreshLibrary();
+});
 $("analysis-close").addEventListener("click", () =>
   $("analysis-dialog").close(),
 );
