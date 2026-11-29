@@ -3,9 +3,10 @@ import SwiftUI
 import VantageKit
 
 /// The game's video with the detection overlays, in a rounded card: tap it to play or pause. Its
-/// controls (play, a scrubber, the time and the speed, to slow it down for a closer look) float
-/// over the bottom of the picture in Liquid Glass and fade out three seconds into playback, so
-/// the boxes stay in view; a tap brings them back, and pausing, scrubbing or VoiceOver keeps them.
+/// controls (play, a scrubber, the time, the speed, to slow it down for a closer look, and a switch
+/// for the boxes and the ball's trail, to see footwork and contact clean) float over the bottom of
+/// the picture in Liquid Glass and fade out three seconds into playback, so the boxes stay in
+/// view; a tap brings them back, and pausing, scrubbing or VoiceOver keeps them.
 /// The ball-tracked trust signal is a badge on the video. With the court marked, only people on
 /// or beside the court are boxed, as on the web: spectators and line judges aren't players.
 struct GameVideoCard: View {
@@ -33,6 +34,9 @@ struct GameVideoCard: View {
     /// Whether most of the video is on screen: scrolled partly under the toolbar, its floating
     /// controls would pile up under the toolbar's own glass buttons, so they step aside.
     @State private var mostlyOnScreen = true
+    /// Whether the boxes and the ball's trail are drawn over the video. Remembered from game to
+    /// game and across launches.
+    @AppStorage("showsVideoOverlay") private var showsOverlay = true
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,9 +83,8 @@ struct GameVideoCard: View {
     }
 
     private func video(_ controller: PlaybackController) -> some View {
-        // Labels off: confidence numbers and "est." are for judging the detector (Debug playback),
-        // not for watching a game. The overlay keeps drawing while scrubbing and until a seek lands.
-        OverlayVideo(player: controller.player, timeline: timeline, options: OverlayOptions(ballLabels: false),
+        // The overlay keeps drawing while scrubbing and until a seek lands.
+        OverlayVideo(player: controller.player, timeline: timeline, options: overlayOptions,
                      aspectRatio: run.videoAspectRatio,
                      paused: !controller.isPlaying && scrubTime == nil && !controller.isSeeking)
             .overlay {
@@ -192,6 +195,7 @@ struct GameVideoCard: View {
             }
             .accessibilityLabel("Playback speed")
             .accessibilityValue(rateLabel(controller.rate))
+            overlayToggle
         }
         .padding(.leading, Theme.Spacing.m)
         .frame(minHeight: Theme.Size.minTouch)
@@ -199,6 +203,31 @@ struct GameVideoCard: View {
         // A touch between the scrubber and the speed shouldn't reach the video under it.
         .contentShape(.capsule)
         .onTapGesture { touches += 1 }
+    }
+
+    /// Labels off: confidence numbers and "est." are for judging the detector (Debug playback),
+    /// not for watching a game. Without the overlay, nothing is drawn but the picture.
+    private var overlayOptions: OverlayOptions {
+        OverlayOptions(players: showsOverlay, ball: showsOverlay, trail: showsOverlay, paddles: showsOverlay,
+                       ballLabels: false)
+    }
+
+    /// Shows or hides the boxes and the ball's trail, beside the speed. Filled while they're
+    /// drawn, as the system's captions button is while captions are on.
+    private var overlayToggle: some View {
+        Button {
+            showsOverlay.toggle()
+            touches += 1
+        } label: {
+            Image(systemName: showsOverlay ? "person.crop.rectangle.fill" : "person.crop.rectangle")
+                .contentTransition(.symbolEffect(.replace))
+                .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Boxes and ball trail")
+        .accessibilityValue(showsOverlay ? "Shown" : "Hidden")
+        .accessibilityAddTraits(.isToggle)
     }
 
     /// Hides the controls three seconds into playback, unless they're in use or VoiceOver is on.
