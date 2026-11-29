@@ -287,7 +287,7 @@ private struct PendingGameRow: View {
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 Text("Keep Vantage open; analysis pauses in the background.")
                     .font(Theme.Fonts.callout)
-                    .foregroundStyle(Theme.Colors.inkTertiary)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
                 Spacer()
                 Button("Cancel", action: cancel)
                     .font(Theme.Fonts.headline)

@@ -47,8 +47,9 @@ enum Theme {
         static let headingOnDark = Color(hex: 0xFFFFFF)
         /// Body text on the brand panel ("Upload a match from one fixed camera.").
         static let inkOnDark = Color(hex: 0xC3CCD5)
-        /// Badges drawn over video.
-        static let scrim = Color(hex: 0x080B0E).opacity(0.8)
+        /// Badges drawn over video: dark enough that their text keeps 4.5:1 even over a white wall
+        /// or bright court (the web's `#080b0eeb`).
+        static let scrim = Color(hex: 0x080B0E).opacity(0.92)
         /// Positive text on a scrim ("94% of frames tracked").
         static let positiveOnDark = Color(hex: 0x7EE2C9)
         /// The soft ring around a focused text field, the web's 30% `--focus` outline.
