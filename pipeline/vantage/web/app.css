@@ -779,7 +779,11 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .calibration-frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: var(--video); }
 .calibration-loading { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ink-on-dark); font-size: 13px; background: var(--video); }
 .calibration-loading .loading-ring { border-color: #364552; border-top-color: white; }
-#analysis-preview { position: relative; z-index: 2; display: block; width: 100%; height: 100%; object-fit: contain; }
+/* The video sits inside a border of the frame's own dark colour (cornerMargin in app.js), where a
+   corner just out of view can still be marked. */
+#analysis-preview { position: absolute; top: var(--inset-y, 0); left: var(--inset-x, 0); z-index: 2; display: block; width: calc(100% - 2 * var(--inset-x, 0%)); height: calc(100% - 2 * var(--inset-y, 0%)); object-fit: contain; }
+.calibration-edge { fill: none; stroke: #ffffff59; stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.calibration-edge-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .calibration-overlay { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
 .calibration-overlay.is-dragging { cursor: grabbing; }
 /* The loupe: the frame at 3x around the pointer while a corner is placed or dragged. */

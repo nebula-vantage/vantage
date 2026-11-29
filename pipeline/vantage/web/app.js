@@ -3095,18 +3095,25 @@ function acceptAnalysisJob(job, autoOpen = true) {
     analysis.previewId = job.id;
     analysis.previewReady = false;
     analysis.corners = [null, null, null, null];
+    const margin = cornerMargin(job.video);
     for (let index = 0; index < 4; index++) {
       $("corner-" + index + "-x").value = "";
       $("corner-" + index + "-y").value = "";
-      $("corner-" + index + "-x").max = String(job.video.width - 1);
-      $("corner-" + index + "-y").max = String(job.video.height - 1);
+      for (const axis of ["x", "y"]) $("corner-" + index + "-" + axis).min = String(-margin);
+      $("corner-" + index + "-x").max = String(job.video.width - 1 + margin);
+      $("corner-" + index + "-y").max = String(job.video.height - 1 + margin);
     }
     const maxTime = Math.max(0, Math.floor((job.video.duration_s || 0) * 2) / 2);
     $("calibration-frame-time").max = String(maxTime || 1);
     $("calibration-frame-time").value = "0";
     $("calibration-frame-time").disabled = maxTime <= 0;
     $("calibration-frame-label").textContent = "0:00";
-    $("calibration-frame").style.aspectRatio = `${job.video.width} / ${job.video.height}`;
+    // The frame is the video inside its border (cornerMargin), the image inset by that much.
+    const frame = $("calibration-frame");
+    const framed = [job.video.width + 2 * margin, job.video.height + 2 * margin];
+    frame.style.aspectRatio = `${framed[0]} / ${framed[1]}`;
+    frame.style.setProperty("--inset-x", `${(margin / framed[0]) * 100}%`);
+    frame.style.setProperty("--inset-y", `${(margin / framed[1]) * 100}%`);
     $("analysis-preview").src =
       `/api/analysis/${encodeURIComponent(job.id)}/preview`;
   }
@@ -3304,15 +3311,25 @@ async function uploadAnalysisVideo(file) {
     renderAnalysis();
   }
 }
+// A corner may be marked a little outside the frame, in a border drawn around it: a fence or
+// corner mount often cuts one corner off just past the edge, and a stand-in mark inside the
+// frame would skew the court. The border is this share of the frame's shorter side, as the server
+// allows (config.py court.corner_margin_fraction) and the iPhone app draws it.
+const CORNER_MARGIN_FRACTION = 0.12;
+function cornerMargin(video) {
+  // Rounded down, so every whole-pixel corner allowed here is inside the server's margin too.
+  return Math.floor(CORNER_MARGIN_FRACTION * Math.min(video.width, video.height));
+}
 function validCorner(point, video) {
+  const margin = cornerMargin(video);
   return (
     Array.isArray(point) &&
     point.length === 2 &&
     point.every(Number.isFinite) &&
-    point[0] >= 0 &&
-    point[0] < video.width &&
-    point[1] >= 0 &&
-    point[1] < video.height
+    point[0] >= -margin &&
+    point[0] < video.width + margin &&
+    point[1] >= -margin &&
+    point[1] < video.height + margin
   );
 }
 function segmentsCross(a, b, c, d) {
@@ -3393,9 +3410,18 @@ function renderCalibration() {
   $("calibration-reset").disabled =
     analysis.corners.every((point) => !point) || analysis.actionBusy;
   const overlay = $("calibration-overlay");
-  overlay.setAttribute("viewBox", `0 0 ${video.width} ${video.height}`);
+  const margin = cornerMargin(video);
+  overlay.setAttribute(
+    "viewBox",
+    `${-margin} ${-margin} ${video.width + 2 * margin} ${video.height + 2 * margin}`,
+  );
   const ns = "http://www.w3.org/2000/svg";
-  const nodes = [];
+  // The video's own edge, dashed, so the border around it reads as outside the recording.
+  const edge = document.createElementNS(ns, "rect");
+  edge.setAttribute("width", video.width);
+  edge.setAttribute("height", video.height);
+  edge.setAttribute("class", "calibration-edge");
+  const nodes = [edge];
   const points = analysis.corners.filter((point) => validCorner(point, video));
   if (points.length > 1) {
     const outline = document.createElementNS(
@@ -3612,11 +3638,13 @@ $("analysis-preview").addEventListener("error", () => {
 // While the pointer is down, a loupe magnifies the frame around it, so a finger on a phone can
 // still put a corner exactly on the line's end.
 const calibrationDrag = { index: -1, pointer: null };
+// The video pixel under the pointer; `rect` is the whole frame, border included.
 function calibrationPoint(event, rect, video) {
-  const clamp = (value, max) => Math.max(0, Math.min(max - 1, Math.round(value)));
+  const margin = cornerMargin(video);
+  const clamp = (value, max) => Math.max(-margin, Math.min(max + margin - 1, Math.round(value)));
   return [
-    clamp(((event.clientX - rect.left) / rect.width) * video.width, video.width),
-    clamp(((event.clientY - rect.top) / rect.height) * video.height, video.height),
+    clamp(((event.clientX - rect.left) / rect.width) * (video.width + 2 * margin) - margin, video.width),
+    clamp(((event.clientY - rect.top) / rect.height) * (video.height + 2 * margin) - margin, video.height),
   ];
 }
 function showCalibrationLoupe(point, rect, video) {
@@ -3625,12 +3653,23 @@ function showCalibrationLoupe(point, rect, video) {
   const zoom = 3;
   const size = Math.round(Math.min(120, Math.max(84, rect.height * 0.5)));
   const gap = 26;
-  const x = (point[0] / video.width) * rect.width;
-  const y = (point[1] / video.height) * rect.height;
+  // The pointer and the image within the frame, which has the border around the video.
+  const margin = cornerMargin(video);
+  const across = video.width + 2 * margin;
+  const down = video.height + 2 * margin;
+  const x = ((point[0] + margin) / across) * rect.width;
+  const y = ((point[1] + margin) / down) * rect.height;
+  const image = {
+    left: (margin / across) * rect.width,
+    top: (margin / down) * rect.height,
+    width: (video.width / across) * rect.width,
+    height: (video.height / down) * rect.height,
+  };
   loupe.style.width = loupe.style.height = `${size}px`;
   loupe.style.backgroundImage = `url("${preview.currentSrc || preview.src}")`;
-  loupe.style.backgroundSize = `${rect.width * zoom}px ${rect.height * zoom}px`;
-  loupe.style.backgroundPosition = `${size / 2 - x * zoom}px ${size / 2 - y * zoom}px`;
+  loupe.style.backgroundSize = `${image.width * zoom}px ${image.height * zoom}px`;
+  loupe.style.backgroundPosition =
+    `${size / 2 - (x - image.left) * zoom}px ${size / 2 - (y - image.top) * zoom}px`;
   // Above the pointer, else below it, else beside it (a short phone frame), inside the frame.
   let left = x - size / 2;
   let top = y - size - gap;
@@ -3664,7 +3703,7 @@ $("calibration-overlay").addEventListener("pointerdown", (event) => {
   const rect = overlay.getBoundingClientRect();
   const point = calibrationPoint(event, rect, video);
   // A placed corner within reach of the pointer (24 px on screen) is picked up, nearest first.
-  const reach = (24 / rect.width) * video.width;
+  const reach = (24 / rect.width) * (video.width + 2 * cornerMargin(video));
   let index = -1;
   let nearest = Infinity;
   analysis.corners.forEach((corner, i) => {

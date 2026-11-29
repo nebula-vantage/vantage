@@ -238,7 +238,12 @@ Both apps open a game on its Overview: the video with the detection overlays, th
 far-right, far-left, where "near" is the end closest to the camera. The web asks for them before
 analysis. The iPhone asks as soon as a video is imported, while it's analyzed. Both show the next
 corner on a mini court, place a corner where it's touched or clicked, move it by dragging with a
-magnifier, offer a frame picker for a clearer view, and refuse corners that cross or share a spot.
+magnifier, offer a frame picker for a clearer view, and refuse corners that cross or share a spot
+(flagging the corners concerned in the error colour). The video sits inside a dark border 12% of
+its shorter side wide, its own edge dashed: a corner that a steep or fence mount cuts off just out
+of view is marked there, where its two lines would meet ("A corner just out of view? Mark it in
+the dark border, where its two lines would meet."), and the analysis accepts it
+(`court.corner_margin_fraction` in `pipeline/vantage/config.py`).
 The iPhone's Skip analyzes without the court; the game screen then explains what marking it adds,
 with "Mark the court" (and "Adjust the court" in its More menu) to mark it later. The iPhone keeps
 the corners in `calibration.json` beside the detections and measures the game from them on the

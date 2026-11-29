@@ -409,7 +409,8 @@ class AnalysisJobs:
                 homography = compute_homography(corners, video["width"], video["height"], CONFIG)
             except (ValueError, OverflowError) as exc:
                 raise UploadError(
-                    "Select four visible court corners forming a non-crossing court inside the frame."
+                    "Select four court corners forming a non-crossing court, inside the frame or "
+                    "just outside it."
                 ) from exc
             save_calibration(job.result, homography, corners, video["width"], video["height"])
             job.synthetic = synthetic

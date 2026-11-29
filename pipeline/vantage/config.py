@@ -55,6 +55,9 @@ CONFIG = {
         "preview_width": 1280,  # Maximum calibration window width.
         "preview_height": 800,  # Maximum calibration window height.
         "min_area_fraction": 0.005,  # Reject near-degenerate calibration polygons.
+        # A corner may lie this share of the frame's shorter side outside the frame: a fence or
+        # corner mount often cuts one off just past the edge (web/app.js CORNER_MARGIN_FRACTION).
+        "corner_margin_fraction": 0.12,
         "line_tolerance_m": 0.10,  # Flag line calls within this boundary distance.
         "projection_epsilon": 1e-9,  # Reject points at the homography horizon.
         "boundary_epsilon_m": 1e-5,  # Floating-point tolerance on inclusive lines.
