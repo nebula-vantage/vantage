@@ -7,6 +7,7 @@ struct AuthScreen<Form: View>: View {
     @ViewBuilder let form: Form
 
     @State private var panelHeight: CGFloat = 0
+    @Environment(\.colorScheme) private var colorScheme
     /// Whether the panel is still behind the status bar, which then draws in white.
     @State private var panelUnderStatusBar = true
 
@@ -44,23 +45,26 @@ struct AuthScreen<Form: View>: View {
             }
             .ignoresSafeArea()
         }
-        .statusBar(overPanel: panelUnderStatusBar)
+        .statusBar(overPanel: panelUnderStatusBar, page: colorScheme)
     }
 }
 
 private extension View {
-    /// White status bar text over the panel, dark over the form. Before iOS 27 the style can't be
-    /// set per screen, so the status bar is hidden rather than drawn dark on dark.
-    @ViewBuilder func statusBar(overPanel: Bool) -> some View {
+    /// White status bar text over the panel; over the form, the page's own (dark text on the light
+    /// page, white on the dark one). Before iOS 27 the style can't be set per screen, so the status
+    /// bar is hidden rather than drawn dark on dark.
+    @ViewBuilder func statusBar(overPanel: Bool, page: ColorScheme) -> some View {
         if #available(iOS 27.0, *) {
-            toolbarColorScheme(overPanel ? .dark : .light, for: .statusBar)
+            toolbarColorScheme(overPanel ? .dark : page, for: .statusBar)
         } else {
             statusBarHidden()
         }
     }
 }
 
-/// The wordmark, the headline, three short lines and the court, on the panel colour.
+/// The wordmark, the headline, three short lines and the court, on the panel colour. At
+/// accessibility text sizes the panel keeps the wordmark and headline only: with the lines and
+/// the court it filled more than the first screen, putting the form a scroll or two below.
 private struct BrandPanel: View {
     private static let points = [
         (icon: "tray.and.arrow.up", text: "Upload a match from one fixed camera."),
@@ -70,6 +74,7 @@ private struct BrandPanel: View {
 
     /// Keeps the icons in one column as the text scales.
     @ScaledMetric(relativeTo: .subheadline) private var iconWidth = Theme.Size.brandIcon
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -81,33 +86,42 @@ private struct BrandPanel: View {
                         .tracking(Theme.Fonts.displayTracking)
                         .foregroundStyle(Theme.Colors.headingOnDark)
                         .fixedSize(horizontal: false, vertical: true)
-                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        ForEach(Self.points, id: \.text) { point in
-                            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
-                                // Regular weight, like the web's line icons (1.8 stroke in 20px).
-                                Image(systemName: point.icon)
-                                    .fontWeight(.regular)
-                                    .foregroundStyle(Theme.Colors.accent)
-                                    .frame(width: iconWidth)
-                                    .accessibilityHidden(true)
-                                Text(point.text)
-                                    .foregroundStyle(Theme.Colors.inkOnDark)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
+                    if !typeSize.isAccessibilitySize {
+                        points
                     }
-                    .font(Theme.Fonts.callout)
                 }
             }
             .padding(.horizontal, Theme.Spacing.xl)
             // The status bar above already gives the wordmark room.
             .padding(.top, Theme.Spacing.s)
-            CourtMotif()
-                .frame(maxWidth: .infinity)
-                .frame(height: Theme.Size.courtMotif)
+            .padding(.bottom, typeSize.isAccessibilitySize ? Theme.Spacing.xl : 0)
+            if !typeSize.isAccessibilitySize {
+                CourtMotif()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Theme.Size.courtMotif)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Colors.videoBackground)
+    }
+
+    private var points: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            ForEach(Self.points, id: \.text) { point in
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
+                    // Regular weight, like the web's line icons (1.8 stroke in 20px).
+                    Image(systemName: point.icon)
+                        .fontWeight(.regular)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .frame(width: iconWidth)
+                        .accessibilityHidden(true)
+                    Text(point.text)
+                        .foregroundStyle(Theme.Colors.inkOnDark)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .font(Theme.Fonts.callout)
     }
 }
 

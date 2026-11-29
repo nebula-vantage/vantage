@@ -5,37 +5,41 @@ import UIKit
 
 /// Design tokens. Screens use these, `Format` and `Components/` instead of literal colours,
 /// fonts or spacing. Values match the mockups in vantage-design and the web app
-/// (docs/app-experience.md).
+/// (docs/app-experience.md). Theme colours carry a light and a dark value, as the web's `:root`
+/// and `:root.dark`; the app follows the iPhone's appearance.
 enum Theme {
     enum Colors {
-        static let background = Color(hex: 0xF5F6F8)
+        static let background = Color(light: 0xF5F6F8, dark: 0x0E1116)
         /// Cards and other raised surfaces.
-        static let surface = Color(hex: 0xFFFFFF)
-        static let ink = Color(hex: 0x0F141A)
-        static let inkSecondary = Color(hex: 0x5B6573)
-        static let inkTertiary = Color(hex: 0x9096A0)
+        static let surface = Color(light: 0xFFFFFF, dark: 0x161A20)
+        static let ink = Color(light: 0x0F141A, dark: 0xF1F4F7)
+        static let inkSecondary = Color(light: 0x5B6573, dark: 0x9DA5B0)
+        static let inkTertiary = Color(light: 0x9096A0, dark: 0x666C75)
         /// Text field placeholders ("you@example.com"), the web's `--placeholder`.
-        static let placeholder = Color(hex: 0x6D7784)
+        static let placeholder = Color(light: 0x6D7784, dark: 0x858D97)
         /// Card borders and dividers.
-        static let hairline = Color(hex: 0xDCE0E6)
-        /// The empty library's faint white fill, the web's `#ffffff75`.
-        static let surfaceFaint = Color(hex: 0xFFFFFF).opacity(0.46)
+        static let hairline = Color(light: 0xDCE0E6, dark: 0x2A2E34)
+        /// The empty library's faint surface fill, the web's 46% `--surface`.
+        static let surfaceFaint = Color(light: 0xFFFFFF, dark: 0x161A20).opacity(0.46)
+        /// The chosen segment of a segmented control: the surface in light, a step above the track
+        /// in dark (the web's `.segmented` chosen button).
+        static let segmentSelected = Color(light: 0xFFFFFF, dark: 0x353B44)
         /// Unfilled part of progress bars.
-        static let track = Color(hex: 0xE9ECF0)
+        static let track = Color(light: 0xE9ECF0, dark: 0x23262B)
         /// The one accent colour.
         static let accent = Color(hex: 0xE8590C)
         /// Accent at partial strength, for uncertain marks (close calls).
         static let accentMuted = Color(hex: 0xE8590C).opacity(0.4)
         /// Completed steps and positive calls.
-        static let positive = Color(hex: 0x0F766E)
-        /// The opponent's marker; the user's is `accent`.
-        static let opponent = Color(hex: 0x1D4ED8)
+        static let positive = Color(light: 0x0F766E, dark: 0x7EE2C9)
+        /// The opponent's marker; the user's is `accent`. Lighter in dark so it reads on the court.
+        static let opponent = Color(light: 0x1D4ED8, dark: 0x7C9BFF)
         /// Form errors ("Enter a valid email address."), the web app's error text colour.
-        static let error = Color(hex: 0x9D3027)
+        static let error = Color(light: 0x9D3027, dark: 0xEE7671)
         /// The tinted box behind errors that belong to the whole form ("That email and password
         /// don't match."), and its border.
-        static let errorSurface = Color(hex: 0xFFF7F5)
-        static let errorLine = Color(hex: 0xE3BBB6)
+        static let errorSurface = Color(light: 0xFFF7F5, dark: 0x2F1614)
+        static let errorLine = Color(light: 0xE3BBB6, dark: 0x662F2C)
 
         /// The sign-in screens' brand panel, and behind the video before it draws.
         static let videoBackground = Color(hex: 0x151B22)
@@ -43,16 +47,17 @@ enum Theme {
         static let headingOnDark = Color(hex: 0xFFFFFF)
         /// Body text on the brand panel ("Upload a match from one fixed camera.").
         static let inkOnDark = Color(hex: 0xC3CCD5)
-        /// Badges drawn over video.
-        static let scrim = Color(hex: 0x080B0E).opacity(0.8)
+        /// Badges drawn over video: dark enough that their text keeps 4.5:1 even over a white wall
+        /// or bright court (the web's `#080b0eeb`).
+        static let scrim = Color(hex: 0x080B0E).opacity(0.92)
         /// Positive text on a scrim ("94% of frames tracked").
         static let positiveOnDark = Color(hex: 0x7EE2C9)
-        /// The soft ring around a focused text field, the web's `#0f766e40` outline.
-        static let focusRing = Color(hex: 0x0F766E).opacity(0.25)
+        /// The soft ring around a focused text field, the web's 30% `--focus` outline.
+        static let focusRing = Color(light: 0x0F766E, dark: 0x7EE2C9).opacity(0.3)
 
-        static let courtSurround = Color(hex: 0xCFD8DF)
-        static let courtSurface = Color(hex: 0xE7ECEF)
-        static let courtLine = Color(hex: 0xFFFFFF)
+        static let courtSurround = Color(light: 0xCFD8DF, dark: 0x1D242B)
+        static let courtSurface = Color(light: 0xE7ECEF, dark: 0x283039)
+        static let courtLine = Color(light: 0xFFFFFF, dark: 0x5F6D7A)
 
         /// The perspective court at the bottom of the brand panel (the web's `auth-court` SVG).
         static let courtMotifFill = Color(hex: 0x1E2C35)
@@ -233,15 +238,20 @@ extension View {
             .foregroundStyle(color)
     }
 
-    /// Keeps white text readable over a photo, as the web's `text-shadow: 0 1px 3px #000`.
-    func shadowOverPhoto() -> some View {
-        shadow(color: Theme.Colors.scrim, radius: 3, y: 1)
-    }
 }
 
 private extension Color {
     init(hex: UInt32) {
         self.init(red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255)
+    }
+
+    /// One colour in light mode and another in dark mode, resolved as the appearance changes.
+    init(light: UInt32, dark: UInt32) {
+        self.init(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
     }
 }

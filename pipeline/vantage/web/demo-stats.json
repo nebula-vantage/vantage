@@ -636,6 +636,44 @@
     }
   ],
   "bounce_candidate_count": 12,
+  "tracking_summary": {
+    "player_detection_coverage": 0.97,
+    "frames_with_players": 5238,
+    "max_simultaneous_player_detections": 4,
+    "player_track_count": 4,
+    "player_tracks": [
+      {
+        "track_id": 1,
+        "first_seen_s": 0,
+        "last_seen_s": 179.97,
+        "observed_frames": 5214,
+        "observed_duration_s": 173.8
+      },
+      {
+        "track_id": 2,
+        "first_seen_s": 0,
+        "last_seen_s": 179.97,
+        "observed_frames": 5193,
+        "observed_duration_s": 173.1
+      },
+      {
+        "track_id": 3,
+        "first_seen_s": 0,
+        "last_seen_s": 179.97,
+        "observed_frames": 5166,
+        "observed_duration_s": 172.2
+      },
+      {
+        "track_id": 4,
+        "first_seen_s": 0,
+        "last_seen_s": 179.97,
+        "observed_frames": 5142,
+        "observed_duration_s": 171.4
+      }
+    ],
+    "ball_track_count": 8,
+    "longest_contiguous_ball_observation_s": 14.6
+  },
   "quality": {
     "status": "heuristic",
     "ball_detection_coverage": 0.66,
@@ -651,5 +689,33 @@
       "Speed is a court-plane projection, not true airborne ball speed.",
       "Bounce calls and net-crossing counts are heuristic estimates."
     ]
+  },
+  "motion": {
+    "measurement_type": "partial_per_track_footpoint_distance",
+    "player_tracks": [
+      {
+        "track_id": 1,
+        "observed_distance_m": 362.4,
+        "valid_movement_duration_s": 151.2
+      },
+      {
+        "track_id": 2,
+        "observed_distance_m": 341.8,
+        "valid_movement_duration_s": 148.6
+      },
+      {
+        "track_id": 3,
+        "observed_distance_m": 398.1,
+        "valid_movement_duration_s": 154.3
+      },
+      {
+        "track_id": 4,
+        "observed_distance_m": 327.5,
+        "valid_movement_duration_s": 146.9
+      }
+    ],
+    "hit_candidate_count": 0,
+    "hit_candidates": [],
+    "confirmed_hit_count": null
   }
 }

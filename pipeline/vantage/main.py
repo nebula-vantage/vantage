@@ -56,7 +56,7 @@ def run_pipeline(
         import cv2
 
         from vantage.ball_physics import build_trajectory, detect_bounces
-        from vantage.court import calibrate
+        from vantage.court import calibrate, stands_near_court
         from vantage.detector import Detector
         from vantage.heatmap import render_landing_heatmap
         from vantage.motion_stream import MotionStream
@@ -137,6 +137,14 @@ def run_pipeline(
             with (staging / "tracks.jsonl").open("w") as stream:
 
                 def write_record(record):
+                    # Only people on or beside the court are players; spectators, line judges
+                    # and the next court's players would otherwise be boxed, counted and
+                    # tracked like them.
+                    record.players = [
+                        player
+                        for player in record.players
+                        if stands_near_court(player.box, homography, config)
+                    ]
                     stream.write(json.dumps(record.to_dict(), allow_nan=False) + "\n")
                     emit(motion.update(record))
 
@@ -144,20 +152,49 @@ def run_pipeline(
                     for record in records:
                         write_record(record)
                 else:
+                    # A GPU detects several frames per model call (detection.batch_size); tracking
+                    # still runs frame by frame in order.
+                    detection = config["detection"]
+                    on_gpu = str(detection["device"]).lower() != "cpu"
+                    # Live --stream output stays frame by frame, so its coordinates aren't late.
+                    batched = on_gpu and stream_output is None
+                    batch_size = max(1, int(detection["batch_size"])) if batched else 1
+                    process_batch = getattr(detector, "process_batch", None)
+                    pending = []
+
+                    def flush():
+                        indices = list(range(len(records), len(records) + len(pending)))
+                        times = [index / fps for index in indices]
+                        batch = (
+                            process_batch(pending, indices, times)
+                            if process_batch is not None
+                            else [
+                                detector.process(frame, index, time_s)
+                                for frame, index, time_s in zip(
+                                    pending, indices, times, strict=True
+                                )
+                            ]
+                        )
+                        pending.clear()
+                        for record in batch:
+                            records.append(record)
+                            write_record(record)
+                            progress("Detecting", len(records), total)
+
                     frame = first
                     while True:
                         if frame.shape[:2] != (height, width):
                             raise RuntimeError(
                                 "Input resolution changes between frames; export a fixed-resolution video."
                             )
-                        index = len(records)
-                        record = detector.process(frame, index, index / fps)
-                        records.append(record)
-                        write_record(record)
-                        progress("Detecting", len(records), total)
+                        pending.append(frame)
+                        if len(pending) >= batch_size:
+                            flush()
                         ok, frame = capture.read()
                         if not ok:
                             break
+                    if pending:
+                        flush()
             capture.release()
             if total and len(records) + config["runtime"]["frame_count_tolerance"] < total:
                 raise RuntimeError(

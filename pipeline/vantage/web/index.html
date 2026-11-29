@@ -4,8 +4,15 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f6f8" />
+    <script src="/theme.js"></script>
     <title>Vantage</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Add to Home Screen: the app icon (the iPhone app's), and Vantage opens without browser bars. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Vantage" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="stylesheet" href="/fonts.css" />
     <link rel="stylesheet" href="/app.css" />
     <script src="/api.js" defer></script>
@@ -95,7 +102,18 @@
           <div class="page-title-line">
             <h1 id="page-title">Games</h1>
             <span id="demo-badge" class="badge badge-muted" hidden>SYNTHETIC</span>
+            <button id="rename-button" class="text-button rename-button" type="button" hidden>Rename</button>
           </div>
+          <form id="rename-form" class="rename-form" novalidate hidden>
+            <label class="sr-only" for="rename-input">Game name</label>
+            <input id="rename-input" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" />
+            <div class="rename-actions">
+              <button class="button button-primary button-small" type="submit">Save</button>
+              <button id="rename-cancel" class="text-button" type="button">Cancel</button>
+            </div>
+            <p id="rename-error" class="field-error" role="alert" hidden></p>
+            <p class="rename-hint">Leave it empty to go back to the automatic name.</p>
+          </form>
           <p id="page-description">Your game. A clearer picture. A next step.</p>
         </div>
         <div id="export-control" class="export-control" hidden>
@@ -114,6 +132,7 @@
               <path d="M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3" /></svg
             >Export report
           </button>
+          <button id="delete-button" class="text-button delete-button" type="button" hidden>Delete game</button>
         </div>
       </header>
       <div id="error-banner" class="error-banner" role="alert" hidden></div>
@@ -145,7 +164,7 @@
           <span class="upload-tile-copy"><strong>Bring your game into focus.</strong><span>Upload a match video. Review the play. Find your next practice focus.</span></span>
           <span class="upload-tile-action">Analyze a video <span aria-hidden="true">↗</span></span>
         </button>
-        <div class="games-heading"><h2>Your games</h2><div class="games-heading-tools"><span id="games-count" class="small-label"></span><a id="sample-link" class="text-button" href="/games/sample" data-route>Sample game</a><button id="import-button" class="text-button" type="button">Import analysis</button><input id="stats-file" type="file" accept=".json,application/json" hidden /><button id="games-refresh" class="text-button" type="button">Refresh</button></div></div>
+        <div class="games-heading"><h2>Your games</h2><div class="games-heading-tools"><span id="games-count" class="small-label"></span><a id="sample-link" class="text-button" href="/games/sample" data-route>Sample game</a><button id="import-button" class="text-button" type="button">Import analysis</button><input id="stats-file" type="file" accept=".json,application/json" hidden /></div></div>
         <div id="games-empty" class="games-empty" hidden>
           <div class="empty-court" aria-hidden="true"></div>
           <h3>Your next game starts here.</h3>
@@ -217,12 +236,22 @@
           <h2 id="storage-title">Where your games live</h2>
           <p class="account-note"><span class="status-dot" aria-hidden="true"></span>Your account and games are saved on this computer. Videos are analyzed here; AI coaching sends still frames only when you ask for a review.</p>
         </section>
+        <section class="surface account-section" aria-labelledby="appearance-title">
+          <h2 id="appearance-title">Appearance</h2>
+          <div id="appearance" class="segmented appearance-choice" role="group" aria-labelledby="appearance-title">
+            <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+            <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+          </div>
+          <p class="form-status appearance-note">System follows this computer's light or dark setting. Saved on this browser.</p>
+        </section>
         <div class="account-signout">
           <button id="sign-out-button" class="button button-secondary" type="button">Sign out</button>
         </div>
       </section>
       <div id="workspace" hidden>
         <nav id="game-tabs" class="game-tabs" aria-label="Game sections">
+          <span id="game-tabs-indicator" class="game-tabs-indicator" aria-hidden="true" hidden></span>
           <a id="overview-tab" href="/games" data-route>Overview</a>
           <a id="replay-tab" href="/games" data-route>3D replay</a>
           <a id="coaching-tab" href="/games" data-route>Coaching</a>
@@ -243,6 +272,7 @@
                   ><button type="button" data-replay-view="side" aria-pressed="false" title="Sideline view (4)">Sideline</button
                   ><button type="button" data-replay-view="you" aria-pressed="false" title="Follow your player (5)" disabled>Behind you</button>
                 </div>
+                <p class="replay-touch-hint" aria-hidden="true">Drag to turn · Pinch to zoom · Tap a player</p>
               </div>
               <div
                 id="replay-stage"
@@ -342,7 +372,7 @@
                     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="m9 5 11 7-11 7z" />
                     </svg></button
-                  ><span class="video-empty-copy">Add matching video</span>
+                  ><span id="video-empty-copy" class="video-empty-copy">Add matching video</span>
                 </div>
                 <div class="video-badges">
                   <span id="video-duration" class="video-duration"></span
@@ -506,26 +536,25 @@
                         width="8.1"
                         height="15.41"
                         rx=".45"
-                        fill="#cfd8df"
+                        class="court-map-surround"
                       />
                       <rect
                         x="0"
                         y="0"
                         width="6.1"
                         height="13.41"
-                        fill="#e7ecef"
-                        stroke="#fff"
+                        class="court-map-surface"
                         stroke-width=".09"
                       />
                       <path
                         d="M0 4.575H6.1M0 8.835H6.1M3.05 0V4.575M3.05 8.835V13.41"
                         fill="none"
-                        stroke="#fff"
+                        class="court-map-line"
                         stroke-width=".09"
                       />
                       <path
                         d="M0 6.705H6.1"
-                        stroke="#fff"
+                        class="court-map-line"
                         stroke-width=".09"
                         stroke-dasharray=".14 .09"
                       />
@@ -790,7 +819,8 @@
             <path d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6" />
           </svg>
           <h3>Bring your game into focus.</h3>
-          <p>Drop a video here, or choose a file.</p>
+          <p class="analysis-drop-hint">Drop a video here, or choose a file.</p>
+          <p class="analysis-touch-hint">Choose a video from your library.</p>
           <button
             id="analysis-choose-file"
             class="button button-primary"
@@ -805,15 +835,12 @@
             hidden
           />
           <p id="analysis-file-limits" class="analysis-file-limits">
-            MP4, MOV, M4V, WebM or AVI · up to 512 MB · 20 minutes
+            MP4, MOV, M4V, WebM or AVI · up to 4 GB · 20 minutes
           </p>
         </div>
         <div class="analysis-camera-notes">
           <span class="status-dot" aria-hidden="true"></span>
-          <p>
-            Keep the camera fixed and all four court corners visible. Your video
-            is processed on this computer.
-          </p>
+          <p>Keep the camera fixed and all four court corners visible.</p>
         </div>
       </section>
       <section
@@ -872,6 +899,7 @@
             role="img"
             aria-label="Selected court corners"
           ></svg>
+          <div id="calibration-loupe" class="calibration-loupe" aria-hidden="true" hidden></div>
         </div>
         <p id="calibration-video-meta" class="calibration-video-meta"></p>
         <details class="calibration-coordinates">

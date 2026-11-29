@@ -32,6 +32,9 @@
     out: "#ff7a59",
   };
   // Orbit views: azimuth 0 looks from behind the near baseline; elevation is above the court.
+  // The views below are framed for a 16:10 canvas. A narrower one (a phone held upright) keeps
+  // that framing's width rather than its height, so the court isn't cut off at the sides.
+  const DESIGN_ASPECT = 16 / 10;
   const VIEWS = {
     angle: { name: "Angled", az: -38, el: 30, dist: 17, fov: 40, target: [3.05, 6.2, 0] },
     // Overhead lays the court across the wide stage, near baseline on the left. Sideline sits
@@ -69,6 +72,7 @@
     frameDt: 1 / 60,
     clock: null, // Virtual milliseconds while a recording steps frames; null in normal use.
     hits: [],
+    starts: [], // Where ‹ and › jump: rally starts, or bursts of ball flight (exchanges()).
     facing: new Map(),
     pointers: new Map(),
     drag: null,
@@ -124,8 +128,9 @@
     };
   }
 
-  // `frameAspect` fits a whole recorded frame of that aspect inside the canvas (Original view),
-  // so the projection and the footage drawn under it share one frame.
+  // `frameAspect` fits a whole frame of that aspect inside the canvas: the recorded frame in the
+  // Original view, so the projection and the footage under it share one frame, and the other
+  // views' 16:10 framing on a narrower canvas.
   function makeView(state, width, height, frameAspect = null) {
     const { target, az, el, dist } = state;
     const eye = [
@@ -542,28 +547,35 @@
   }
 
   // Every label also keeps clear of the player figures in `obstacles`; measurement chips
-  // (priority 2) are dropped rather than drawn over something.
-  function drawLabels(ctx, obstacles = []) {
+  // (priority 2) are dropped rather than drawn over something. Labels near an edge slide
+  // inward so a narrow (phone) stage never cuts one off.
+  function drawLabels(ctx, obstacles = [], stageWidth = Infinity) {
     ctx.font = '500 11px "IBM Plex Mono", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const placed = [...obstacles];
-    const overlaps = (r) => placed.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
+    const placedLabels = [];
+    const hits = (r, list) => list.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
+    const offsets = [0, -21, 21, -42, 42, -63, 63];
     labels.sort((a, b) => a.priority - b.priority);
     for (const label of labels) {
       const width = ctx.measureText(label.text).width + 12;
-      const offset = [0, -21, 21, -42, 42].find((dy) => !overlaps({
-        x1: label.x - width / 2, x2: label.x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10,
-      }));
+      const x = Math.max(width / 2 + 4, Math.min(label.x, stageWidth - width / 2 - 4));
+      const at = (dy) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
+      let offset = offsets.find((dy) => !hits(at(dy), placed));
       if (offset === undefined && label.priority > 1) continue;
-      const y = label.y + (offset ?? 0);
-      placed.push({ x1: label.x - width / 2, x2: label.x + width / 2, y1: y - 10, y2: y + 10 });
+      // Crowded (partners side by side on a small court): over a figure rather than over
+      // another player's label.
+      if (offset === undefined) offset = offsets.find((dy) => !hits(at(dy), placedLabels)) ?? 0;
+      const y = label.y + offset;
+      placed.push(at(offset));
+      placedLabels.push(at(offset));
       ctx.fillStyle = label.background;
       ctx.beginPath();
-      ctx.roundRect(label.x - width / 2, y - 10, width, 20, 3);
+      ctx.roundRect(x - width / 2, y - 10, width, 20, 3);
       ctx.fill();
       ctx.fillStyle = label.color;
-      ctx.fillText(label.text, label.x, y + 0.5);
+      ctx.fillText(label.text, x, y + 0.5);
     }
     labels.length = 0;
   }
@@ -737,7 +749,7 @@
     ctx.fillStyle = COLORS.background;
     ctx.fillRect(0, 0, width, height);
     const state = currentCamera();
-    const view = makeView(state, width, height, replay.view === "camera" ? match.camera.aspect : null);
+    const view = makeView(state, width, height, replay.view === "camera" ? match.camera.aspect : DESIGN_ASPECT);
     const t = replay.time;
     const video = $("replay-video");
     const footage = replay.show.footage && replay.view === "camera" && videoReady();
@@ -829,7 +841,7 @@
         isYou ? 0 : 1,
       );
     }
-    drawLabels(ctx, boxes.map(({ box }) => box));
+    drawLabels(ctx, boxes.map(({ box }) => box), width);
     replay.hits = boxes;
     drawCrosshairs(ctx, width, height);
     updateOverlays(view, state, t, ball);
@@ -1064,16 +1076,20 @@
     return starts;
   }
 
+  // Where ‹ (-1) or › (1) goes from time t: just before the previous or next start, else back to
+  // the beginning; null when there's nowhere to go, as at the end of a game's last rally.
+  function jumpTarget(direction, t) {
+    const start = direction > 0
+      ? replay.starts.find((s) => s > t + 0.6)
+      : replay.starts.filter((s) => s < t - 1.2).pop(); // Not findLast: Safari before 15.4 lacks it.
+    if (start !== undefined) return Math.max(0, start - 0.4);
+    return direction < 0 && t > 0 ? 0 : null;
+  }
+
   function jumpRally(direction) {
-    const match = replay.data;
-    if (!match) return;
-    const t = replay.time;
-    const starts = exchanges(match);
-    const target = direction > 0
-      ? starts.find((start) => start > t + 0.6)
-      : [...starts].reverse().find((start) => start < t - 1.2);
-    if (target !== undefined) setTime(Math.max(0, target - 0.4));
-    else if (direction < 0) setTime(0);
+    if (!replay.data) return;
+    const target = jumpTarget(direction, replay.time);
+    if (target !== null) setTime(target);
   }
 
   // ---- DOM ------------------------------------------------------------------------------
@@ -1086,6 +1102,11 @@
   function updateOverlays(view, state, t, ball) {
     const match = replay.data;
     const progress = $("replay-progress");
+    // A rally button with nowhere to go says so, and keeps focus (aria-disabled, not disabled).
+    for (const [id, direction] of [["replay-prev", -1], ["replay-next", 1]]) {
+      const stuck = String(jumpTarget(direction, t) === null);
+      if ($(id).getAttribute("aria-disabled") !== stuck) $(id).setAttribute("aria-disabled", stuck);
+    }
     if (document.activeElement !== progress || !replay.scrubbing) {
       progress.value = String(Math.round((t / match.duration) * 1000));
     }
@@ -1404,7 +1425,8 @@
       $("replay-next").textContent = `${name} ›`;
       $("replay-prev").setAttribute("aria-label", `Previous ${unit}`);
       $("replay-next").setAttribute("aria-label", `Next ${unit}`);
-      $("replay-prev").disabled = $("replay-next").disabled = !exchanges(replay.data).length;
+      replay.starts = exchanges(replay.data);
+      $("replay-prev").disabled = $("replay-next").disabled = !replay.starts.length;
       message("");
       renderTrack();
       renderAbout();

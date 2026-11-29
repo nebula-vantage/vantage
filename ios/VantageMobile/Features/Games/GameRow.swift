@@ -16,6 +16,9 @@ struct GameRow: View {
     /// one is too small for the cover.
     let video: URL
 
+    /// The web's `stats.low_coverage_fraction`: below it, ball evidence is limited.
+    static let limitedEvidence = 0.3
+
     @State private var image: UIImage?
     /// The cover's width once laid out, in points; the picture is decoded at the cover's size.
     @State private var coverWidth: CGFloat = 0
@@ -28,11 +31,17 @@ struct GameRow: View {
     }
 
     /// What was measured ("12 rallies · 87 shots · 62% ball tracked"), or nil when nothing was.
+    /// Under the web's 30% line it says so ("17% ball tracked · limited evidence"), as the web's
+    /// cards say "Limited tracking evidence": the green dot alone read as healthy.
     private var summary: String? {
         let parts = [
             (stats?.measured?.rallyCount).map { Format.count($0, "rally", "rallies") },
             (stats?.measured?.shotCount).map { Format.count($0, "shot", "shots") },
-            run.ballTrackedFraction(with: stats).map { "\(Format.percent($0)) ball tracked" },
+            run.ballTrackedFraction(with: stats).map { fraction in
+                fraction < Self.limitedEvidence
+                    ? "\(Format.percent(fraction)) ball tracked · limited evidence"
+                    : "\(Format.percent(fraction)) ball tracked"
+            },
         ].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -46,7 +55,7 @@ struct GameRow: View {
                         .font(Theme.Fonts.callout)
                         .foregroundStyle(Theme.Colors.inkSecondary)
                     // Two lines, except at accessibility sizes, where that's only a word or two.
-                    Text(run.sourceName)
+                    Text(run.title)
                         .font(Theme.Fonts.title)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 }
@@ -78,10 +87,14 @@ struct GameRow: View {
             }
             .clipped()
             .overlay(alignment: .topLeading) {
+                // On the same dark badge as the length: a shadow alone washed out over bright
+                // frames (white walls, scoreboards).
                 Text("Pickleball")
                     .monoLabel(Theme.Colors.headingOnDark)
-                    .shadowOverPhoto()
-                    .padding(Theme.Spacing.l)
+                    .padding(.horizontal, Theme.Spacing.s)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(Theme.Colors.scrim, in: .rect(cornerRadius: Theme.Radius.badge))
+                    .padding(Theme.Spacing.m)
             }
             .overlay(alignment: .bottomTrailing) {
                 Text(Format.duration(run.durationSeconds))

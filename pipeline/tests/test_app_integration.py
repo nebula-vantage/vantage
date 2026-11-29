@@ -166,6 +166,75 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(session["name"], game["name"])
         self.assertEqual(session["stats"]["shot_count"], game["shot_count"])
 
+    def post_json(self, path, payload):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        try:
+            data = json.dumps(payload).encode()
+            connection.request(
+                "POST",
+                path,
+                body=data,
+                headers={"Cookie": self.cookie, "Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            return response.status, json.loads(response.read() or b"null")
+        finally:
+            connection.close()
+
+    def test_a_game_can_be_renamed_without_touching_its_analysis(self):
+        stats_before = (self.run / "stats.json").read_bytes()
+        rename = f"/api/sessions/{self.sid}/name"
+        self.assertEqual(
+            self.post_json(rename, {"name": "  League   final  "}), (200, {"name": "League final"})
+        )
+        self.assertEqual(self.listed_game()["name"], "League final")
+        self.assertEqual(
+            self.request("GET", f"/api/sessions/{self.sid}")[1]["name"], "League final"
+        )
+        # The analysis record, which the AI coach's saved evidence is tied to, is unchanged.
+        self.assertEqual((self.run / "stats.json").read_bytes(), stats_before)
+        for bad in ("x" * 121, "two\nlines", 7):
+            with self.subTest(name=bad):
+                self.assertEqual(self.post_json(rename, {"name": bad})[0], 400)
+        self.assertEqual(self.listed_game()["name"], "League final")
+        # An empty name goes back to the automatic one.
+        self.assertEqual(self.post_json(rename, {"name": ""}), (200, {"name": "Saturday practice"}))
+        self.assertFalse((self.run / "name.json").exists())
+        missing = "/api/sessions/0123456789abcdef0123/name"
+        self.assertEqual(self.post_json(missing, {"name": "Nope"})[0], 404)
+
+    def test_renaming_never_writes_through_a_planted_link(self):
+        outside = self.run.parent / "outside.txt"
+        outside.write_text("keep me")
+        (self.run / ".name.json.tmp").symlink_to(outside)
+        (self.run / "name.json").symlink_to(outside)
+        self.assertEqual(self.listed_game()["name"], "Saturday practice")  # The link is ignored.
+        rename = f"/api/sessions/{self.sid}/name"
+        self.assertEqual(
+            self.post_json(rename, {"name": "League final"}), (200, {"name": "League final"})
+        )
+        self.assertEqual(outside.read_text(), "keep me")
+        self.assertFalse((self.run / "name.json").is_symlink())
+
+    def test_a_saved_game_can_be_deleted(self):
+        self.assertEqual(
+            self.post_json(f"/api/sessions/{self.sid}/delete", {}), (200, {"deleted": True})
+        )
+        self.assertFalse(self.run.exists())
+        status, listing, _ = self.request("GET", "/api/sessions")
+        self.assertEqual((status, listing["sessions"]), (200, []))
+        self.assertEqual(self.post_json(f"/api/sessions/{self.sid}/delete", {})[0], 404)
+
+    def test_a_library_that_is_itself_one_game_is_not_deleted(self):
+        server = CoachingServer(("127.0.0.1", 0), self.run)
+        try:
+            (sid,) = server.library.directories()
+            with self.assertRaises(ValueError):
+                server.library.delete(sid)
+            self.assertTrue((self.run / "stats.json").is_file())
+        finally:
+            server.server_close()
+
     def test_insufficient_evidence_is_missing_counts_in_the_games_list(self):
         self.stats.update(
             rally_count=0,

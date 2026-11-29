@@ -2,39 +2,51 @@ import SwiftUI
 import VantageKit
 
 /// One analyzed game: the video with overlays, then its stats. Stats come from `stats.json`;
-/// until the engine writes it they read "—", except the ball-tracked share the analyzer measures.
+/// until the engine writes it, the screen shows what this iPhone measured (the ball-tracked
+/// share) and says where rallies, speeds and bounces come from, rather than tiles of "—".
+/// Without a run it shows the sample game (`SampleGame`): its stats, and no video.
 struct GameDetailView: View {
-    let run: AnalysisRun
+    let run: AnalysisRun?
     let store: RunStore
 
-    @State private var side = PlayerSide.you
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let stats = store.stats(for: run)
+        let stats = run.map { store.stats(for: $0) } ?? SampleGame.stats
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 header
-                GameVideoCard(run: run, videoURL: store.videoURL(for: run), detectionsURL: store.detectionsURL(for: run),
-                              trackedFraction: run.ballTrackedFraction(with: stats))
-                playerSection
-                matchSection(stats)
-                bouncesSection(stats)
-                notes(stats)
+                if let run {
+                    GameVideoCard(run: run, videoURL: store.videoURL(for: run),
+                                  detectionsURL: store.detectionsURL(for: run),
+                                  trackedFraction: run.ballTrackedFraction(with: stats))
+                } else {
+                    SampleVideoCard(stats: stats)
+                }
+                if let stats {
+                    matchSection(stats)
+                    bouncesSection(stats)
+                    notes(stats.quality.warnings)
+                } else {
+                    measuredOnPhone
+                }
             }
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(Theme.Colors.background)
-        .navigationTitle(run.sourceName)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
+        .modifier(GameMenu(run: run, store: store))
         #if DEBUG
         .toolbar {
-            // Developer tool: debug builds only.
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: GameRoute.debugPlayback(run)) {
-                    Label("Debug playback", systemImage: "ladybug")
+            // Developer tool: debug builds only, for games with a video.
+            if let run {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: GameRoute.debugPlayback(run)) {
+                        Label("Debug playback", systemImage: "ladybug")
+                    }
                 }
             }
         }
@@ -43,29 +55,35 @@ struct GameDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Pickleball · \(Format.analyzedDate(run.createdAt))").monoLabel()
-            Text(run.sourceName)
+            Text(run.map { "Pickleball · \(Format.analyzedDate($0.createdAt))" } ?? SampleGame.eyebrow).monoLabel()
+            Text(title)
                 .font(Theme.Fonts.display)
                 .foregroundStyle(Theme.Colors.ink)
-                .lineLimit(3)
+                // Three lines, except at accessibility sizes, where that cuts a long name off mid-word.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                 .accessibilityAddTraits(.isHeader)
         }
     }
 
-    /// Per-player stats need player identification, which the analyzer doesn't do yet, so both
-    /// sides read "—" for now.
-    private var playerSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            PlayerToggle(selection: $side)
-            grid([
-                StatTile(label: "Shots", value: Format.missing),
-                StatTile(label: "Avg speed", value: Format.missing, unit: Format.kmh),
-                StatTile(label: "Distance", value: Format.missing, unit: Format.metres),
-            ], columns: 3)
-            Text("Per-player stats need the app to tell players apart, which isn't available yet.")
-                .font(Theme.Fonts.callout)
-                .foregroundStyle(Theme.Colors.inkTertiary)
+    /// The name as the library has it now, so a rename from the More menu shows at once.
+    private var title: String { run.map { store.latest($0).title } ?? SampleGame.title }
+
+    /// An analysis made on this iPhone finds the players and the ball (the video card shows its
+    /// length and the share of frames with the ball tracked), not rallies, speeds or bounces:
+    /// those need the court mapped, which the desktop app's analysis does. Per-player stats, and
+    /// the You/Opponent switch in `PlayerToggle`, wait on telling players apart.
+    private var measuredOnPhone: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text("Match stats").monoLabel()
+            Text("Rallies, shots, ball speed and in/out calls aren't measured on iPhone yet. The desktop "
+                 + "app measures them from the same video.")
+                .font(Theme.Fonts.body)
+                .foregroundStyle(Theme.Colors.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+        .accessibilityElement(children: .combine)
     }
 
     private func matchSection(_ stats: GameStats?) -> some View {
@@ -78,7 +96,8 @@ struct GameDetailView: View {
                 StatTile(label: "Longest", value: Format.count(measured?.longestRally), unit: "shots"),
                 StatTile(label: "Shots", value: Format.count(measured?.shotCount)),
                 StatTile(label: "Avg speed", value: Format.speed(stats?.avgBallSpeedKmh), unit: Format.kmh),
-                StatTile(label: "Tracked", value: Format.percent(run.ballTrackedFraction(with: stats)),
+                StatTile(label: "Tracked",
+                         value: Format.percent(run?.ballTrackedFraction(with: stats) ?? stats?.quality.ballDetectionCoverage),
                          unit: "of frames"),
             ], columns: 3)
         }
@@ -117,14 +136,12 @@ struct GameDetailView: View {
     }
 
     @ViewBuilder
-    private func notes(_ stats: GameStats?) -> some View {
-        let lines: [String] = stats?.quality.warnings
-            ?? ["Rally, speed and bounce stats aren't computed on iPhone yet."]
+    private func notes(_ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             ForEach(lines, id: \.self) { line in
                 Text(line)
                     .font(Theme.Fonts.callout)
-                    .foregroundStyle(Theme.Colors.inkTertiary)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
             }
         }
     }

@@ -11,6 +11,12 @@ CONFIG = {
         "iou": 0.70,  # Detector suppression overlap threshold.
         "image_size": 1280,  # Larger input helps with a small, distant ball.
         "device": "cpu",  # Portable default; set to 'mps' or '0' for acceleration.
+        # On a GPU (MPS or CUDA), run the detector in half precision: about 1.5x faster on Apple
+        # silicon with the same detections, as the iPhone's Core ML model already runs. CPU stays FP32.
+        "half_precision": True,
+        # Frames per detector call on a GPU: fewer, larger calls keep it busy (about 1.4x faster on
+        # Apple silicon at 8). Tracking still runs frame by frame. CPU detects one frame at a time.
+        "batch_size": 8,
         "max_detections": 100,  # Cap predictions per frame.
         "max_motion_diagonals_s": 2.0,  # Reject impossible image-plane ball jumps.
         "motion_slack_diagonals": 0.015,  # Permit detector jitter.
@@ -162,6 +168,8 @@ CONFIG = {
         "line_height": 25,  # Text row spacing in reference pixels.
         "panel_alpha": 0.75,  # Background opacity.
         "trail_min_alpha": 0.15,  # Oldest trail point brightness.
+        "stats_panel": True,  # Rally, shot, speed and coverage panel, top left.
+        "track_labels": True,  # "Player 3" and "Ball 1" tracker IDs above the boxes.
     },
     "runtime": {
         "progress_every_s": 5.0,  # Wall-clock progress reporting interval.
@@ -170,3 +178,16 @@ CONFIG = {
         "schema_version": 2,  # Adds tracking provenance, evidence, and event exports.
     },
 }
+
+
+# COCO's "sports ball" class. The command line's default weights are generic COCO ones, which
+# often miss pickleballs and paddles; web uploads use the trained pickleball model (ball=1).
+COCO_BALL_CLASS = 32
+
+
+def is_coco_model(model) -> bool:
+    """Whether a run's model (its config or stats "model" entry) is a COCO model. Unknown, as
+    in older exports without one, counts as COCO: the command line's default."""
+    classes = model.get("classes") if isinstance(model, dict) else None
+    ball = classes.get("ball") if isinstance(classes, dict) else None
+    return ball is None or ball == COCO_BALL_CLASS

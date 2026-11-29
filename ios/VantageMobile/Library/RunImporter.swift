@@ -3,6 +3,7 @@ import Observation
 import PhotosUI
 import SwiftUI
 import UIKit
+import AVFoundation
 import UniformTypeIdentifiers
 import VantageKit
 
@@ -15,8 +16,15 @@ final class RunImporter {
         let id: UUID
         /// Nil until the video has arrived from Photos.
         var sourceName: String?
+        /// When the video was recorded, from its metadata, once it has arrived.
+        var recordedAt: Date?
         /// Nil while the video is being copied, then 0...1 during analysis.
         var progress: Double?
+        /// When the pace clock for the time-left estimate started, and the progress then: when
+        /// analysis (not the copy from Photos) started, and again each time the app comes back to
+        /// the foreground, since analysis pauses while it's in the background.
+        var analysisStartedAt: Date?
+        var progressAtStart: Double = 0
     }
 
     private(set) var pending: Pending?
@@ -30,6 +38,18 @@ final class RunImporter {
 
     init(store: RunStore) {
         self.store = store
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restartPaceClock() }
+        }
+    }
+
+    /// Back in the foreground: time the pace from now, so the paused minutes don't count.
+    private func restartPaceClock() {
+        guard pending?.analysisStartedAt != nil, let progress = pending?.progress else { return }
+        pending?.analysisStartedAt = .now
+        pending?.progressAtStart = progress
     }
 
     func cancel() { job?.cancel() }
@@ -60,11 +80,15 @@ final class RunImporter {
                 defer { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
                 try Task.checkCancellation()
                 let source = picked.url
+                let recordedAt = await Self.recordingDate(of: source)
+                pending?.recordedAt = recordedAt
                 pending?.sourceName = source.lastPathComponent
                 let video = try await Task.detached { try RunStore.moveVideo(from: source, into: folder) }.value
                 try Task.checkCancellation()
                 await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
                 pending?.progress = 0
+                pending?.analysisStartedAt = .now
+                pending?.progressAtStart = 0
                 let result = try await VideoAnalyzer().analyze(video: video, model: model, destination: detections) { value in
                     await MainActor.run { self.pending?.progress = value }
                 }
@@ -73,7 +97,7 @@ final class RunImporter {
                     videoFileName: video.lastPathComponent, frames: result.frames, ballFrames: result.ballFrames,
                     trackedBallFrames: result.trackedBallFrames,
                     averageMilliseconds: result.averageMilliseconds, width: result.width, height: result.height,
-                    durationSeconds: result.durationSeconds)
+                    durationSeconds: result.durationSeconds, recordedAt: recordedAt)
                 try store.add(run)
             } catch is CancellationError {
                 store.discard(id)
@@ -83,6 +107,18 @@ final class RunImporter {
                 notice = error.localizedDescription
             }
         }
+    }
+
+    /// When a video was recorded, from its metadata (Photos' creation date travels in the file);
+    /// nil when it doesn't say. Read before analysis so the game is named for when it was played.
+    nonisolated static func recordingDate(of video: URL) async -> Date? {
+        guard let item = try? await AVURLAsset(url: video).load(.creationDate) else { return nil }
+        // The clock time where it was recorded, as the web reads it, not converted to this
+        // phone's time zone; a date in another form falls back to the absolute time.
+        if let text = try? await item.load(.stringValue), let local = GameName.recordedWallClock(text) {
+            return local
+        }
+        return try? await item.load(.dateValue)
     }
 }
 

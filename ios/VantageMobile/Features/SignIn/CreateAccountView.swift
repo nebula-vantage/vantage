@@ -59,6 +59,7 @@ struct CreateAccountView: View {
                 if let formError { FormErrorBanner(formError).id(Anchor.banner) }
                 FormField("Name", error: errors[.name], focus: $focus, equals: .name) {
                     TextField("Name", text: $name, prompt: .prompt("Your name"))
+                        .accessibilityLabel("Name")
                         .textContentType(.name)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
@@ -69,6 +70,7 @@ struct CreateAccountView: View {
                 .id(Anchor.field(.name))
                 FormField("Email", error: errors[.email], focus: $focus, equals: .email) {
                     TextField("Email", text: $email, prompt: .prompt("you@example.com"))
+                        .accessibilityLabel("Email")
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)

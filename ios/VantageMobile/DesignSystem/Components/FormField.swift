@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 /// A sentence-case label, the field, and its error underneath, as on the web forms. The field
-/// carries the same label for VoiceOver (`TextField(label, text:, prompt:)`), so the visible one is
-/// hidden, and reads its error as a hint, as the web's `aria-describedby`. `accessory` sits at the
-/// end of the label row (Sign in's "Forgot password?"). `focus` and `value` are the form's
-/// `@FocusState` and this field's case in it, as given to the field's own `.focused(_:equals:)`:
-/// focused, the box draws the web's focus border and ring, and tapping anywhere in the box puts the
-/// keyboard in the field, not just on its line of text.
+/// carries the same label for VoiceOver (its own `.accessibilityLabel`: iOS doesn't read a text
+/// field's title when it has a prompt), so the visible one is hidden, and reads its error as a hint,
+/// as the web's `aria-describedby`. `accessory` sits at the end of the label row (Sign in's "Forgot
+/// password?"). `focus` and `value` are the form's `@FocusState` and this field's case in it, as
+/// given to the field's own `.focused(_:equals:)`: focused, the box draws the web's focus border and
+/// ring, and tapping anywhere in the box puts the keyboard in the field, not just on its line of text.
 struct FormField<Field: View, Accessory: View>: View {
     let label: String
     let error: String?
@@ -131,6 +131,7 @@ struct PasswordField<Focus: Hashable>: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .focused(focus, equals: field)
+            .accessibilityLabel(label)
 
             Button(revealed ? "Hide" : "Show") {
                 let wasFocused = focus.wrappedValue == field

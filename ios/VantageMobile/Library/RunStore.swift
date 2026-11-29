@@ -96,11 +96,26 @@ final class RunStore {
     /// Stats the engine wrote after analysis; nil until it has (or if the file is unreadable).
     func stats(for run: AnalysisRun) -> GameStats? { statsByRun[run.id] }
 
+    /// The run as the library has it now (renamed, say), or as given once it's gone.
+    func latest(_ run: AnalysisRun) -> AnalysisRun { runs.first { $0.id == run.id } ?? run }
+
     func add(_ run: AnalysisRun) throws {
         let data = try Self.encoder.encode(run)
         try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
         runs.insert(run, at: 0)
         statsByRun[run.id] = loadStats(for: run.id)
+    }
+
+    /// Gives a game a name of the player's own, as the web's Rename does; an empty name goes back to
+    /// the automatic one. Names are trimmed, single-spaced and at most `GameName.maxLength` long.
+    func rename(_ run: AnalysisRun, to name: String) throws {
+        guard let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
+        let cleaned = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(GameName.maxLength))
+        var renamed = runs[index]
+        renamed.name = cleaned.isEmpty ? nil : cleaned
+        let data = try Self.encoder.encode(renamed)
+        try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
+        runs[index] = renamed
     }
 
     func delete(_ run: AnalysisRun) async {

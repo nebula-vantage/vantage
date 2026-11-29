@@ -46,7 +46,7 @@ struct PlayerToggle: View {
         .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch)
         .background {
             if selected {
-                RoundedRectangle(cornerRadius: Theme.Radius.segment, style: .continuous).fill(Theme.Colors.surface)
+                RoundedRectangle(cornerRadius: Theme.Radius.segment, style: .continuous).fill(Theme.Colors.segmentSelected)
             }
         }
         .contentShape(.rect)

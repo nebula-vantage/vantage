@@ -16,7 +16,15 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 from vantage.coaching import build_report
-from vantage.coaching_jobs import MAX_UPLOAD_BYTES, AnalysisJobs, UploadError, _read_video
+from vantage.coaching_jobs import (
+    MAX_DURATION_S,
+    MAX_UPLOAD_BYTES,
+    STALE_UPLOAD_S,
+    AnalysisJobs,
+    UploadError,
+    _read_video,
+    size_label,
+)
 from vantage.config import CONFIG
 from vantage.court import load_calibration
 from vantage.records import BounceEvent, FrameRecord, TrajectorySample
@@ -127,6 +135,41 @@ class AnalysisJobsTests(unittest.TestCase):
         self.wait_for(upload["id"], {"awaiting_calibration"})
         return self.jobs.start(upload["id"], [[10, 110], [170, 110], [170, 10], [10, 10]])
 
+    def test_the_video_is_prepared_for_playback_before_the_game_is_ready(self):
+        seen = []
+
+        def prepare(run_dir):
+            # The run is published, with its video, but the job isn't reported ready yet.
+            job = next(iter(self.jobs._jobs.values()))
+            seen.append((run_dir, (run_dir / "annotated.mp4").is_file(), job.public["status"]))
+            raise RuntimeError("converter missing")  # A failure must not fail the analysis.
+
+        self.jobs._prepare_playback = prepare
+        job = self.calibrated()
+        done = self.wait_for(job["id"], {"completed", "failed"})
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(len(seen), 1)
+        run_dir, has_video, status = seen[0]
+        self.assertEqual(run_dir.parent, self.root / "runs")
+        self.assertTrue(has_video)
+        self.assertNotEqual(status, "completed")
+
+    def test_a_published_game_cant_be_cancelled_while_its_video_is_prepared(self):
+        seen = []
+
+        def prepare(run_dir):
+            job = next(iter(self.jobs._jobs.values()))
+            seen.append(self.jobs.cancel(job.public["id"]))  # Too late: the game is published.
+
+        self.jobs._prepare_playback = prepare
+        job = self.calibrated()
+        done = self.wait_for(job["id"], {"completed", "failed", "cancelled"})
+        self.assertEqual(done["status"], "completed")
+        self.assertNotIn("cancellable", done)
+        self.assertEqual(seen[0]["stage"], "Preparing video for playback")
+        self.assertIs(seen[0]["cancellable"], False)
+        self.assertNotEqual(seen[0]["status"], "cancelled")
+
     def test_upload_prepare_calibrate_analyze_and_publish_real_importable_session(self):
         job = self.upload("../Weekend match.mp4")
         self.assertEqual(job["name"], "Weekend match")
@@ -215,7 +258,8 @@ class AnalysisJobsTests(unittest.TestCase):
     def test_invalid_video_and_oversized_duration_fail_before_pipeline(self):
         bad = self.jobs.create_upload("bad.mp4", io.BytesIO(b"invalid video"), 13)
         done = self.wait_for(bad["id"], {"failed"})
-        self.assertIn("could not be opened", done["error"])
+        self.assertIn("couldn't be opened as a video", done["error"])
+        self.assertNotIn("H.264", done["error"])
         with patch(
             "vantage.coaching_jobs._read_video",
             side_effect=UploadError("Choose a clip of 20 minutes or less."),
@@ -385,6 +429,71 @@ class AnalysisJobsTests(unittest.TestCase):
             self.jobs.cancel("unknown")
         with self.assertRaises(ValueError):
             self.jobs.start("unknown", [])
+
+
+class UploadLimitTests(unittest.TestCase):
+    def test_a_whole_game_filmed_on_a_phone_fits(self):
+        # About 90 MB a minute at 1080p60 (HEVC), the heaviest common phone setting for a match.
+        self.assertGreaterEqual(MAX_UPLOAD_BYTES, MAX_DURATION_S / 60 * 90 * 1024**2)
+
+    def test_the_limit_reads_in_gigabytes_or_megabytes(self):
+        self.assertEqual(size_label(MAX_UPLOAD_BYTES), "4 GB")
+        self.assertEqual(size_label(512 * 1024**2), "512 MB")
+        self.assertEqual(size_label(int(1.5 * 1024**3)), "1.5 GB")
+
+
+class PipelineConfigTests(unittest.TestCase):
+    def test_higher_detection_resolution_only_with_a_gpu(self):
+        from vantage.coaching_jobs import _pipeline_config
+
+        # A GPU detects 1536 px frames four at a time: eight returned nothing on an Apple GPU.
+        for cuda, mps, expected in (
+            (False, False, ("cpu", 1280, 0.20, 8)),
+            (False, True, ("mps", 1536, 0.25, 4)),
+            (True, False, ("0", 1536, 0.25, 4)),
+        ):
+            with (
+                patch("torch.cuda.is_available", return_value=cuda),
+                patch("torch.backends.mps.is_available", return_value=mps),
+            ):
+                detection = _pipeline_config(Path("model.pt"))["detection"]
+            self.assertEqual(
+                (
+                    detection["device"],
+                    detection["image_size"],
+                    detection["ball_confidence"],
+                    detection["batch_size"],
+                ),
+                expected,
+            )
+
+
+class StaleUploadTests(unittest.TestCase):
+    def test_a_new_server_removes_old_abandoned_uploads_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            uploads = Path(folder) / "runs" / ".uploads"
+            old, recent = uploads / "old-job", uploads / "recent-job"
+            for job in (old, recent):
+                job.mkdir(parents=True)
+                (job / "upload.mp4").write_bytes(b"video")
+                (job / "job.json").write_text("{}")
+            long_ago = time.time() - STALE_UPLOAD_S - 60
+            for path in (old, old / "upload.mp4", old / "job.json"):
+                os.utime(path, (long_ago, long_ago))
+            jobs = AnalysisJobs(Path(folder) / "runs")
+            try:
+                self.assertFalse(old.exists())
+                self.assertTrue((recent / "upload.mp4").is_file())
+            finally:
+                jobs.close()
+
+    def test_an_unreadable_uploads_folder_doesnt_stop_the_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            uploads = Path(folder) / "runs" / ".uploads"
+            uploads.mkdir(parents=True)
+            with patch.object(Path, "iterdir", side_effect=PermissionError("not yours")):
+                jobs = AnalysisJobs(Path(folder) / "runs")
+            jobs.close()
 
 
 if __name__ == "__main__":

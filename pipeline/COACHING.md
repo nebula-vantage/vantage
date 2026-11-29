@@ -44,10 +44,14 @@ To analyze your footage in the browser:
 5. When analysis finishes, open the new game from Games. Its Overview plays the
    annotated video and shows measurements; **Coaching** uses the same analysis
    for review moments and a practice plan. No second upload or statistics import is required.
+   The app's videos draw player boxes, the ball's trail and bounce calls, as the iPhone app's
+   playback does; the command line's statistics panel and tracker IDs are left out, since the
+   page shows the statistics.
 
 The camera must remain fixed and the whole court must be visible. The current
-model and court dimensions are for pickleball. Uploads are limited to 512 MiB,
-20 minutes, 72,000 frames, and roughly 4K resolution. High-frame-rate clips may hit
+model and court dimensions are for pickleball. Uploads are limited to 4 GiB (a whole
+20-minute game filmed on a phone at 1080p60 is about 1.8 GB), 20 minutes, 72,000 frames, and
+roughly 4K resolution. High-frame-rate clips may hit
 the frame limit before 20 minutes. Processing runs locally on this computer, using
 CUDA or Apple MPS when available and CPU otherwise. Large clips can take several minutes. The model's detections,
 tracking, projected statistics, bounce candidates, and video overlays all come
@@ -78,8 +82,9 @@ it does not recursively scan your computer. A run's `annotated.mp4` (or
 `prepared.mp4`) and `landing_heatmap.png` are available when present. Annotated
 video is converted to a browser-compatible H.264 copy on first playback, using the
 existing FFmpeg dependency. This can take a moment for long recordings. The copy
-is reused during this server session, stored in a private temporary directory,
-and removed when the server closes. Original analysis files remain unchanged. Use `--port`
+is kept in `<runs-dir>/.vantage/playback`, so it's reused after a restart too; when
+the server starts it removes copies whose video was deleted or has changed. Original
+analysis files remain unchanged. Use `--port`
 to run another workspace on a different port. `python -m vantage.coaching_server`
 is equivalent to the installed entry point.
 
@@ -449,6 +454,8 @@ consumes this contract rather than embedding coaching logic in its components.
 | `POST /api/analysis/:id/cancel` | Cancel an unfinished job |
 | `GET /api/sessions` | Completed games with summary metadata and optional thumbnail URLs; unreadable-run notices |
 | `GET /api/sessions/:id` | One run's validated statistics and optional media URLs |
+| `POST /api/sessions/:id/name` | Rename a saved game (`{"name": ...}`; empty goes back to the automatic name). Kept in the run's `name.json`, so `stats.json` and the AI coach's evidence are untouched |
+| `POST /api/sessions/:id/delete` | Delete a saved game's folder (video, analysis, coaching); refused when the library is itself that game's folder |
 | `GET /api/demo` | Explicitly synthetic sample |
 | `GET /api/sessions/:id/replay` | A saved game's 3D replay: court, recorded camera, player samples, ball flight pieces (`p0`, `v0`, and quality per time span), events, and warnings. 422 explains what is missing (no tracking, bad calibration) |
 | `GET /api/demo/replay` | Synthetic 3D replay for the sample game |

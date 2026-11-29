@@ -5,9 +5,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import shutil
 import sys
-import tempfile
 import threading
 import webbrowser
 from collections import OrderedDict
@@ -22,8 +23,9 @@ from vantage.coach_engines import EngineError
 from vantage.coach_evidence import EvidenceError
 from vantage.coaching import build_report, validate_stats
 from vantage.coaching_ai import answer_question, configuration
-from vantage.coaching_jobs import AnalysisJobs
+from vantage.coaching_jobs import AnalysisJobs, size_label
 from vantage.coaching_video import PlaybackCache
+from vantage.game_names import readable_name
 from vantage.replay import ReplayUnavailable, build_replay, demo_replay
 from vantage.video_coach import CoachService, SessionUnavailable
 
@@ -41,7 +43,12 @@ STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/api.js": ("api.js", "text/javascript; charset=utf-8"),
     "/replay.js": ("replay.js", "text/javascript; charset=utf-8"),
+    "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/fonts/bricolage-grotesque-variable.woff2": (
         "fonts/bricolage-grotesque-variable.woff2",
         "font/woff2",
@@ -108,7 +115,7 @@ class SessionLibrary:
                 sessions.append(
                     {
                         "id": session_id,
-                        "name": stats.get("session_name") or directory.name,
+                        "name": _game_name(stats, directory, stats_path),
                         "is_demo": stats.get("synthetic", False),
                         "duration_s": stats["video"]["duration_s"],
                         # This is the analysis file's timestamp, not when the match was played.
@@ -136,6 +143,14 @@ class SessionLibrary:
         path = directory / name
         return path if path.is_file() and self._inside(path) else None
 
+    def videos(self):
+        """The annotated videos that browser playback copies are made from."""
+        return [
+            video
+            for directory in self.directories().values()
+            if (video := self._media_file(directory, "annotated.mp4"))
+        ]
+
     def media(self, session_id: str, name: str):
         if name not in ("annotated.mp4", "prepared.mp4", "landing_heatmap.png", "thumbnail.png"):
             return None
@@ -143,6 +158,52 @@ class SessionLibrary:
         if directory is None:
             return None
         return self._media_file(directory, name)
+
+    def rename(self, session_id: str, name):
+        """Give a saved game a name of the player's own; an empty name goes back to the automatic one.
+        Returns the name it now shows, or None when there's no such game."""
+        directory = self.directories().get(session_id)
+        if directory is None:
+            return None
+        if not isinstance(name, str) or any(ord(c) < 32 or ord(c) == 127 for c in name):
+            raise ValueError("Enter a name without line breaks or control characters.")
+        name = " ".join(name.split())
+        if len(name) > MAX_NAME:
+            raise ValueError(f"Use a name of {MAX_NAME} characters or fewer.")
+        target = directory / NAME_FILE
+        if not self._inside(target.parent):
+            return None
+        if name:
+            # A fresh, exclusively created file, so a planted link can't send the write elsewhere;
+            # os.replace swaps a link at name.json itself rather than writing through it.
+            import tempfile  # Here, not only at the top: nothing else in the module may need it.
+
+            handle, staged = tempfile.mkstemp(prefix=f".{NAME_FILE}.", dir=directory)
+            try:
+                with os.fdopen(handle, "w") as stream:
+                    stream.write(json.dumps({"name": name}) + "\n")
+                os.replace(staged, target)
+            except BaseException:
+                Path(staged).unlink(missing_ok=True)
+                raise
+        else:
+            target.unlink(missing_ok=True)
+        stats_path = directory / "stats.json"
+        return _game_name(read_stats(stats_path), directory, stats_path)
+
+    def delete(self, session_id: str) -> bool:
+        """Remove a saved game's folder (its video, analysis and coaching) from the library, as the
+        iPhone's Delete does. False when there's no such game."""
+        directory = self.directories().get(session_id)
+        if directory is None or directory.is_symlink() or not self._inside(directory):
+            return False
+        if directory.resolve() == self.root:
+            raise ValueError(
+                "This game is the library folder itself, so Vantage won't delete it. "
+                "Delete the folder yourself, or start Vantage with the folder that contains it."
+            )
+        shutil.rmtree(directory)
+        return True
 
     def session(self, session_id: str):
         directory = self.directories().get(session_id)
@@ -158,12 +219,40 @@ class SessionLibrary:
         stats = read_stats(directory / "stats.json")
         return {
             "id": session_id,
-            "name": stats.get("session_name") or directory.name,
+            "name": _game_name(stats, directory, directory / "stats.json"),
             "is_demo": stats.get("synthetic", False),
             "stats": stats,
             "video_url": f"/media/{session_id}/{video}" if video else None,
             "heatmap_url": f"/media/{session_id}/landing_heatmap.png" if heatmap else None,
         }
+
+
+# A name the player chose, kept beside the analysis rather than in stats.json: changing stats.json
+# would invalidate the AI coach's evidence and reviews, which are tied to its exact contents.
+NAME_FILE = "name.json"
+MAX_NAME = 120
+
+
+def _chosen_name(directory: Path) -> str | None:
+    path = directory / NAME_FILE
+    if path.is_symlink():  # The server only ever writes a plain file here.
+        return None
+    try:
+        name = json.loads(path.read_text())["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return name if isinstance(name, str) and name.strip() else None
+
+
+def _game_name(stats, directory: Path, stats_path: Path) -> str:
+    """The name a saved game shows: the one its player chose, else its stored name (or its
+    folder's, without the upload ID) read the way new uploads are named, so camera file names
+    from before read well too."""
+    chosen = _chosen_name(directory)
+    if chosen:
+        return chosen
+    stored = stats.get("session_name") or re.sub(r"-[0-9a-f]{8}$", "", directory.name)
+    return readable_name(stored, datetime.fromtimestamp(stats_path.stat().st_mtime))
 
 
 class ReplayCache:
@@ -206,6 +295,12 @@ class ReplayCache:
 class CoachingServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def _prepare_playback(self, run_dir: Path):
+        """Convert a just-analyzed game's video for the browser while its analysis finishes."""
+        video = run_dir / "annotated.mp4"
+        if video.is_file():
+            self.playback.get(video)
+
     def __init__(self, address, runs_dir: Path):
         self._resources = ExitStack()
         self.library = SessionLibrary(runs_dir)
@@ -213,10 +308,11 @@ class CoachingServer(ThreadingHTTPServer):
         self.replays = ReplayCache(self.library)
         try:
             super().__init__(address, CoachingHandler)
-            self.playback_dir = tempfile.TemporaryDirectory(prefix="vantage-coach-")
-            self._resources.callback(self.playback_dir.cleanup)
-            self.playback = PlaybackCache(Path(self.playback_dir.name))
-            self.jobs = AnalysisJobs(self.library.root)
+            # Kept with the library, so a restart doesn't convert every game's video again;
+            # copies of games that were deleted or re-analyzed meanwhile are removed.
+            self.playback = PlaybackCache(self.library.root / ".vantage" / "playback")
+            self.playback.prune(self.library.videos())
+            self.jobs = AnalysisJobs(self.library.root, prepare_playback=self._prepare_playback)
             self._resources.callback(self.jobs.close)
             self.coach = CoachService(self.library)
             self._resources.callback(self.coach.close)
@@ -280,9 +376,9 @@ class CoachingHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def _file(self, path, content_type, ranges=False):
+    def _file(self, path, content_type, ranges=False, status=200):
         size = path.stat().st_size
-        start, end, status = 0, size - 1, 200
+        start, end = 0, size - 1
         requested = self.headers.get("Range") if ranges else None
         if requested:
             match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
@@ -437,6 +533,10 @@ class CoachingHandler(BaseHTTPRequestHandler):
                             "image/png" if media.suffix == ".png" else "video/mp4",
                             ranges=True,
                         )
+            if not path.startswith(("/api/", "/media/")):
+                # A mistyped or old link opens the app, still as a 404, so it can say "This game
+                # link is not valid" with a way back to Games instead of showing JSON.
+                return self._file(WEB_ROOT / "index.html", "text/html; charset=utf-8", status=404)
             self._json({"error": "This session or file is unavailable."}, 404)
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -446,7 +546,10 @@ class CoachingHandler(BaseHTTPRequestHandler):
             self._json({"error": "Unable to load this session. Check its stats.json export."}, 400)
         except RuntimeError:
             self._json(
-                {"error": "Unable to prepare the video. Attach a matching H.264 MP4 to continue."},
+                {
+                    "error": "This game's video couldn't be prepared for playback. Check that "
+                    "this computer has free disk space, then reload the page."
+                },
                 503,
             )
 
@@ -471,10 +574,16 @@ class CoachingHandler(BaseHTTPRequestHandler):
             and parts[1:3] == ["api", "coach"]
             and parts[4] in ("analyze", "cancel", "chat")
         )
+        rename_action = len(parts) == 5 and parts[1:3] == ["api", "sessions"] and parts[4] == "name"
+        delete_action = (
+            len(parts) == 5 and parts[1:3] == ["api", "sessions"] and parts[4] == "delete"
+        )
         if (
             path not in ("/api/session", "/api/report", "/api/chat")
             and not job_action
             and not coach_action
+            and not rename_action
+            and not delete_action
         ):
             return self._json({"error": "Unknown endpoint."}, 404)
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
@@ -488,6 +597,15 @@ class CoachingHandler(BaseHTTPRequestHandler):
                 raise ValueError("Request must be a JSON object.")
             if coach_action:
                 return self._coach(parts, body)
+            if rename_action:
+                name = self.server.library.rename(parts[3], body.get("name"))
+                if name is None:
+                    return self._json({"error": "This game is unavailable."}, 404)
+                return self._json({"name": name})
+            if delete_action:
+                if not self.server.library.delete(parts[3]):
+                    return self._json({"error": "This game is unavailable."}, 404)
+                return self._json({"deleted": True})
             if job_action:
                 if self.server.jobs.get(parts[3]) is None:
                     return self._json(
@@ -654,7 +772,8 @@ class CoachingHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             config = self.server.jobs.config()
             if not 0 < length <= config["max_upload_bytes"]:
-                return self._json({"error": "Choose a video between 1 byte and 512 MB."}, 413)
+                limit = size_label(config["max_upload_bytes"])
+                return self._json({"error": f"Choose a video between 1 byte and {limit}."}, 413)
             if not config["analysis_available"]:
                 return self._json(
                     {"error": config.get("analysis_error", "Video analysis is not configured.")},

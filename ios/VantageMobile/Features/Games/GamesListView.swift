@@ -6,6 +6,9 @@ import VantageKit
 enum GameRoute: Hashable {
     case detail(AnalysisRun)
     case debugPlayback(AnalysisRun)
+    /// The synthetic sample game (`SampleGame`), offered once: in the empty library, else beside
+    /// the game count, as on the web.
+    case sample
 }
 
 /// Home screen: upload a video to analyze, follow its progress, and open analyzed games. Your
@@ -19,6 +22,8 @@ struct GamesListView: View {
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
     @State private var deleting: AnalysisRun?
+    @State private var renaming: AnalysisRun?
+    @State private var newName = ""
     @State private var showingAccount = false
     /// Sign out ends the session on disk from the Account sheet, then waits for the sheet to close
     /// before the app returns to Sign in.
@@ -46,6 +51,8 @@ struct GamesListView: View {
                 switch route {
                 case .detail(let run):
                     GameDetailView(run: run, store: store)
+                case .sample:
+                    GameDetailView(run: nil, store: store)
                 case .debugPlayback(let run):
                     PlayerView(run: run, videoURL: store.videoURL(for: run),
                                detectionsURL: store.detectionsURL(for: run))
@@ -64,6 +71,15 @@ struct GamesListView: View {
                 Button("Delete", role: .destructive) { Task { await store.delete(run) } }
             } message: { _ in
                 Text("The video and its analysis are removed from this iPhone.")
+            }
+            .alert("Rename game", isPresented: isRenaming, presenting: renaming) { run in
+                TextField("Game name", text: $newName)
+                Button("Save") {
+                    do { try store.rename(run, to: newName) } catch { store.notice = "The game couldn't be renamed. Try again." }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("Leave it empty to go back to the automatic name.")
             }
             .sheet(isPresented: $showingAccount, onDismiss: signOutIfAsked) {
                 AccountView(accounts: accounts) {
@@ -95,6 +111,10 @@ struct GamesListView: View {
 
     private var isDeleting: Binding<Bool> {
         Binding { deleting != nil } set: { if !$0 { deleting = nil } }
+    }
+
+    private var isRenaming: Binding<Bool> {
+        Binding { renaming != nil } set: { if !$0 { renaming = nil } }
     }
 
     private var header: some View {
@@ -168,6 +188,18 @@ struct GamesListView: View {
     }
 
     /// Lazy, so a game card (and its cover) is only built as it scrolls into view.
+    @ViewBuilder private var gamesHeadingTools: some View {
+        if !store.runs.isEmpty {
+            NavigationLink(value: GameRoute.sample) {
+                Text(SampleGame.title)
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .frame(minHeight: Theme.Size.minTouch)
+            }
+        }
+        Text(Format.count(store.runs.count, "game", "games")).monoLabel()
+    }
+
     private var games: some View {
         LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
             SpreadRow(alignment: .firstTextBaseline) {
@@ -176,7 +208,12 @@ struct GamesListView: View {
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
             } trailing: {
-                Text(Format.count(store.runs.count, "game", "games")).monoLabel()
+                // Side by side when they fit; stacked at the largest text sizes, where "Sample game"
+                // would otherwise wrap around the count ("Sample 6 GAMES game").
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) { gamesHeadingTools }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) { gamesHeadingTools }
+                }
             }
             if let notice = importer.notice {
                 NoticeCard(message: notice) { importer.notice = nil }
@@ -200,6 +237,10 @@ struct GamesListView: View {
                     #if DEBUG
                     Button("Debug playback", systemImage: "ladybug") { path.append(.debugPlayback(run)) }
                     #endif
+                    Button("Rename", systemImage: "pencil") {
+                        newName = run.title
+                        renaming = run
+                    }
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = run }
                 }
             }
@@ -209,23 +250,33 @@ struct GamesListView: View {
 
 /// No games yet: a small court, then the title, in a dashed outline on a faint white fill, as the
 /// web's empty library. The upload tile above is the one way to add a game, so there's no second
-/// button here.
+/// button here, only the web's quiet link to the sample game for someone just looking around.
 private struct EmptyGames: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
         VStack(spacing: Theme.Spacing.l) {
-            CourtDiagram(court: .pickleball)
-                .frame(width: Theme.Size.emptyCourt)
-                .accessibilityHidden(true)
-            VStack(spacing: Theme.Spacing.s) {
-                Text("Your next game starts here.")
-                    .font(Theme.Fonts.heading)
-                    .tracking(Theme.Fonts.headingTracking)
-                    .foregroundStyle(Theme.Colors.ink)
-                Text("Uploaded games and their analysis stay together in this library.")
-                    .font(Theme.Fonts.callout)
-                    .foregroundStyle(Theme.Colors.inkSecondary)
+            VStack(spacing: Theme.Spacing.l) {
+                CourtDiagram(court: .pickleball)
+                    .frame(width: Theme.Size.emptyCourt)
+                    .accessibilityHidden(true)
+                VStack(spacing: Theme.Spacing.s) {
+                    Text("Your next game starts here.")
+                        .font(Theme.Fonts.heading)
+                        .tracking(Theme.Fonts.headingTracking)
+                        .foregroundStyle(Theme.Colors.ink)
+                    Text("Uploaded games and their analysis stay together in this library.")
+                        .font(Theme.Fonts.callout)
+                        .foregroundStyle(Theme.Colors.inkSecondary)
+                }
             }
+            .accessibilityElement(children: .combine)
+            NavigationLink(value: GameRoute.sample) {
+                Text("Just looking around? \(Text("Explore the sample game").underline()).")
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .frame(minHeight: Theme.Size.minTouch)
+            }
+            .accessibilityLabel("Explore the sample game")
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -237,7 +288,6 @@ private struct EmptyGames: View {
             shape.strokeBorder(Theme.Colors.hairline,
                                style: StrokeStyle(lineWidth: Theme.Size.hairline, dash: [Theme.Size.dash]))
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -245,18 +295,22 @@ private struct EmptyGames: View {
 private struct PendingGameRow: View {
     let pending: RunImporter.Pending
     let cancel: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text("Pickleball · Analyzing").monoLabel()
-                Text(pending.sourceName ?? "Video from Photos").font(Theme.Fonts.title).lineLimit(2)
+                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now, recordedAt: pending.recordedAt) } ?? "Video from Photos")
+                    .font(Theme.Fonts.title)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
-            AnalysisProgressView(fraction: pending.progress)
+            AnalysisProgressView(fraction: pending.progress, startedAt: pending.analysisStartedAt,
+                                 startProgress: pending.progressAtStart)
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 Text("Keep Vantage open; analysis pauses in the background.")
                     .font(Theme.Fonts.callout)
-                    .foregroundStyle(Theme.Colors.inkTertiary)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
                 Spacer()
                 Button("Cancel", action: cancel)
                     .font(Theme.Fonts.headline)
