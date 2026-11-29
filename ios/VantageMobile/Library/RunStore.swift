@@ -240,6 +240,35 @@ final class RunStore {
         positionsByRun[run.id] = nil
     }
 
+    /// Deletes every game on this iPhone, as Forgot password's "Reset and delete games" asks before a
+    /// new account takes over a shared iPhone: each game's folder with its video and analysis, and
+    /// anything else in the library folder. Returns whether everything went; a game that couldn't
+    /// be deleted stays listed.
+    func deleteAll() async -> Bool {
+        let folders: [URL]
+        do {
+            folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        } catch {
+            Self.log.error("Could not list runs to delete: \(String(describing: error), privacy: .public)")
+            return false
+        }
+        var deletedAll = true
+        for folder in folders {
+            // Nothing more may be written into a folder once it's going, as in `delete(_:)`.
+            if let id = UUID(uuidString: folder.lastPathComponent) { await Self.thumbnails.forget(id) }
+            do {
+                try FileManager.default.removeItem(at: folder)
+            } catch CocoaError.fileNoSuchFile {
+                // Already gone.
+            } catch {
+                deletedAll = false
+                Self.log.error("Could not delete \(folder.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
+        }
+        reload()
+        return deletedAll
+    }
+
     /// Decodes a run's stats.json once, so screens don't read disk on every render. A file that
     /// exists but can't be used is logged rather than silently shown as "not measured".
     private func loadStats(for id: UUID) -> GameStats? {

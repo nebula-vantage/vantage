@@ -148,13 +148,20 @@ the Password label row.
 | Link | Forgot password? |
 | Empty fields | An empty email or password is never sent, so it can't count toward the lockout. The iPhone disables Sign in until both have text; the web keeps it enabled (browsers hide autofilled passwords from scripts until you interact) and focuses the empty field. |
 
-**Forgot password.** You can't recover a local account, so this resets it and keeps the games.
+**Forgot password.** You can't recover a local account, so this resets it and keeps the games. On
+iPhone you can delete the games too, for a phone a club or team shares.
 
 - **Web:** shows inline help: "Run `uv run vantage-app --reset-account` in the terminal where
   you start Vantage, then reload this page. Your games stay in your library."
 - **iPhone:** a confirmation titled "Reset your account?" with the message "This removes the
   account from this iPhone so you can create a new one. Your games stay on this iPhone." and a
-  destructive "Reset account" button.
+  destructive "Reset account" button, which keeps the games. With games on the iPhone the message
+  adds "On a shared iPhone, you can delete them too." and a second destructive button, "Reset and
+  delete games…", asks again before anything goes: "Delete 3 games too?", "Their videos and
+  analyses are removed from this iPhone with the account. This can't be undone.", with "Delete
+  games and reset" (destructive) and Cancel. That deletes every game on the iPhone (stopping an
+  analysis still running), then the account; if a game can't be deleted, the account stays and the
+  form says "Your games couldn't all be deleted. Try again."
 
 **Validation and errors.** Both apps show these exact strings under the field or form:
 
@@ -166,7 +173,7 @@ the Password label row.
 | Wrong email or password | That email and password don't match. |
 | Five wrong passwords within five minutes (at sign-in or as the current password when changing it) lock both for 60 seconds | Too many attempts. Wait a minute and try again. |
 | Current password is wrong when changing it | Your current password isn't right. |
-| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. |
+| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. / Your games couldn't all be deleted. Try again. |
 | Web: the runs directory is read-only | Vantage can't save your account in this library folder. Start Vantage with a --runs-dir you can write to. |
 | Web: Vantage isn't running or can't say whether an account exists | Eyebrow VANTAGE, title "Vantage can't open your account", the error ("Couldn't reach Vantage. Check that it's running, then try again." or the account-file recovery message) and a Try again button instead of the form |
 

@@ -4,6 +4,9 @@ import VantageKit
 /// An account exists and you're signed out: sign in with the account's email filled in.
 struct SignInView: View {
     let accounts: AccountStore
+    /// The games on this iPhone, which Forgot password can delete with the account.
+    let store: RunStore
+    let importer: RunImporter
 
     private enum Field: Hashable { case email, password }
     /// What to scroll into view after a failed attempt: the email field with its message, or the
@@ -19,12 +22,18 @@ struct SignInView: View {
     /// before the busy state is ever drawn, so it never visibly changes.
     @State private var attempts = 0
     @State private var confirmingReset = false
+    /// The second confirmation, for deleting the games along with the account.
+    @State private var confirmingDeleteGames = false
+    /// The games are being deleted: nothing else on the screen until the account is reset.
+    @State private var resetting = false
     @FocusState private var focus: Field?
     /// Scrolled to the top, so its message stays above the keyboard, as on Create account.
     @State private var reveal: Anchor?
 
-    init(accounts: AccountStore) {
+    init(accounts: AccountStore, store: RunStore, importer: RunImporter) {
         self.accounts = accounts
+        self.store = store
+        self.importer = importer
         var email = accounts.profile?.email ?? ""
         #if DEBUG
         // UI check hook: `-email <value>` starts with another email, so `-email alex@ -password
@@ -93,22 +102,31 @@ struct SignInView: View {
                 } accessory: {
                     Button("Forgot password?") { confirmingReset = true }
                         .buttonStyle(.text)
-                        // A local account can't be recovered, so this resets it and keeps the games.
+                        // A local account can't be recovered, so this resets it and keeps the games,
+                        // unless, on a shared iPhone, they're deleted too, after a second confirmation.
                         .confirmationDialog("Reset your account?", isPresented: $confirmingReset,
                                             titleVisibility: .visible) {
                             Button("Reset account", role: .destructive, action: resetAccount)
+                            if !store.runs.isEmpty {
+                                Button("Reset and delete games…", role: .destructive) { confirmingDeleteGames = true }
+                            }
                         } message: {
-                            Text("""
-                                This removes the account from this iPhone so you can create a new one. \
-                                Your games stay on this iPhone.
-                                """)
+                            Text(store.runs.isEmpty ? Self.resetMessage : Self.resetMessage + " " + Self.sharedMessage)
+                        }
+                        .alert("Delete \(Format.count(store.runs.count, "game", "games")) too?",
+                               isPresented: $confirmingDeleteGames) {
+                            Button("Delete games and reset", role: .destructive, action: resetAndDeleteGames)
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("Their videos and analyses are removed from this iPhone with the account. "
+                                 + "This can't be undone.")
                         }
                 }
             }
-            .disabled(busy)
+            .disabled(busy || resetting)
             Button(busy ? "Signing in…" : "Sign in", action: submit)
                 .buttonStyle(.primary)
-                .disabled(!canSubmit)
+                .disabled(!canSubmit || resetting)
         }
     }
 
@@ -139,14 +157,37 @@ struct SignInView: View {
         }
     }
 
+    private static let resetMessage = "This removes the account from this iPhone so you can create a new one. "
+        + "Your games stay on this iPhone."
+    private static let sharedMessage = "On a shared iPhone, you can delete them too."
+
     private func resetAccount() {
         do {
             try accounts.resetAccount()
         } catch {
-            formError = error.localizedDescription
-            reveal = .banner
-            FormFeedback.announce(formError)
+            showFormError(error.localizedDescription)
         }
+    }
+
+    /// For a shared iPhone: stops any import, deletes every game, then resets the account. If a game
+    /// can't be deleted the account stays, so trying again does both.
+    private func resetAndDeleteGames() {
+        resetting = true
+        Task {
+            defer { resetting = false }
+            await importer.stop()
+            guard await store.deleteAll() else {
+                showFormError("Your games couldn't all be deleted. Try again.")
+                return
+            }
+            resetAccount()
+        }
+    }
+
+    private func showFormError(_ message: String) {
+        formError = message
+        reveal = .banner
+        FormFeedback.announce(formError)
     }
 
     #if DEBUG

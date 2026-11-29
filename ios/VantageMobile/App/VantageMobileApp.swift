@@ -29,7 +29,7 @@ struct VantageMobileApp: App {
                 case .noAccount:
                     CreateAccountView(accounts: accounts)
                 case .signedOut:
-                    SignInView(accounts: accounts)
+                    SignInView(accounts: accounts, store: store, importer: importer)
                 case .signedIn:
                     GamesListView(store: store, importer: importer, accounts: accounts)
                 }

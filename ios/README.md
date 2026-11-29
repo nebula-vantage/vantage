@@ -49,7 +49,7 @@ is the shared spec. Current features:
 - A local account, one per iPhone: Create account on first launch, then Sign in. The profile is
   stored in Application Support (left out of backups) and the PBKDF2-SHA256 password hash
   (600,000 iterations) in the Keychain (this device only). "Forgot password?" resets the account
-  and keeps the games.
+  and keeps the games, or, on a shared iPhone and after a second confirmation, deletes them too.
 - Account (your initials in the Games header) edits your name and email, changes your password,
   and signs out, back to Sign in with your email filled in.
 - Five wrong passwords within five minutes, at sign-in or as the current password when changing

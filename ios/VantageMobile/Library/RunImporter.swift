@@ -58,6 +58,15 @@ final class RunImporter {
 
     func cancel() { job?.cancel() }
 
+    /// Cancels the running import, if any, and waits until it has stopped and its folder is gone,
+    /// so deleting every game can't be followed by one more arriving. Says nothing about it after.
+    func stop() async {
+        guard let job else { return }
+        job.cancel()
+        await job.value
+        notice = nil
+    }
+
     func start(_ item: PhotosPickerItem) {
         guard job == nil else { return }
         guard let model = Bundle.main.url(forResource: "VantageDetector", withExtension: "mlmodelc") else {
