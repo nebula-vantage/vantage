@@ -10,6 +10,19 @@ from vantage.ball_tracker import BallTracker
 from vantage.records import Detection, FrameRecord
 
 
+def precision_arguments(config: dict) -> dict:
+    """Ultralytics predict() arguments for the configured precision: half precision on a GPU,
+    nothing (full precision) on a CPU. Ultralytics 8.4 asks for half precision as `quantize=16`;
+    its old `half` argument still works but logs a deprecation warning on every call (a warning
+    per batch, 13,500 an hour of video), even as `half=False`. Older releases only know `half`."""
+    detection = config["detection"]
+    if not detection["half_precision"] or str(detection["device"]).lower() == "cpu":
+        return {}
+    from ultralytics.cfg import DEFAULT_CFG_DICT
+
+    return {"quantize": 16} if "quantize" in DEFAULT_CFG_DICT else {"half": True}
+
+
 class Detector:
     def __init__(self, config: dict, width: int, height: int, fps: float, work_dir: Path):
         self.config = config
@@ -40,6 +53,7 @@ class Detector:
         expected = set(config["model"]["classes"].values())
         if not expected.issubset(set(self.model.names)):
             raise RuntimeError("Model class IDs do not match CONFIG['model']['classes'].")
+        self.precision = precision_arguments(config)
 
     def process(self, frame, index: int, time_s: float) -> FrameRecord:
         return self.process_batch([frame], [index], [time_s])[0]
@@ -75,10 +89,10 @@ class Detector:
                 iou=cfg["iou"],
                 imgsz=cfg["image_size"],
                 device=cfg["device"],
-                half=bool(cfg["half_precision"]) and str(cfg["device"]).lower() != "cpu",
                 max_det=cfg["max_detections"],
                 verbose=False,
                 save=False,
+                **self.precision,
             )
 
     def _track(self, result, frame, index: int, time_s: float) -> FrameRecord:
