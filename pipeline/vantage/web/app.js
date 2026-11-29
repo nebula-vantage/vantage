@@ -413,7 +413,12 @@ function positionTabIndicator() {
   nav.classList.add("has-indicator");
   if (first) requestAnimationFrame(() => bar.classList.add("is-placed"));
 }
-new ResizeObserver(() => positionTabIndicator()).observe(document.getElementById("game-tabs"));
+new ResizeObserver(() => {
+  positionTabIndicator();
+  // Sideways, the video and the 3D court are sized to the screen under the pinned tabs (app.css).
+  const height = document.getElementById("game-tabs").offsetHeight;
+  if (height) document.documentElement.style.setProperty("--game-tabs-height", `${height}px`);
+}).observe(document.getElementById("game-tabs"));
 // Renaming: the title becomes a field; Save sends the name, Escape or Cancel puts the title back.
 function startRename() {
   if (!state.session) return;
@@ -2736,7 +2741,9 @@ window.addEventListener("popstate", () => { void applyRoute(); });
 const GUIDANCE_PIN_MARGIN = 24;
 function fitGuidanceColumn() {
   const column = document.querySelector(".coach-column");
-  const top = Math.min(GUIDANCE_PIN_MARGIN, window.innerHeight - column.offsetHeight - GUIDANCE_PIN_MARGIN);
+  // In a window 500 px tall or less the tabs are pinned at the top too: start below them.
+  const above = SHORT_SCREEN.matches ? $("game-tabs").offsetHeight : 0;
+  const top = Math.min(GUIDANCE_PIN_MARGIN + above, window.innerHeight - column.offsetHeight - GUIDANCE_PIN_MARGIN);
   column.style.setProperty("--guidance-top", `${top}px`);
 }
 new ResizeObserver(fitGuidanceColumn).observe(document.querySelector(".coach-column"));
