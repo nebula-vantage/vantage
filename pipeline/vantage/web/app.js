@@ -2526,7 +2526,9 @@ function renderAnalysis() {
   $("analysis-job-detail").textContent = analysis.uploading
     ? "Keep this tab open until the upload finishes."
     : [job?.stage, frames, timeLeft].filter(Boolean).join(" · ");
-  $("analysis-cancel").hidden = !analysis.uploading && (!job || terminal);
+  // Once the game is in the library (its video being prepared) it can't be cancelled.
+  $("analysis-cancel").hidden =
+    !analysis.uploading && (!job || terminal || job.cancellable === false);
   $("analysis-cancel").textContent = analysis.uploading
     ? "Cancel upload"
     : "Cancel analysis";
