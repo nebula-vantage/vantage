@@ -105,18 +105,24 @@ function time(value) {
   const seconds = Math.max(0, Math.floor(number(value)));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+// A short note at the bottom of the screen. It goes after 4.5 s, or at once with its ×: on a phone
+// it covered the stat tiles and half of Analyze my game until then.
 function notice(message) {
-  $("toast").textContent = message;
+  $("toast-message").textContent = message;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    $("toast").hidden = true;
-  }, 4500);
+  toastTimer = setTimeout(hideNotice, 4500);
+}
+function hideNotice() {
+  clearTimeout(toastTimer);
+  $("toast").hidden = true;
 }
 function showError(message) {
   $("error-banner").textContent = message;
   $("error-banner").hidden = !message;
 }
+
+$("toast-close").addEventListener("click", hideNotice);
 
 const api = globalThis.VantageAPI.request;
 
