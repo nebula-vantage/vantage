@@ -21,11 +21,13 @@ import time
 import uuid
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import BinaryIO
 
 from vantage.coaching import build_report, validate_stats
 from vantage.config import CONFIG
+from vantage.game_names import game_name
 from vantage.main import run_pipeline
 from vantage.video_input import prepare_video
 
@@ -214,7 +216,7 @@ class AnalysisJobs:
             destination = self.root / f"{slug}-{identity[:8]}"
             public = {
                 "id": identity,
-                "name": Path(name).stem,
+                "name": game_name(name, datetime.now()),
                 "status": "preparing",
                 "stage": "Uploading video",
                 "progress": None,

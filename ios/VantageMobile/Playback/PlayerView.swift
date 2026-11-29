@@ -30,7 +30,7 @@ struct PlayerView: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical)
-        .navigationTitle(run.sourceName)
+        .navigationTitle(run.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .task {

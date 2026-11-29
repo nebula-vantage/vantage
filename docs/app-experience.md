@@ -163,6 +163,22 @@ The Account screen has no primary button: none of its actions is the one thing y
 On the web it's a page (title "Account" in the page header); on iPhone it's a sheet (title in
 the navigation bar, with Done).
 
+## Game names
+
+A game is named from its video's file name, the same way in both apps
+(`pipeline/vantage/game_names.py` on the web, VantageKit's `GameName` on iPhone):
+
+- Names that phones and cameras give videos by counter or timestamp (`IMG_4021.MOV`,
+  `PXL_20261128_181502.mp4`, `GX010123.MP4`, screen recordings, UUID exports) become
+  "<Weekday> <time of day> game", e.g. "Saturday evening game": morning 5–11, afternoon 12–16,
+  evening 17–20, night otherwise. The time comes from the file name when it has one, else from
+  when the game was analyzed.
+- Any other name is kept as written, without its suffix, with underscores (and dashes, when it
+  has no spaces) read as spaces and a capital first letter when it's all lowercase:
+  `tuesday-league-final.mov` reads "Tuesday league final".
+- Names are at most 120 characters. The web applies the same reading to games saved before this
+  rule, so their camera file names read well too.
+
 ## Games screen copy
 
 | Part | Text |

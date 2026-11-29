@@ -46,7 +46,7 @@ struct GameRow: View {
                         .font(Theme.Fonts.callout)
                         .foregroundStyle(Theme.Colors.inkSecondary)
                     // Two lines, except at accessibility sizes, where that's only a word or two.
-                    Text(run.sourceName)
+                    Text(run.title)
                         .font(Theme.Fonts.title)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 }

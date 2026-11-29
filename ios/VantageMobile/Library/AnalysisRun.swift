@@ -24,6 +24,10 @@ struct AnalysisRun: Codable, Identifiable, Hashable, Sendable {
     let height: Double
     let durationSeconds: Double
 
+    /// The game's name: "Saturday evening game" for a camera file name like IMG_4021.MOV,
+    /// otherwise the file name as written (docs/app-experience.md, "Game names").
+    var title: String { GameName.make(fileName: sourceName, analyzedAt: createdAt) }
+
     var ballFrameFraction: Double { frames > 0 ? Double(ballFrames) / Double(frames) : 0 }
     var trackedBallFraction: Double? {
         trackedBallFrames.map { frames > 0 ? Double($0) / Double(frames) : 0 }

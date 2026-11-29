@@ -26,7 +26,7 @@ struct GameDetailView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(Theme.Colors.background)
-        .navigationTitle(run.sourceName)
+        .navigationTitle(run.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
         #if DEBUG
@@ -44,7 +44,7 @@ struct GameDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text("Pickleball · \(Format.analyzedDate(run.createdAt))").monoLabel()
-            Text(run.sourceName)
+            Text(run.title)
                 .font(Theme.Fonts.display)
                 .foregroundStyle(Theme.Colors.ink)
                 .lineLimit(3)
