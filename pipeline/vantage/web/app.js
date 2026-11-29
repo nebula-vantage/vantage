@@ -2042,6 +2042,12 @@ function coachSetupCopy() {
 
 function coachNote(status, engine, running, hasReview) {
   if (!coachSupported()) {
+    // The sample's footage is synthetic: there's no video of it to upload, so it points to a game
+    // of your own instead (an imported analysis can still have its video uploaded).
+    if (state.session?.id === "demo") {
+      return { compact: true, upload: true,
+        copy: "AI video coaching reviews games you upload. Upload a match video to get feedback on your own play." };
+    }
     return { compact: true, upload: true,
       copy: "AI video coaching works on saved games with video. Upload this game’s video to analyze it." };
   }
