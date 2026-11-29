@@ -1293,9 +1293,11 @@ function renderMoments() {
           );
           const button = element("button", "moment-action", "▷");
           button.type = "button";
-          // A moment's title already says what to do ("Review a candidate landing", "Compare
-          // rally 3"), so the button is named by it: "Review " in front read "Review Review…".
-          button.setAttribute("aria-label", `${moment.title} at ${time(moment.start_s)}`);
+          // Named by what it does, then the moment: "Review " in front of a title that's already
+          // an action read "Review Review a candidate landing", and some titles aren't actions
+          // ("Rally 3 · 14 estimated crossings").
+          const action = state.hasVideo ? "Play" : replaysWithoutVideo() ? "Show in the 3D replay" : "Add video to review";
+          button.setAttribute("aria-label", `${action}: ${moment.title}, ${time(moment.start_s)}`);
           button.title = state.hasVideo
             ? "Play this moment"
             : replaysWithoutVideo()
