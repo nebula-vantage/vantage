@@ -16,6 +16,9 @@ struct GameRow: View {
     /// one is too small for the cover.
     let video: URL
 
+    /// The web's `stats.low_coverage_fraction`: below it, ball evidence is limited.
+    static let limitedEvidence = 0.3
+
     @State private var image: UIImage?
     /// The cover's width once laid out, in points; the picture is decoded at the cover's size.
     @State private var coverWidth: CGFloat = 0
@@ -28,11 +31,17 @@ struct GameRow: View {
     }
 
     /// What was measured ("12 rallies · 87 shots · 62% ball tracked"), or nil when nothing was.
+    /// Under the web's 30% line it says so ("17% ball tracked · limited evidence"), as the web's
+    /// cards say "Limited tracking evidence": the green dot alone read as healthy.
     private var summary: String? {
         let parts = [
             (stats?.measured?.rallyCount).map { Format.count($0, "rally", "rallies") },
             (stats?.measured?.shotCount).map { Format.count($0, "shot", "shots") },
-            run.ballTrackedFraction(with: stats).map { "\(Format.percent($0)) ball tracked" },
+            run.ballTrackedFraction(with: stats).map { fraction in
+                fraction < Self.limitedEvidence
+                    ? "\(Format.percent(fraction)) ball tracked · limited evidence"
+                    : "\(Format.percent(fraction)) ball tracked"
+            },
         ].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
