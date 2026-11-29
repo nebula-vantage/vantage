@@ -528,7 +528,11 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .loading-ring { width: 21px; height: 21px; border: 2px solid var(--line); border-top-color: var(--ink); border-radius: 50%; animation: rotate .8s linear infinite; }
 .is-loading #workspace { opacity: .5; pointer-events: none; }
 .is-loading .main { cursor: progress; }
-.toast { position: fixed; left: calc(50% + var(--sidebar) / 2); bottom: 24px; z-index: 50; max-width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); padding: 13px 18px; border-radius: 12px; background: var(--ink); color: var(--on-ink); font-size: 13px; line-height: 1.5; box-shadow: 0 6px 24px #0f141a18; transition: opacity var(--motion-enter) var(--ease-out), translate var(--motion-enter) var(--ease-out); }
+.toast { position: fixed; left: calc(50% + var(--sidebar) / 2); bottom: 24px; z-index: 50; display: flex; align-items: center; gap: 6px; max-width: min(520px, calc(100vw - 32px)); transform: translateX(-50%); padding: 5px 5px 5px 18px; border-radius: 12px; background: var(--ink); color: var(--on-ink); font-size: 13px; line-height: 1.5; box-shadow: 0 6px 24px #0f141a18; transition: opacity var(--motion-enter) var(--ease-out), translate var(--motion-enter) var(--ease-out); }
+.toast p { margin: 8px 0; }
+.toast-close { display: grid; place-items: center; flex: 0 0 auto; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: inherit; font-size: 22px; line-height: 1; opacity: .7; }
+.toast-close:hover { opacity: 1; background: color-mix(in srgb, var(--on-ink) 12%, transparent); }
+@media (pointer: coarse) { .toast-close { width: 44px; height: 44px; } }
 /* A toast rises 8 px as it fades in. */
 @starting-style { .toast { opacity: 0; translate: 0 8px; } }
 .page-footer { display: flex; align-items: center; gap: 14px; margin-top: 32px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
@@ -763,6 +767,8 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .calibration-step-pills li[data-state="active"] span { background: var(--accent); color: white; }
 .calibration-step-pills li[data-state="done"] { border-color: var(--positive-soft); background: var(--positive-surface); color: var(--positive); }
 .calibration-step-pills li[data-state="done"] span { background: var(--positive); color: var(--on-ink); }
+.calibration-step-pills li[data-state="invalid"] { border-color: var(--error-line); background: var(--error-surface); color: var(--error); }
+.calibration-step-pills li[data-state="invalid"] span { background: var(--error); color: var(--on-ink); font-family: var(--font-body); font-weight: 700; }
 .calibration-mini-court { width: 132px; height: 74px; flex: 0 0 auto; overflow: visible; }
 .calibration-mini-court g circle { fill: #293844; stroke: #8aa0ae; stroke-width: 1.2; }
 .calibration-mini-court g text { fill: #dce4ea; font-family: var(--font-mono); font-size: 7.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
@@ -770,12 +776,18 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .calibration-mini-court g[data-state="active"] text { fill: white; }
 .calibration-mini-court g[data-state="done"] circle { fill: var(--positive); stroke: white; }
 .calibration-mini-court g[data-state="done"] text { fill: var(--on-ink); }
+.calibration-mini-court g[data-state="invalid"] circle { fill: var(--error); stroke: white; }
+.calibration-mini-court g[data-state="invalid"] text { fill: var(--on-ink); }
 .calibration-mini-cam { fill: var(--muted); font-family: var(--font-mono); font-size: 6.5px; letter-spacing: .8px; text-anchor: middle; }
 .calibration-warning { margin: 0 0 12px; }
 .calibration-frame { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 14px; background: var(--video); }
 .calibration-loading { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--ink-on-dark); font-size: 13px; background: var(--video); }
 .calibration-loading .loading-ring { border-color: #364552; border-top-color: white; }
-#analysis-preview { position: relative; z-index: 2; display: block; width: 100%; height: 100%; object-fit: contain; }
+/* The video sits inside a border of the frame's own dark colour (cornerMargin in app.js), where a
+   corner just out of view can still be marked. */
+#analysis-preview { position: absolute; top: var(--inset-y, 0); left: var(--inset-x, 0); z-index: 2; display: block; width: calc(100% - 2 * var(--inset-x, 0%)); height: calc(100% - 2 * var(--inset-y, 0%)); object-fit: contain; }
+.calibration-edge { fill: none; stroke: #ffffff59; stroke-width: 1; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.calibration-edge-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
 .calibration-overlay { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
 .calibration-overlay.is-dragging { cursor: grabbing; }
 /* The loupe: the frame at 3x around the pointer while a corner is placed or dragged. */
@@ -802,6 +814,11 @@ polyline.calibration-outline { fill: none; }
 .corner-input-grid label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 4px; align-items: center; color: var(--muted); font-family: var(--font-mono); font-size: 11px; }
 .corner-input-grid label + label { margin-top: 6px; }
 .corner-input-grid input { min-width: 0; width: 100%; min-height: 40px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); font-family: var(--font-body); font-size: 14px; }
+/* Run analysis stays in view at the bottom of the panel while you mark the court: on a phone the
+   guide, the frame and the coordinates had pushed it a screen below the corners you mark. */
+/* A sticky box stops at the dialog's padding, so it's offset by that much to sit on the panel's
+   bottom edge. */
+.calibration-actions { position: sticky; bottom: -28px; z-index: 5; margin: 0 -28px; padding: 14px 28px 20px; border-top: 1px solid var(--line); background: var(--bg); }
 .analysis-synthetic-label { display: flex; align-items: center; gap: 9px; min-height: 34px; font-size: 13px; font-weight: 500; }
 .analysis-synthetic-label input { width: 18px; height: 18px; margin: 0; accent-color: var(--positive); }
 .analysis-synthetic-note { margin: 0 0 18px 27px; color: var(--muted); font-size: 12px; }
@@ -827,6 +844,8 @@ polyline.calibration-outline { fill: none; }
   #calibration-instruction { min-height: 3em; }
   .corner-input-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .corner-input-grid input { font-size: 16px; }
+  .calibration-actions { bottom: -20px; margin: 0 -20px; padding: 12px 20px 16px; }
+  .calibration-actions .button { width: 100%; }
   .analysis-dialog-footer { flex-wrap: wrap; gap: 8px; }
   .analysis-dialog-footer .text-button { padding-bottom: 0; }
 }
@@ -1297,6 +1316,9 @@ polyline.calibration-outline { fill: none; }
 .field input:hover { border-color: var(--line-strong); }
 .field input:focus-visible { border-color: var(--ink); outline: 3px solid color-mix(in srgb, var(--focus) 30%, transparent); outline-offset: 1px; }
 .field input[aria-invalid] { border-color: var(--error-border); }
+/* Focused with an error, the ring is the error colour too, as on iPhone (Theme.Colors.errorRing):
+   a teal ring around a red border read as right and wrong at once. */
+.field input[aria-invalid]:focus-visible { outline-color: color-mix(in srgb, var(--error) 30%, transparent); }
 .field-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .field-error { margin: 0; color: var(--error); font-size: 13px; line-height: 1.45; }
 .password-input { position: relative; }
@@ -1380,9 +1402,27 @@ polyline.calibration-outline { fill: none; }
   .page-header { padding: 14px 0 16px; }
   .page-header h1 { margin-bottom: 2px; font-size: 30px; letter-spacing: -.9px; }
   .games-upload { min-height: 0; padding: 18px 24px; }
-  .video-container video { min-height: 0; max-height: calc(100dvh - 16px); }
-  html { scroll-padding-top: 8px; }
-  .replay-card { display: flex; flex-direction: column; height: calc(100dvh - 16px); min-height: 280px; }
+  /* A game's header is one line under "← Games": its name (cut short if it must be) beside the
+     export actions, without the eyebrow and the sentence under the name, which a phone held
+     sideways can't spare (they took 310 of its 402 px with the tabs, leaving 90 px of video). */
+  body[data-page="game"] .game-breadcrumb { padding-top: 10px; }
+  body[data-page="game"] .game-breadcrumb:not([hidden]) + .page-header { padding: 2px 0 10px; }
+  body[data-page="game"] .page-header { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 16px; }
+  body[data-page="game"] .page-header > div:first-child { flex: 1 1 auto; min-width: 0; }
+  body[data-page="game"] #page-eyebrow, body[data-page="game"] #page-description { display: none; }
+  body[data-page="game"] .page-title-line { flex-wrap: nowrap; min-width: 0; }
+  body[data-page="game"] .page-title-line h1 { overflow: hidden; margin: 0; font-size: 22px; letter-spacing: -.5px; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-page="game"] .export-control { flex: 0 0 auto; gap: 4px; }
+  body[data-page="game"] .export-control select { min-height: 36px; }
+  body[data-page="game"] .export-control .button { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+  /* The tabs stay pinned at the top, so switching tabs never needs the header back; the video and
+     the 3D court fit the screen under them (showGameTabs scrolls the header away). */
+  :root { --game-tabs-height: 43px; }
+  .game-tabs { position: sticky; top: 0; z-index: 6; margin-bottom: 12px; background: var(--bg); }
+  .game-tabs a { min-width: 0; padding: 10px 18px; }
+  .video-container video { min-height: 0; max-height: calc(100dvh - var(--game-tabs-height) - 20px); }
+  html { scroll-padding-top: calc(var(--game-tabs-height) + 8px); }
+  .replay-card { display: flex; flex-direction: column; height: calc(100dvh - var(--game-tabs-height) - 20px); min-height: 260px; }
   .replay-heading { padding: 8px 12px 4px 18px; }
   .replay-views button { min-height: 30px; padding: 4px 10px; }
   .replay-stage { flex: 1 1 auto; min-height: 0; }

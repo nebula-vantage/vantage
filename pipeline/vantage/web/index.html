@@ -958,6 +958,7 @@
           ></svg>
           <div id="calibration-loupe" class="calibration-loupe" aria-hidden="true" hidden></div>
         </div>
+        <p class="calibration-edge-hint">A corner just out of view? Mark it in the dark border, where its two lines would meet.</p>
         <div class="calibration-meta-row">
           <p id="calibration-video-meta" class="calibration-video-meta"></p>
           <div class="calibration-scrubber">
@@ -1054,22 +1055,27 @@
             </fieldset>
           </div>
         </details>
-        <label class="analysis-synthetic-label"
-          ><input id="analysis-synthetic" type="checkbox" /> This is a
-          synthetic/demo video</label
-        >
-        <p class="analysis-synthetic-note">
-          Use this for animations or simulated footage so results stay clearly
-          labeled.
-        </p>
-        <button
-          id="analysis-start"
-          class="button button-primary"
-          type="button"
-          disabled
-        >
-          Run analysis
-        </button>
+        <!-- A QA tool, shown in developer mode only (?developer=1, see app.js). -->
+        <div id="analysis-synthetic-field" hidden>
+          <label class="analysis-synthetic-label"
+            ><input id="analysis-synthetic" type="checkbox" /> This is a
+            synthetic/demo video</label
+          >
+          <p class="analysis-synthetic-note">
+            Use this for animations or simulated footage so results stay clearly
+            labeled.
+          </p>
+        </div>
+        <div class="calibration-actions">
+          <button
+            id="analysis-start"
+            class="button button-primary"
+            type="button"
+            disabled
+          >
+            Run analysis
+          </button>
+        </div>
       </section>
       <section id="analysis-result-panel" class="analysis-result-panel" hidden>
         <h3 id="analysis-result-title"></h3>
@@ -1080,7 +1086,7 @@
           type="button"
           hidden
         >
-          View coaching results</button
+          View results</button
         ><button
           id="analysis-another"
           class="button button-secondary"
@@ -1099,6 +1105,9 @@
         </button>
       </footer>
     </dialog>
-    <div id="toast" class="toast" role="status" hidden></div>
+    <div id="toast" class="toast" hidden>
+      <p id="toast-message" role="status"></p>
+      <button id="toast-close" class="toast-close" type="button" aria-label="Dismiss">×</button>
+    </div>
   </body>
 </html>

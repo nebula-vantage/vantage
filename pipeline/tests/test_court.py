@@ -1,3 +1,4 @@
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,25 @@ class CourtTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 compute_homography(corners, 320, 240, self.cfg)
+
+    def test_corners_may_sit_just_outside_the_frame(self):
+        # A steep or fence mount can cut a corner off: it may be marked up to 12% of the frame's
+        # shorter side (28.8 px of 240) past an edge, as a real court with one corner cropped.
+        self.assertEqual(self.cfg["court"]["corner_margin_fraction"], 0.12)
+        cropped = [[-28, 220], [300, 220 + 47], [280, 20], [40, -28]]
+        h = compute_homography(cropped, 320, 240, self.cfg)
+        np.testing.assert_allclose(project(cropped[0], h), (0, 0), atol=1e-5)
+        for corner, at in (([-29, 220], 0), ([349, 220], 1), ([280, 268.9], 2), ([40, -28.9], 3)):
+            corners = [list(point) for point in cropped]
+            corners[at] = corner
+            with self.subTest(corner=corner), self.assertRaisesRegex(ValueError, "video frame"):
+                compute_homography(corners, 320, 240, self.cfg)
+
+    def test_the_web_app_marks_corners_within_the_same_margin(self):
+        app = (Path(__file__).resolve().parents[1] / "vantage" / "web" / "app.js").read_text()
+        fraction = re.search(r"const CORNER_MARGIN_FRACTION = ([0-9.]+);", app)
+        self.assertIsNotNone(fraction, "app.js no longer declares CORNER_MARGIN_FRACTION")
+        self.assertEqual(float(fraction.group(1)), self.cfg["court"]["corner_margin_fraction"])
 
     def test_cache_validation(self):
         with tempfile.TemporaryDirectory() as folder:

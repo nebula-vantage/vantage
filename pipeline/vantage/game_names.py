@@ -2,9 +2,10 @@
 
 Phones and cameras name videos by counter or timestamp (IMG_4021.MOV, PXL_20261128_181502.mp4),
 which says nothing about the game, so those become "<Weekday> <time of day> game": from the time
-in the file name when it has one, else from when the game was analyzed. Any other file name is
-kept as the person wrote it, with underscores (and dashes, when there are no spaces) read as
-spaces. The iPhone app names games the same way (VantageKit's GameName).
+in the file name when it has one, else from when the game was analyzed. So do long names that
+tools and datasets make, joined by underscores or dashes with a code in them. Any
+other file name is kept as the person wrote it, with underscores (and dashes, when there are no
+spaces) read as spaces. The iPhone app names games the same way (VantageKit's GameName).
 """
 
 from __future__ import annotations
@@ -35,6 +36,22 @@ _TIMESTAMP = re.compile(
     r"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)(?:[ _T-]|\s+at\s+)?(\d{1,2})[.:_-]?(\d\d)[.:_-]?(\d\d)"
     r"(?:\s*([AaPp])[Mm])?"  # A 12-hour clock, as screen recordings write it: "at 10.05.12 PM".
 )
+
+
+# A code rather than a word: a four-digit zero-padded number (an offset or index such as 0500) or a
+# number of nine or more digits (an ID or Unix time). People number their own videos too (Game_01,
+# week-03, a date's 2026 05 01), so short counters, years and dates don't count.
+_CODE = re.compile(r"0\d{3}|\d{9,}")
+
+
+def _coded_slug(stem: str) -> bool:
+    """A long name joined by underscores or dashes with a code in it was made by a tool or a
+    dataset, not typed (indoor_doubles_fwuks_0500_long_mid_baseline read as a title), so it's
+    named by the day and time, as camera names are."""
+    if any(character.isspace() for character in stem):
+        return False
+    parts = [part for part in re.split(r"[_-]+", stem) if part]
+    return len(parts) >= 4 and any(_CODE.fullmatch(part) for part in parts)
 
 
 def part_of_day(hour: int) -> str:
@@ -130,7 +147,7 @@ def readable_name(stem: str, analyzed_at: datetime) -> str:
     """A game's name as shown: a device name becomes the day and time, anything else is kept,
     read as words. Names it already made come back unchanged."""
     stem = stem.strip()
-    if not stem or _DEVICE_NAME.match(stem):
+    if not stem or _DEVICE_NAME.match(stem) or _coded_slug(stem):
         return time_name(_recorded_at(stem) or analyzed_at)
     words = stem.replace("_", " ")
     if " " not in words.strip():

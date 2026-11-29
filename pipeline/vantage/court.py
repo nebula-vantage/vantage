@@ -40,8 +40,14 @@ def compute_homography(corners, width: int, height: int, config: dict):
     cfg = config["court"]
     if points.shape != (4, 2) or not np.isfinite(points).all():
         raise ValueError("Select exactly four finite court corners.")
-    if np.any(points < 0) or np.any(points[:, 0] >= width) or np.any(points[:, 1] >= height):
-        raise ValueError("Court corners must be inside the video frame.")
+    # Corners may sit a little outside the frame, where a steep mount cuts one off.
+    margin = cfg["corner_margin_fraction"] * min(width, height)
+    if (
+        np.any(points < -margin)
+        or np.any(points[:, 0] >= width + margin)
+        or np.any(points[:, 1] >= height + margin)
+    ):
+        raise ValueError("Court corners must be inside the video frame or just outside it.")
     if (
         not cv2.isContourConvex(points)
         or abs(cv2.contourArea(points)) < width * height * cfg["min_area_fraction"]

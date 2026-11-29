@@ -28,6 +28,8 @@ const state = {
   chatBusy: false,
   videoURL: null,
   hasVideo: false,
+  // The game’s own saved recording wouldn’t play (syncVideoButton).
+  videoFailed: false,
   pendingSeek: null,
   // Where the 3D replay starts when Review opens it for a game without video (replayMoment).
   replayStartAt: null,
@@ -103,18 +105,24 @@ function time(value) {
   const seconds = Math.max(0, Math.floor(number(value)));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+// A short note at the bottom of the screen. It goes after 4.5 s, or at once with its ×: on a phone
+// it covered the stat tiles and half of Analyze my game until then.
 function notice(message) {
-  $("toast").textContent = message;
+  $("toast-message").textContent = message;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    $("toast").hidden = true;
-  }, 4500);
+  toastTimer = setTimeout(hideNotice, 4500);
+}
+function hideNotice() {
+  clearTimeout(toastTimer);
+  $("toast").hidden = true;
 }
 function showError(message) {
   $("error-banner").textContent = message;
   $("error-banner").hidden = !message;
 }
+
+$("toast-close").addEventListener("click", hideNotice);
 
 const api = globalThis.VantageAPI.request;
 
@@ -405,7 +413,12 @@ function positionTabIndicator() {
   nav.classList.add("has-indicator");
   if (first) requestAnimationFrame(() => bar.classList.add("is-placed"));
 }
-new ResizeObserver(() => positionTabIndicator()).observe(document.getElementById("game-tabs"));
+new ResizeObserver(() => {
+  positionTabIndicator();
+  // Sideways, the video and the 3D court are sized to the screen under the pinned tabs (app.css).
+  const height = document.getElementById("game-tabs").offsetHeight;
+  if (height) document.documentElement.style.setProperty("--game-tabs-height", `${height}px`);
+}).observe(document.getElementById("game-tabs"));
 // Renaming: the title becomes a field; Save sends the name, Escape or Cancel puts the title back.
 function startRename() {
   if (!state.session) return;
@@ -508,16 +521,30 @@ async function navigate(path, replace = false) {
 // tab bar moves to the top, so the tab you picked fills the screen (the header would otherwise
 // leave the 3D replay's Play button below it); elsewhere the page only moves if you had
 // scrolled past the tabs.
+const SHORT_SCREEN = window.matchMedia("(max-height: 500px)");
 function showGameTabs() {
   const tabs = $("game-tabs");
   if (!tabs || tabs.hidden) return;
   const phone = window.matchMedia("(max-width: 760px)").matches;
   // Once the tab's content has laid out: a shorter tab can pull the page up past the tabs.
   window.requestAnimationFrame(() => {
-    if (phone || tabs.getBoundingClientRect().top < 0)
+    if (SHORT_SCREEN.matches) {
+      // Sideways, the tabs stay pinned at the top (app.css): the page scrolls until the tab's
+      // own content starts just under them, so the video or the 3D court gets the rest of the
+      // screen. Scrolling back to the tabs themselves had hidden the player below them again.
+      const content = document.querySelector("#workspace .workspace-grid");
+      const gap = parseFloat(getComputedStyle(tabs).marginBottom) || 0;
+      const top = content.getBoundingClientRect().top + window.scrollY - tabs.offsetHeight - gap;
+      window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+    } else if (phone || tabs.getBoundingClientRect().top < 0) {
       tabs.scrollIntoView({ block: "start", behavior: "instant" });
+    }
   });
 }
+// Turning a phone sideways on a game brings its video or 3D court up to fill the screen.
+SHORT_SCREEN.addEventListener("change", (event) => {
+  if (event.matches && state.route?.kind === "game" && !$("workspace").hidden) showGameTabs();
+});
 
 async function applyRoute() {
   state.route = readRoute();
@@ -634,6 +661,8 @@ function applyAppLayout() {
     : `${state.reportError} Your video and measured overview are still available.`;
   $("coaching-retry").hidden = state.reportLoading;
   $("workspace").dataset.tab = ready ? route.tab : "";
+  // Which page shows, for layouts that differ by page (a game's header shrinks on a sideways phone).
+  document.body.dataset.page = home ? "games" : accountPage ? "account" : "game";
   syncLoading();
   // The replay brings its own synced copy of the recording; the main player waits.
   if (replaying) $("session-video").pause();
@@ -952,7 +981,7 @@ function render() {
   $("sample-note").hidden = !session.is_demo;
   // The sample's footage is synthetic, so no video matches it: its card opens the 3D replay instead.
   const sample = session.id === "demo";
-  $("video-button").hidden = sample;
+  syncVideoButton();
   $("video-attach-trigger").setAttribute(
     "aria-label",
     sample ? "Watch the sample game in the 3D replay" : "Add matching video to review this session",
@@ -980,10 +1009,17 @@ function render() {
 
 function overviewMetrics() {
   const stats = state.session.stats;
-  const supported = qualityForGame().status !== "insufficient_evidence";
+  const quality = qualityForGame();
+  const supported = quality.status !== "insufficient_evidence";
+  // With too little of the ball seen (limited evidence: under 30% of frames, as the report reads
+  // older stats too), a count of zero would only mean the ball was missed, as four players
+  // rallying read "0 rallies": it reads "—" and says why, as the report (coaching.py) does.
+  const limited = quality.status === "limited_evidence" || number(quality.coverage) < 0.3;
+  const count = (value, detail) => supported && !(limited && value === 0)
+    ? { value, detail } : { value: null, detail: "Too little ball tracking to count" };
   return [
-    { label: "Estimated rallies", value: supported ? stats.rally_count : null, detail: "Grouped by ball loss or inactivity" },
-    { label: "Net crossings", value: supported ? stats.shot_count : null, detail: "Supported projected crossings" },
+    { label: "Estimated rallies", ...count(stats.rally_count, "Grouped by ball loss or inactivity") },
+    { label: "Net crossings", ...count(stats.shot_count, "Supported projected crossings") },
     { label: "Ball observed", value: percent(stats.quality.ball_detection_coverage), detail: "Share of frames with ball evidence" },
     { label: "Projected speed", value: supported && typeof stats.avg_ball_speed_kmh === "number" ? Math.round(stats.avg_ball_speed_kmh * 10) / 10 : null, unit: "km/h", detail: "Court-plane estimate" },
   ];
@@ -1262,10 +1298,11 @@ function renderMoments() {
           );
           const button = element("button", "moment-action", "▷");
           button.type = "button";
-          button.setAttribute(
-            "aria-label",
-            `Review ${moment.title} at ${time(moment.start_s)}`,
-          );
+          // Named by what it does, then the moment: "Review " in front of a title that's already
+          // an action read "Review Review a candidate landing", and some titles aren't actions
+          // ("Rally 3 · 14 estimated crossings").
+          const action = state.hasVideo ? "Play" : replaysWithoutVideo() ? "Show in the 3D replay" : "Add video to review";
+          button.setAttribute("aria-label", `${action}: ${moment.title}, ${time(moment.start_s)}`);
           button.title = state.hasVideo
             ? "Play this moment"
             : replaysWithoutVideo()
@@ -1593,6 +1630,16 @@ async function submitQuestion(raw, options) {
   }
 }
 
+// Change video is for a game without a recording of its own: an imported analysis, whose video
+// stays on your computer. A saved game plays the very recording it was analyzed from, so swapping
+// in another file could only put the wrong video under its timestamps. If that recording won't
+// play, the button comes back so a copy can stand in.
+function syncVideoButton() {
+  const session = state.session;
+  const ownRecording = Boolean(session?.video_url) && !state.videoFailed && !state.videoURL;
+  $("video-button").hidden = !session || session.id === "demo" || ownRecording;
+}
+
 function clearVideo() {
   const video = $("session-video");
   video.pause();
@@ -1603,6 +1650,7 @@ function clearVideo() {
   state.videoFile = null;
   state.pendingResume = null;
   state.hasVideo = false;
+  state.videoFailed = false;
   state.pendingSeek = null;
   $("video-status").textContent = "";
   $("video-container").hidden = true;
@@ -1619,6 +1667,8 @@ function setVideo(url, local) {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
   state.videoURL = local ? url : null;
   state.hasVideo = true;
+  // A copy chosen after the game's own recording failed leaves Change video there for another try.
+  if (!local) state.videoFailed = false;
   // iPhone Safari draws no frame for a video it has only loaded the metadata of, so the game's
   // video showed as an empty dark box until played. Asking for a start a millisecond in (a media
   // fragment, never sent to the server) makes it decode and show the first frame.
@@ -1626,6 +1676,7 @@ function setVideo(url, local) {
   $("video-empty").hidden = true;
   $("video-container").hidden = false;
   $("video-button").textContent = "Change video";
+  syncVideoButton();
   $("video-status").textContent = local
     ? "Local video · match it to this analysis for accurate timestamps."
     : "Session video · timestamps match the analyzed recording.";
@@ -2028,6 +2079,12 @@ function coachSetupCopy() {
 
 function coachNote(status, engine, running, hasReview) {
   if (!coachSupported()) {
+    // The sample's footage is synthetic: there's no video of it to upload, so it points to a game
+    // of your own instead (an imported analysis can still have its video uploaded).
+    if (state.session?.id === "demo") {
+      return { compact: true, upload: true,
+        copy: "AI video coaching reviews games you upload. Upload a match video to get feedback on your own play." };
+    }
     return { compact: true, upload: true,
       copy: "AI video coaching works on saved games with video. Upload this game’s video to analyze it." };
   }
@@ -2684,7 +2741,9 @@ window.addEventListener("popstate", () => { void applyRoute(); });
 const GUIDANCE_PIN_MARGIN = 24;
 function fitGuidanceColumn() {
   const column = document.querySelector(".coach-column");
-  const top = Math.min(GUIDANCE_PIN_MARGIN, window.innerHeight - column.offsetHeight - GUIDANCE_PIN_MARGIN);
+  // In a window 500 px tall or less the tabs are pinned at the top too: start below them.
+  const above = SHORT_SCREEN.matches ? $("game-tabs").offsetHeight : 0;
+  const top = Math.min(GUIDANCE_PIN_MARGIN + above, window.innerHeight - column.offsetHeight - GUIDANCE_PIN_MARGIN);
   column.style.setProperty("--guidance-top", `${top}px`);
 }
 new ResizeObserver(fitGuidanceColumn).observe(document.querySelector(".coach-column"));
@@ -2821,6 +2880,8 @@ $("session-video").addEventListener("loadstart", () => {
 });
 $("session-video").addEventListener("error", () => {
   if (!state.hasVideo) return;
+  state.videoFailed = true;
+  syncVideoButton();
   $("video-status").textContent =
     "This video couldn't be played. Choose Change video to attach the recording you analyzed.";
 });
@@ -2919,7 +2980,9 @@ function analysisStageLabel(job = analysis.job) {
     queued: "Waiting for the analyzer",
     analyzing: "Analyzing your game",
     rendering: "Creating your annotated replay",
-    completed: "Your coaching review is ready",
+    // The analysis measured the game; an AI coach review only exists once you ask for one on
+    // the game's Coaching tab ("Your AI coach review is ready."), so this doesn't promise one.
+    completed: "Game analysis ready",
     failed: failedBeforeAnalysis(job)
       ? "This video can't be used"
       : "Analysis could not finish",
@@ -3010,8 +3073,10 @@ function renderAnalysis() {
   $("analysis-view-results").hidden = job?.status !== "completed";
   $("analysis-view-results").disabled = analysis.openingResult;
   $("analysis-another").disabled = analysis.openingResult;
+  // The panel already shows the job, so the banner behind it stays hidden while it's open (it
+  // read "Ready to mark the court · Mark court" through the scrim beside the frame you mark).
   $("analysis-banner").hidden =
-    analysis.dismissed || (!job && !analysis.uploading);
+    analysis.dismissed || (!job && !analysis.uploading) || $("analysis-dialog").open;
   $("analysis-banner-dismiss").hidden = !terminal;
   $("analysis-banner-title").textContent = analysisStageLabel();
   $("analysis-banner-copy").textContent = analysis.uploading
@@ -3069,18 +3134,25 @@ function acceptAnalysisJob(job, autoOpen = true) {
     analysis.previewId = job.id;
     analysis.previewReady = false;
     analysis.corners = [null, null, null, null];
+    const margin = cornerMargin(job.video);
     for (let index = 0; index < 4; index++) {
       $("corner-" + index + "-x").value = "";
       $("corner-" + index + "-y").value = "";
-      $("corner-" + index + "-x").max = String(job.video.width - 1);
-      $("corner-" + index + "-y").max = String(job.video.height - 1);
+      for (const axis of ["x", "y"]) $("corner-" + index + "-" + axis).min = String(-margin);
+      $("corner-" + index + "-x").max = String(job.video.width - 1 + margin);
+      $("corner-" + index + "-y").max = String(job.video.height - 1 + margin);
     }
     const maxTime = Math.max(0, Math.floor((job.video.duration_s || 0) * 2) / 2);
     $("calibration-frame-time").max = String(maxTime || 1);
     $("calibration-frame-time").value = "0";
     $("calibration-frame-time").disabled = maxTime <= 0;
     $("calibration-frame-label").textContent = "0:00";
-    $("calibration-frame").style.aspectRatio = `${job.video.width} / ${job.video.height}`;
+    // The frame is the video inside its border (cornerMargin), the image inset by that much.
+    const frame = $("calibration-frame");
+    const framed = [job.video.width + 2 * margin, job.video.height + 2 * margin];
+    frame.style.aspectRatio = `${framed[0]} / ${framed[1]}`;
+    frame.style.setProperty("--inset-x", `${(margin / framed[0]) * 100}%`);
+    frame.style.setProperty("--inset-y", `${(margin / framed[1]) * 100}%`);
     $("analysis-preview").src =
       `/api/analysis/${encodeURIComponent(job.id)}/preview`;
   }
@@ -3278,15 +3350,25 @@ async function uploadAnalysisVideo(file) {
     renderAnalysis();
   }
 }
+// A corner may be marked a little outside the frame, in a border drawn around it: a fence or
+// corner mount often cuts one corner off just past the edge, and a stand-in mark inside the
+// frame would skew the court. The border is this share of the frame's shorter side, as the server
+// allows (config.py court.corner_margin_fraction) and the iPhone app draws it.
+const CORNER_MARGIN_FRACTION = 0.12;
+function cornerMargin(video) {
+  // Rounded down, so every whole-pixel corner allowed here is inside the server's margin too.
+  return Math.floor(CORNER_MARGIN_FRACTION * Math.min(video.width, video.height));
+}
 function validCorner(point, video) {
+  const margin = cornerMargin(video);
   return (
     Array.isArray(point) &&
     point.length === 2 &&
     point.every(Number.isFinite) &&
-    point[0] >= 0 &&
-    point[0] < video.width &&
-    point[1] >= 0 &&
-    point[1] < video.height
+    point[0] >= -margin &&
+    point[0] < video.width + margin &&
+    point[1] >= -margin &&
+    point[1] < video.height + margin
   );
 }
 function segmentsCross(a, b, c, d) {
@@ -3298,20 +3380,24 @@ function segmentsCross(a, b, c, d) {
   return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
 }
 
-function calibrationOrderIssue(corners, video) {
-  if (!corners.every((point) => validCorner(point, video))) return "";
+// What's wrong with four placed corners, and which of them it's about (the step pills and the
+// mini court flag those), or null.
+function calibrationProblem(corners, video) {
+  if (!corners.every((point) => validCorner(point, video))) return null;
   for (let i = 0; i < 4; i++) {
     for (let j = i + 1; j < 4; j++) {
       if (Math.hypot(corners[i][0] - corners[j][0], corners[i][1] - corners[j][1]) < 10) {
-        return "Two corners sit on the same spot. Place each mark on a distinct outer court corner.";
+        return { corners: [i, j],
+          text: "Two corners sit on the same spot. Place each mark on a distinct outer court corner." };
       }
     }
   }
   if (segmentsCross(corners[0], corners[1], corners[2], corners[3]) ||
       segmentsCross(corners[1], corners[2], corners[3], corners[0])) {
-    return "Corners cross over each other. Click around the outer perimeter in order: 1 near-left → 2 near-right → 3 far-right → 4 far-left.";
+    return { corners: [0, 1, 2, 3],
+      text: "Corners cross over each other. Click around the outer perimeter in order: 1 near-left → 2 near-right → 3 far-right → 4 far-left." };
   }
-  return "";
+  return null;
 }
 
 function renderCalibration() {
@@ -3322,20 +3408,26 @@ function renderCalibration() {
   const next = analysis.corners.findIndex(
     (point) => !validCorner(point, video),
   );
-  const issue = next === -1 ? calibrationOrderIssue(analysis.corners, video) : "";
+  const problem = next === -1 ? calibrationProblem(analysis.corners, video) : null;
+  const issue = problem?.text || "";
   $("calibration-warning").textContent = issue;
   $("calibration-warning").hidden = !issue;
+  // A corner caught up in the problem is flagged, not ticked: four green ticks above the red
+  // warning said the marking was fine.
+  const cornerState = (idx) => problem?.corners.includes(idx) ? "invalid"
+    : validCorner(analysis.corners[idx], video) ? "done" : idx === next ? "active" : "pending";
   document.querySelectorAll("[data-corner-step]").forEach((pill) => {
     const idx = Number(pill.dataset.cornerStep);
-    const done = validCorner(analysis.corners[idx], video);
-    const stateName = done ? "done" : idx === next ? "active" : "pending";
+    const stateName = cornerState(idx);
     pill.dataset.state = stateName;
-    pill.querySelector("span").textContent = done ? "✓" : String(idx + 1);
+    pill.querySelector("span").textContent =
+      stateName === "invalid" ? "!" : stateName === "done" ? "✓" : String(idx + 1);
   });
   document.querySelectorAll("[data-mini-corner]").forEach((dot) => {
     const idx = Number(dot.dataset.miniCorner);
-    const done = validCorner(analysis.corners[idx], video);
-    dot.dataset.state = done ? "done" : idx === next ? "active" : "pending";
+    const stateName = cornerState(idx);
+    dot.dataset.state = stateName;
+    dot.querySelector("text").textContent = stateName === "invalid" ? "!" : String(idx + 1);
   });
   $("calibration-instruction").textContent = issue
     ? "Drag the corners so the outline traces the outer court, or start again with Reset."
@@ -3354,9 +3446,18 @@ function renderCalibration() {
   $("calibration-reset").disabled =
     analysis.corners.every((point) => !point) || analysis.actionBusy;
   const overlay = $("calibration-overlay");
-  overlay.setAttribute("viewBox", `0 0 ${video.width} ${video.height}`);
+  const margin = cornerMargin(video);
+  overlay.setAttribute(
+    "viewBox",
+    `${-margin} ${-margin} ${video.width + 2 * margin} ${video.height + 2 * margin}`,
+  );
   const ns = "http://www.w3.org/2000/svg";
-  const nodes = [];
+  // The video's own edge, dashed, so the border around it reads as outside the recording.
+  const edge = document.createElementNS(ns, "rect");
+  edge.setAttribute("width", video.width);
+  edge.setAttribute("height", video.height);
+  edge.setAttribute("class", "calibration-edge");
+  const nodes = [edge];
   const points = analysis.corners.filter((point) => validCorner(point, video));
   if (points.length > 1) {
     const outline = document.createElementNS(
@@ -3406,7 +3507,7 @@ async function startVideoAnalysis() {
     analysis.actionBusy ||
     !analysis.previewReady ||
     !analysis.corners.every((point) => validCorner(point, job.video)) ||
-    Boolean(calibrationOrderIssue(analysis.corners, job.video))
+    Boolean(calibrationProblem(analysis.corners, job.video))
   )
     return;
   invalidateAnalysisRequests();
@@ -3417,7 +3518,10 @@ async function startVideoAnalysis() {
   try {
     const result = await api(
       `/api/analysis/${encodeURIComponent(job.id)}/start`,
-      { corners: analysis.corners, synthetic: $("analysis-synthetic").checked },
+      {
+        corners: analysis.corners,
+        synthetic: !$("analysis-synthetic-field").hidden && $("analysis-synthetic").checked,
+      },
     );
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
@@ -3445,6 +3549,9 @@ async function cancelVideoAnalysis() {
   }
   const id = analysis.job?.id;
   if (!id || analysisTerminal()) return;
+  // Before Run analysis there's nothing to show for a cancelled job, so the panel just closes
+  // (its close handler forgets the job) instead of opening an "Analysis cancelled" page.
+  const beforeStart = analysis.job.status === "awaiting_calibration";
   invalidateAnalysisRequests();
   const generation = analysis.generation;
   analysis.actionBusy = true;
@@ -3456,6 +3563,10 @@ async function cancelVideoAnalysis() {
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
     acceptAnalysisJob(job, false);
+    if (beforeStart && job.status === "cancelled" && $("analysis-dialog").open) {
+      $("analysis-dialog").close();
+      notice("Analysis cancelled. Your video wasn’t analyzed.");
+    }
   } catch (error) {
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
@@ -3515,9 +3626,11 @@ $("analysis-close").addEventListener("click", () =>
   $("analysis-dialog").close(),
 );
 // You cancelled it, so once the panel closes there's nothing left to review: no "Analysis
-// cancelled" banner over Your games, and none after a reload.
+// cancelled" banner over Your games, and none after a reload. Otherwise the banner, hidden while
+// the panel was open, comes back to show the job.
 $("analysis-dialog").addEventListener("close", () => {
   if (analysis.job?.status === "cancelled") resetAnalysis();
+  else renderAnalysis();
 });
 $("analysis-choose-file").addEventListener("click", () =>
   $("analysis-file").click(),
@@ -3561,11 +3674,13 @@ $("analysis-preview").addEventListener("error", () => {
 // While the pointer is down, a loupe magnifies the frame around it, so a finger on a phone can
 // still put a corner exactly on the line's end.
 const calibrationDrag = { index: -1, pointer: null };
+// The video pixel under the pointer; `rect` is the whole frame, border included.
 function calibrationPoint(event, rect, video) {
-  const clamp = (value, max) => Math.max(0, Math.min(max - 1, Math.round(value)));
+  const margin = cornerMargin(video);
+  const clamp = (value, max) => Math.max(-margin, Math.min(max + margin - 1, Math.round(value)));
   return [
-    clamp(((event.clientX - rect.left) / rect.width) * video.width, video.width),
-    clamp(((event.clientY - rect.top) / rect.height) * video.height, video.height),
+    clamp(((event.clientX - rect.left) / rect.width) * (video.width + 2 * margin) - margin, video.width),
+    clamp(((event.clientY - rect.top) / rect.height) * (video.height + 2 * margin) - margin, video.height),
   ];
 }
 function showCalibrationLoupe(point, rect, video) {
@@ -3574,12 +3689,23 @@ function showCalibrationLoupe(point, rect, video) {
   const zoom = 3;
   const size = Math.round(Math.min(120, Math.max(84, rect.height * 0.5)));
   const gap = 26;
-  const x = (point[0] / video.width) * rect.width;
-  const y = (point[1] / video.height) * rect.height;
+  // The pointer and the image within the frame, which has the border around the video.
+  const margin = cornerMargin(video);
+  const across = video.width + 2 * margin;
+  const down = video.height + 2 * margin;
+  const x = ((point[0] + margin) / across) * rect.width;
+  const y = ((point[1] + margin) / down) * rect.height;
+  const image = {
+    left: (margin / across) * rect.width,
+    top: (margin / down) * rect.height,
+    width: (video.width / across) * rect.width,
+    height: (video.height / down) * rect.height,
+  };
   loupe.style.width = loupe.style.height = `${size}px`;
   loupe.style.backgroundImage = `url("${preview.currentSrc || preview.src}")`;
-  loupe.style.backgroundSize = `${rect.width * zoom}px ${rect.height * zoom}px`;
-  loupe.style.backgroundPosition = `${size / 2 - x * zoom}px ${size / 2 - y * zoom}px`;
+  loupe.style.backgroundSize = `${image.width * zoom}px ${image.height * zoom}px`;
+  loupe.style.backgroundPosition =
+    `${size / 2 - (x - image.left) * zoom}px ${size / 2 - (y - image.top) * zoom}px`;
   // Above the pointer, else below it, else beside it (a short phone frame), inside the frame.
   let left = x - size / 2;
   let top = y - size - gap;
@@ -3613,7 +3739,7 @@ $("calibration-overlay").addEventListener("pointerdown", (event) => {
   const rect = overlay.getBoundingClientRect();
   const point = calibrationPoint(event, rect, video);
   // A placed corner within reach of the pointer (24 px on screen) is picked up, nearest first.
-  const reach = (24 / rect.width) * video.width;
+  const reach = (24 / rect.width) * (video.width + 2 * cornerMargin(video));
   let index = -1;
   let nearest = Infinity;
   analysis.corners.forEach((corner, i) => {
@@ -3681,6 +3807,16 @@ $("calibration-frame-time").addEventListener("input", (event) => {
     $("analysis-preview").src = `/api/analysis/${encodeURIComponent(job.id)}/preview${query}`;
   }, 140);
 });
+// Developer mode shows QA tools players don't need, such as labelling an upload as synthetic
+// footage (an animation, not a recorded match). ?developer=1 on any Vantage page turns it on in
+// this browser until ?developer=0; without it the label was a stray checkbox above Run analysis.
+const DEVELOPER_KEY = "vantage.developer";
+function developerMode() {
+  const flag = new URLSearchParams(window.location.search).get("developer");
+  if (flag === "1" || flag === "0") writeStorage(DEVELOPER_KEY, flag === "1" ? "1" : "");
+  return readStorage(DEVELOPER_KEY) === "1";
+}
+$("analysis-synthetic-field").hidden = !developerMode();
 $("analysis-start").addEventListener("click", startVideoAnalysis);
 $("analysis-cancel").addEventListener("click", cancelVideoAnalysis);
 $("analysis-view-results").addEventListener("click", openCompletedAnalysis);

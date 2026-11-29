@@ -224,6 +224,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("clear-recording", [drill["id"] for drill in report["drills"]])
         self.assertIn("zero counts", report["quality"]["warnings"][0])
 
+    def test_limited_coverage_keeps_counts_above_zero(self):
+        raw = fixture()
+        raw["quality"]["ball_detection_coverage"] = 0.15
+        report = build_report(raw)
+        self.assertEqual(report["quality"]["status"], "limited_evidence")
+        self.assertEqual(report["metrics"][0]["value"], raw["rally_count"])
+        self.assertGreater(report["metrics"][0]["value"], 0)
+        self.assertEqual(report["metrics"][1]["value"], raw["shot_count"])
+        self.assertIn("Grouped by ball loss", report["metrics"][0]["detail"])
+
     def test_no_evidence_masks_even_stale_counts_and_speed(self):
         raw = fixture()
         raw["quality"]["ball_detection_coverage"] = 0
@@ -252,7 +262,12 @@ class ReportTests(unittest.TestCase):
         # Candidate landings remain reviewable even when no exchange is supported.
         report = build_report(raw)
         self.assertEqual(report["quality"]["status"], "limited_evidence")
-        self.assertEqual([metric["value"] for metric in report["metrics"][:2]], [0, 0])
+        # A zero from too little of the ball is no count at all: "—", saying why.
+        self.assertEqual([metric["value"] for metric in report["metrics"][:2]], [None, None])
+        self.assertEqual(
+            [metric["detail"] for metric in report["metrics"][:2]],
+            ["Too little ball tracking to count"] * 2,
+        )
         self.assertIn("no supported exchange to highlight", report["summary"])
         self.assertIn("zero estimates do not mean no play occurred", report["summary"])
         self.assertNotIn("repeatable rally", report["headline"])

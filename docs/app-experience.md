@@ -73,7 +73,10 @@ Signed in    Games           Home: upload a video, open a game
 - **Game header:** eyebrow `PICKLEBALL · ANALYZED <date>` (`PICKLEBALL · IMPORTED` for a browser
   import, `PICKLEBALL · SYNTHETIC FOOTAGE` for the sample, whose title already says "Sample
   game"), then the game's name as the page title. The web adds the Overview · 3D replay ·
-  Coaching tabs beneath it.
+  Coaching tabs beneath it. On a screen 500 px tall or less (a phone held sideways) the web's
+  header is one line, the name beside the export actions without the eyebrow and the sentence
+  under it, and the tabs stay pinned at the top: switching tabs, or turning the phone sideways
+  on a game, scrolls the header away so the video or the 3D court fills the rest of the screen.
 - **Review** on a game's moments plays that moment in its video. A game without a video, such as
   the sample, shows it in the 3D replay instead (web); the sample's video card reads "Watch it in
   3D" and opens the replay, since no video matches synthetic footage. Imported analyses, which
@@ -116,7 +119,8 @@ the headline, so the form still starts on the first screen.
 **Form:** on the page background, not in a card. Eyebrow, title (display font), body, then
 fields. Field labels are sentence case in IBM Plex Sans SemiBold ("Email", not "EMAIL"). Inputs
 are white with a hairline border, 12-point corners and at least 48 points tall; an invalid
-field's border turns to the error colour and its message sits under it. Errors that belong to
+field's border turns to the error colour (and so does its focus ring while it's focused, in both
+apps) and its message sits under it. Errors that belong to
 the whole form ("That email and password don't match.") sit in a tinted banner above the
 fields. The primary button spans the form's width. **Forgot password?** sits at the right of
 the Password label row.
@@ -195,9 +199,14 @@ A game is named from its video's file name, the same way in both apps
   `PXL_` time is UTC, so it's converted; a screen recording's "10.05.12 PM" is a 12-hour time), else from
   when the video was recorded (the metadata phones store in it: an iPhone's
   `com.apple.quicktime.creationdate`, else `creation_time`), else from when the game was analyzed.
+- So do long names that tools and datasets make rather than people: four or more parts joined by
+  underscores or dashes, one of them a code (a four-digit zero-padded number such as `0500`, or a
+  number of nine or more digits). `indoor_doubles_fwuks_0500_long_mid_baseline.mp4` read
+  "Indoor doubles fwuks 0500 long mid baseline"; it's now named by its day and time. The counters
+  people type themselves (`Game_01`, `league-night-week-03`), years and dates aren't codes.
 - Any other name is kept as written, without its suffix, with underscores (and dashes, when it
   has no spaces) read as spaces and a capital first letter when it's all lowercase:
-  `tuesday-league-final.mov` reads "Tuesday league final".
+  `tuesday-league-final.mov` reads "Tuesday league final", and `round_01.mov` "Round 01".
 - Names are at most 120 characters. The web applies the same reading to games saved before this
   rule, so their camera file names read well too.
 - **Rename** gives a game a name of your own: on the web, the Rename button beside a saved game's
@@ -227,7 +236,7 @@ Both apps open a game on its Overview: the video with the detection overlays, th
 
 | Part | Text |
 | --- | --- |
-| Game tiles | `GAME · BOTH SIDES`: "Estimated rallies" (Grouped by ball loss or inactivity), "Net crossings" (Supported projected crossings), "Ball observed" as a share of frames (Share of frames with ball evidence) and "Projected speed" in km/h (Court-plane estimate). The iPhone adds "Avg rally" and "Longest rally" in shots. |
+| Game tiles | `GAME · BOTH SIDES`: "Estimated rallies" (Grouped by ball loss or inactivity), "Net crossings" (Supported projected crossings), "Ball observed" as a share of frames (Share of frames with ball evidence) and "Projected speed" in km/h (Court-plane estimate). The iPhone adds "Avg rally" and "Longest rally" in shots. With limited evidence (the ball seen in under 30% of frames) a count of zero would only mean the ball was missed, so it reads "—" with "Too little ball tracking to count" in place of its caption; a count above zero still shows. |
 | Landing spots | "Landing spots", "Both sides". Filters All, Inside, Outside and Close calls with their counts; a close call (within the line tolerance either way) is only under Close calls, so the other three add up to All. Only marks within 0.8 m of the lines are drawn, with "3 of 7 estimated landings shown" under the court. Selecting a mark shows when and how it was called ("0:32 · Close call (projected OUT)") and where it landed ("Outside boundary · 0.1 m from line"), with a button to play it from a second before ("Watch at 0:31", the web adding ↗, or "Inspect in 3D ↗" without video). A filter that hides the selected mark selects its first one. Then the legend and "Estimated locations, not verified line calls." |
 | Where players stood (iPhone) | "Where players stood", "Both sides": a heat map of everyone's feet on the court, ten times a second, beside each side's share of time at the kitchen line (the coach's positioning zones: within the kitchen plus 0.9 m, transition, or 5.2 m or more from the net at the baseline), the transition and baseline shares, and with two on a side, "Both at the line 28% of the time". Footnote: "Feet of everyone on the court, ten times a second. Estimates: nobody is identified, and anyone standing on the court counts." |
 | Rallies (iPhone) | Each rally's shots, when it ran and the share of it with the ball seen; tapping one plays it from its start. |
@@ -237,7 +246,12 @@ Both apps open a game on its Overview: the video with the detection overlays, th
 far-right, far-left, where "near" is the end closest to the camera. The web asks for them before
 analysis. The iPhone asks as soon as a video is imported, while it's analyzed. Both show the next
 corner on a mini court, place a corner where it's touched or clicked, move it by dragging with a
-magnifier, offer a frame picker for a clearer view, and refuse corners that cross or share a spot.
+magnifier, offer a frame picker for a clearer view, and refuse corners that cross or share a spot
+(flagging the corners concerned in the error colour). The video sits inside a dark border 12% of
+its shorter side wide, its own edge dashed: a corner that a steep or fence mount cuts off just out
+of view is marked there, where its two lines would meet ("A corner just out of view? Mark it in
+the dark border, where its two lines would meet."), and the analysis accepts it
+(`court.corner_margin_fraction` in `pipeline/vantage/config.py`).
 The iPhone's Skip analyzes without the court; the game screen then explains what marking it adds,
 with "Mark the court" (and "Adjust the court" in its More menu) to mark it later. The iPhone keeps
 the corners in `calibration.json` beside the detections and measures the game from them on the

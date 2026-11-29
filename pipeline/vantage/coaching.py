@@ -292,6 +292,10 @@ def _clock(seconds):
     return f"{minutes}:{seconds:02d}"
 
 
+# A count tile's caption when the ball was seen too little to count (see build_report).
+UNCOUNTED = "Too little ball tracking to count"
+
+
 def build_report(stats, focus="consistency"):
     """Build a stable JSON report with traceable observations and optional exercises."""
     if focus not in FOCUSES:
@@ -321,18 +325,24 @@ def build_report(stats, focus="consistency"):
             "Missing detections can hide play or split rallies; zero counts do not prove nothing happened.",
         )
     warnings = list(dict.fromkeys(warnings + q["warnings"]))
+
+    def count(value, detail):
+        """A count tile. With too little of the ball seen, zero would only mean it was missed (four
+        players rallying read "0 rallies"), so the tile says so instead, as on iPhone."""
+        if available and not (limited and value == 0):
+            return {"value": value, "unit": "", "detail": detail}
+        return {"value": None, "unit": "", "detail": UNCOUNTED}
+
     metrics = [
         {
             "label": "Estimated rallies",
-            "value": stats["rally_count"] if available else None,
-            "unit": "",
-            "detail": "Grouped by ball loss or inactivity; not official points.",
+            **count(
+                stats["rally_count"], "Grouped by ball loss or inactivity; not official points."
+            ),
         },
         {
             "label": "Net crossings",
-            "value": stats["shot_count"] if available else None,
-            "unit": "",
-            "detail": "Supported projected crossings; not paddle impacts.",
+            **count(stats["shot_count"], "Supported projected crossings; not paddle impacts."),
         },
         {
             "label": "Ball observed",
