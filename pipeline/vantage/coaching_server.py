@@ -22,7 +22,7 @@ from vantage.coach_engines import EngineError
 from vantage.coach_evidence import EvidenceError
 from vantage.coaching import build_report, validate_stats
 from vantage.coaching_ai import answer_question, configuration
-from vantage.coaching_jobs import AnalysisJobs
+from vantage.coaching_jobs import AnalysisJobs, size_label
 from vantage.coaching_video import PlaybackCache
 from vantage.replay import ReplayUnavailable, build_replay, demo_replay
 from vantage.video_coach import CoachService, SessionUnavailable
@@ -654,7 +654,8 @@ class CoachingHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             config = self.server.jobs.config()
             if not 0 < length <= config["max_upload_bytes"]:
-                return self._json({"error": "Choose a video between 1 byte and 512 MB."}, 413)
+                limit = size_label(config["max_upload_bytes"])
+                return self._json({"error": f"Choose a video between 1 byte and {limit}."}, 413)
             if not config["analysis_available"]:
                 return self._json(
                     {"error": config.get("analysis_error", "Video analysis is not configured.")},

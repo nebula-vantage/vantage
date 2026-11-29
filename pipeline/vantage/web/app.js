@@ -2327,7 +2327,7 @@ const analysis = {
   available: false,
   configLoaded: false,
   configError: "Checking the local analyzer…",
-  maxBytes: 536870912,
+  maxBytes: 4294967296,
   maxDuration: 1200,
   job: null,
   uploading: false,
@@ -2364,12 +2364,17 @@ function invalidateAnalysisRequests() {
   analysis.pollingGeneration = null;
   clearTimeout(analysis.pollTimer);
 }
+/** "4 GB" or "512 MB", as the server's size_label shows the upload limit. */
+function sizeLabel(bytes) {
+  const gib = bytes / 1024 ** 3;
+  return gib >= 1 ? `${Number(gib.toFixed(1))} GB` : `${Math.floor(bytes / 1024 ** 2)} MB`;
+}
 function configureAnalysis(config) {
   analysis.configLoaded = true;
   analysis.available = Boolean(config.analysis_available);
   analysis.maxBytes = Number.isFinite(config.max_upload_bytes)
     ? config.max_upload_bytes
-    : 536870912;
+    : 4294967296;
   analysis.maxDuration = Number.isFinite(config.max_duration_s)
     ? config.max_duration_s
     : 1200;
@@ -2378,7 +2383,7 @@ function configureAnalysis(config) {
     : config.analysis_error ||
       "Video analysis is unavailable. Restart the local app with the trained detector installed.";
   $("analysis-file-limits").textContent =
-    `MP4, MOV, M4V, WebM or AVI · up to ${Math.round(analysis.maxBytes / 1024 / 1024)} MB · ${Math.round(analysis.maxDuration / 60)} minutes`;
+    `MP4, MOV, M4V, WebM or AVI · up to ${sizeLabel(analysis.maxBytes)} · ${Math.round(analysis.maxDuration / 60)} minutes`;
   renderAnalysis();
 }
 function analysisStageLabel(job = analysis.job) {
@@ -2613,7 +2618,7 @@ async function uploadAnalysisVideo(file) {
     return;
   }
   if (!file.size || file.size > analysis.maxBytes) {
-    analysis.error = `Choose a non-empty video smaller than ${Math.round(analysis.maxBytes / 1024 / 1024)} MB.`;
+    analysis.error = `Choose a non-empty video smaller than ${sizeLabel(analysis.maxBytes)}.`;
     renderAnalysis();
     return;
   }
@@ -2636,7 +2641,9 @@ async function uploadAnalysisVideo(file) {
       xhr.open("POST", `/api/analysis?name=${encodeURIComponent(file.name)}`);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.setRequestHeader("Accept", "application/json");
-      xhr.timeout = 15 * 60 * 1000;
+      // At least 15 minutes, and long enough for the whole file at 1 MB/s (slow Wi-Fi): a 4 GB
+      // recording gets about 67 minutes.
+      xhr.timeout = Math.max(15 * 60 * 1000, Math.ceil(file.size / 1_000_000) * 1000);
       xhr.upload.addEventListener("progress", (event) => {
         if (generation !== analysis.generation) return;
         analysis.uploadProgress = event.lengthComputable

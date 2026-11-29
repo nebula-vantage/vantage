@@ -46,8 +46,9 @@ To analyze your footage in the browser:
    for review moments and a practice plan. No second upload or statistics import is required.
 
 The camera must remain fixed and the whole court must be visible. The current
-model and court dimensions are for pickleball. Uploads are limited to 512 MiB,
-20 minutes, 72,000 frames, and roughly 4K resolution. High-frame-rate clips may hit
+model and court dimensions are for pickleball. Uploads are limited to 4 GiB (a whole
+20-minute game filmed on a phone at 1080p60 is about 1.8 GB), 20 minutes, 72,000 frames, and
+roughly 4K resolution. High-frame-rate clips may hit
 the frame limit before 20 minutes. Processing runs locally on this computer, using
 CUDA or Apple MPS when available and CPU otherwise. Large clips can take several minutes. The model's detections,
 tracking, projected statistics, bounce candidates, and video overlays all come

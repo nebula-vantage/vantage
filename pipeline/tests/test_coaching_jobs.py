@@ -16,7 +16,14 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 from vantage.coaching import build_report
-from vantage.coaching_jobs import MAX_UPLOAD_BYTES, AnalysisJobs, UploadError, _read_video
+from vantage.coaching_jobs import (
+    MAX_DURATION_S,
+    MAX_UPLOAD_BYTES,
+    AnalysisJobs,
+    UploadError,
+    _read_video,
+    size_label,
+)
 from vantage.config import CONFIG
 from vantage.court import load_calibration
 from vantage.records import BounceEvent, FrameRecord, TrajectorySample
@@ -385,6 +392,17 @@ class AnalysisJobsTests(unittest.TestCase):
             self.jobs.cancel("unknown")
         with self.assertRaises(ValueError):
             self.jobs.start("unknown", [])
+
+
+class UploadLimitTests(unittest.TestCase):
+    def test_a_whole_game_filmed_on_a_phone_fits(self):
+        # About 90 MB a minute at 1080p60 (HEVC), the heaviest common phone setting for a match.
+        self.assertGreaterEqual(MAX_UPLOAD_BYTES, MAX_DURATION_S / 60 * 90 * 1024**2)
+
+    def test_the_limit_reads_in_gigabytes_or_megabytes(self):
+        self.assertEqual(size_label(MAX_UPLOAD_BYTES), "4 GB")
+        self.assertEqual(size_label(512 * 1024**2), "512 MB")
+        self.assertEqual(size_label(int(1.5 * 1024**3)), "1.5 GB")
 
 
 if __name__ == "__main__":
