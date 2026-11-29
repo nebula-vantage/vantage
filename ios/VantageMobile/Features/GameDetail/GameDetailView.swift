@@ -26,9 +26,10 @@ struct GameDetailView: View {
             .padding(.bottom, Theme.Spacing.xl)
         }
         .background(Theme.Colors.background)
-        .navigationTitle(run.title)
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
+        .modifier(GameMenu(run: run, store: store))
         #if DEBUG
         .toolbar {
             // Developer tool: debug builds only.
@@ -44,13 +45,16 @@ struct GameDetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text("Pickleball · \(Format.analyzedDate(run.createdAt))").monoLabel()
-            Text(run.title)
+            Text(title)
                 .font(Theme.Fonts.display)
                 .foregroundStyle(Theme.Colors.ink)
                 .lineLimit(3)
                 .accessibilityAddTraits(.isHeader)
         }
     }
+
+    /// The name as the library has it now, so a rename from the More menu shows at once.
+    private var title: String { store.latest(run).title }
 
     /// Per-player stats need player identification, which the analyzer doesn't do yet, so both
     /// sides read "—" for now.
