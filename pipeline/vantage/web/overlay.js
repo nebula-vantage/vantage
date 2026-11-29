@@ -297,14 +297,29 @@
     window.addEventListener("resize", redraw);
 
     // Full screen shows the stage, so the overlay comes along: the video element alone would go
-    // full screen without it. Browsers whose native fullscreen can't be hidden (Safari's) keep it
-    // as well, without the overlay; the iPhone, which only puts a video full screen, keeps only it.
+    // full screen without it. The iPhone, which only puts a video full screen, keeps its own.
     const element = (doc) => doc.fullscreenElement || doc.webkitFullscreenElement || null;
     const canFullscreen = Boolean(stage.requestFullscreen || stage.webkitRequestFullscreen);
     fullscreenButton.hidden = !canFullscreen;
     // With this button there, the browser's own (disabled by controlslist) is hidden.
     stage.classList.toggle("has-fullscreen", canFullscreen);
+    // Either may be refused (a browser setting, a page in a frame): the video stays as it is.
+    function change(target, method) {
+      try {
+        Promise.resolve(method.call(target)).catch(() => {});
+      } catch {
+        // As above.
+      }
+    }
+    const enter = () => change(stage, stage.requestFullscreen || stage.webkitRequestFullscreen);
+    const leave = () => change(document, document.exitFullscreen || document.webkitExitFullscreen);
+    const toggle = () => (element(document) === stage ? leave() : enter());
     function syncFullscreen() {
+      // Where the browser's own full-screen button can't be hidden (Firefox, Safari on a Mac),
+      // it puts the video element itself full screen, leaving the overlay behind. The stage asks
+      // to take over, which a browser may refuse, the click having been used up by the video's
+      // own request (Chrome does): then the video stays full screen alone, as before.
+      if (canFullscreen && element(document) === video) enter();
       const active = element(document) === stage;
       fullscreenButton.setAttribute("aria-label", active ? "Exit full screen" : "Full screen");
       fullscreenButton.title = active ? "Exit full screen (Esc)" : "Full screen";
@@ -312,19 +327,22 @@
       overlay.drawn = "";
       redraw();
     }
-    fullscreenButton.addEventListener("click", () => {
-      // Either may be refused (a browser setting, a page in a frame): the video stays as it is.
-      const leaving = element(document) === stage;
-      const target = leaving ? document : stage;
-      const change = leaving
-        ? document.exitFullscreen || document.webkitExitFullscreen
-        : stage.requestFullscreen || stage.webkitRequestFullscreen;
-      try {
-        Promise.resolve(change.call(target)).catch(() => {});
-      } catch {
-        // As above.
-      }
-    });
+    fullscreenButton.addEventListener("click", toggle);
+    // A double-click on the picture toggles full screen, the stage's, as browsers do a bare
+    // video's: caught on the way down, before the video's own handling (Firefox's) puts the video
+    // alone full screen. The bottom band, where the video's controls are, is left to them.
+    const CONTROLS_BAND = 56;
+    stage.addEventListener(
+      "dblclick",
+      (event) => {
+        if (!canFullscreen || event.target !== video) return;
+        if (event.clientY > video.getBoundingClientRect().bottom - CONTROLS_BAND) return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggle();
+      },
+      true,
+    );
     document.addEventListener("fullscreenchange", syncFullscreen);
     document.addEventListener("webkitfullscreenchange", syncFullscreen);
 

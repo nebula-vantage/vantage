@@ -261,3 +261,34 @@ test("a failed overlay load is asked for again, and no frame is followed without
   await site.controller.show(null);
   assert.equal(site.canvas.hidden, true);
 });
+
+test("the video going full screen by itself hands full screen to the stage, overlay included", () => {
+  const site = page({ request: () => new Promise(() => {}) });
+  assert.equal(site.button.hidden, false);
+  site.document.fullscreenElement = site.video; // Firefox's own button, or Safari's on a Mac
+  site.fire("document", "fullscreenchange");
+  assert.equal(site.stage.requests, 1);
+  site.document.fullscreenElement = site.stage;
+  site.fire("document", "fullscreenchange");
+  assert.equal(site.stage.requests, 1);
+});
+
+test("a double-click on the picture toggles the stage's full screen, not one on the controls", () => {
+  const site = page({ request: () => new Promise(() => {}) });
+  let prevented = 0;
+  const click = (clientY, target = site.video) => ({
+    target,
+    clientY,
+    preventDefault: () => prevented++,
+    stopPropagation() {},
+  });
+  site.fire("stage", "dblclick", click(300));
+  assert.equal(site.stage.requests, 1);
+  assert.equal(prevented, 1);
+  site.fire("stage", "dblclick", click(520)); // within the controls' band at the bottom
+  site.fire("stage", "dblclick", click(300, site.stage)); // not the video itself
+  assert.equal(site.stage.requests, 1);
+  site.document.fullscreenElement = site.stage;
+  site.fire("stage", "dblclick", click(300));
+  assert.equal(site.document.exits, 1);
+});
