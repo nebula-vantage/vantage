@@ -44,6 +44,10 @@ STATIC_FILES = {
     "/replay.js": ("replay.js", "text/javascript; charset=utf-8"),
     "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/fonts/bricolage-grotesque-variable.woff2": (
         "fonts/bricolage-grotesque-variable.woff2",
         "font/woff2",

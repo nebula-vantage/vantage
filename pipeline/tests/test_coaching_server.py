@@ -220,6 +220,19 @@ class CoachingServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(theme, (WEB_ROOT / "theme.js").read_bytes())
         self.assertIn("text/javascript", theme_headers["Content-Type"])
+
+        # Add to Home Screen: an app icon and a manifest, public like the page itself.
+        status, manifest, manifest_headers = self.request("GET", "/manifest.webmanifest")
+        self.assertEqual(status, 200)
+        self.assertIn("application/manifest+json", manifest_headers["Content-Type"])
+        manifest = json.loads(manifest)
+        self.assertEqual(manifest["display"], "standalone")
+        for icon in ["/apple-touch-icon.png"] + [entry["src"] for entry in manifest["icons"]]:
+            status, image, image_headers = self.request("GET", icon)
+            self.assertEqual(status, 200)
+            self.assertEqual(image_headers["Content-Type"], "image/png")
+            self.assertTrue(image.startswith(b"\x89PNG"))
+        self.assertIn(b'rel="apple-touch-icon"', body)
         self.server.library.root = self.root / "missing"
         self.assertEqual(self.request("GET", "/api/sessions")[1], {"sessions": [], "errors": []})
 
