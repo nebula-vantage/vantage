@@ -591,8 +591,13 @@
   }
 
   // The stage's overlays that are showing, as rectangles in the canvas's own pixels (with a few
-  // pixels to spare), for drawLabels to keep clear of.
-  function hudRects() {
+  // pixels to spare), for drawLabels to keep clear of. They move only when an overlay's words,
+  // its visibility or the stage's size change, so they're measured again only then rather than
+  // forcing a layout every frame of playback.
+  function hudRects(width, height) {
+    const key = [replay.captionKey, replay.coordinateKey, $("replay-inset").hidden,
+      $("replay-stage").classList.contains("is-footage"), width, height].join("|");
+    if (replay.hud?.key === key) return replay.hud.rects;
     const origin = $("replay-canvas").getBoundingClientRect();
     const rects = [];
     for (const id of ["replay-inset", "replay-caption", "replay-coordinate"]) {
@@ -607,6 +612,7 @@
         y2: box.bottom - origin.top + 4,
       });
     }
+    replay.hud = { key, rects };
     return rects;
   }
 
@@ -871,9 +877,10 @@
         isYou ? 0 : 1,
       );
     }
-    // The caption for this moment first, so the labels make room for it in the same frame.
+    // This frame's caption and camera readout first, so the labels make room for them as shown.
     updateCaption(match, t, ball);
-    drawLabels(ctx, boxes.map(({ box }) => box), width, hudRects());
+    updateCoordinate(state);
+    drawLabels(ctx, boxes.map(({ box }) => box), width, hudRects(width, height));
     replay.hits = boxes;
     drawCrosshairs(ctx, width, height);
     updateOverlays(view, state, t, ball);
@@ -1144,6 +1151,14 @@
     }
     progress.style.setProperty("--progress", `${(t / match.duration) * 100}%`);
     $("replay-current").textContent = clock(t);
+    const now = performance.now();
+    if (now - replay.liveAt > 120 || !replay.playing) {
+      replay.liveAt = now;
+      renderLive(t, ball);
+    }
+  }
+
+  function updateCoordinate(state) {
     const name = replay.view === "free" ? "FREE ORBIT" : (replay.view === "camera" ? "ORIGINAL CAMERA" : replay.view === "you" ? "BEHIND YOU" : VIEWS[replay.view].name.toUpperCase());
     const az = ((Math.round(state.az / DEG) % 360) + 360) % 360;
     const coordinate = `${name}|AZ ${az}° / EL ${Math.round(state.el / DEG)}°`;
@@ -1151,11 +1166,6 @@
       replay.coordinateKey = coordinate;
       const [first, second] = coordinate.split("|");
       $("replay-coordinate").replaceChildren(document.createTextNode(first), document.createElement("br"), document.createTextNode(second));
-    }
-    const now = performance.now();
-    if (now - replay.liveAt > 120 || !replay.playing) {
-      replay.liveAt = now;
-      renderLive(t, ball);
     }
   }
 
