@@ -1093,3 +1093,59 @@ polyline.calibration-outline { fill: none; }
   .account-chip.active .avatar { outline: 2px solid var(--accent); outline-offset: 2px; }
   .account-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* A phone held sideways, or any window this short. The sidebar narrows to a rail of icons, as
+   Action's collapses, so the page keeps its width; the game's heading tightens; and, scrolled
+   to, the 3D replay and its controls fit the screen instead of the controls sitting below it. */
+@media (min-width: 761px) and (max-height: 500px) {
+  :root { --sidebar: 72px; }
+  .sidebar { align-items: center; padding: 16px 12px 14px; }
+  /* Labels are kept for screen readers (font-size 0 still names the link), just not drawn. */
+  .sidebar > .wordmark { align-self: center; gap: 0; margin: 0 0 18px; padding: 0; font-size: 0; }
+  .sidebar > .wordmark .brand-mark { width: 28px; height: 28px; }
+  .sidebar > .wordmark .wordmark-period { display: none; }
+  .nav-item { justify-content: center; width: 48px; padding: 0; gap: 0; font-size: 0; }
+  .sidebar-bottom { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 16px; }
+  .sidebar-bottom > #upload-button { width: 48px; min-height: 48px; padding: 0; gap: 0; font-size: 0; }
+  .account-chip { min-height: 0; margin: 0; padding: 0; border: 0; }
+  .account-chip.active { background: none; }
+  .account-chip-text, .account-chip > svg { display: none; }
+  .account-chip .avatar { flex-basis: 44px; width: 44px; height: 44px; }
+  .account-chip.active .avatar { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .main { padding-right: 24px; padding-left: 24px; }
+}
+@media (max-height: 500px) {
+  .page-header { padding: 14px 0 16px; }
+  .page-header h1 { margin-bottom: 2px; font-size: 30px; letter-spacing: -.9px; }
+  .games-upload { min-height: 0; padding: 18px 24px; }
+  .video-container video { min-height: 0; max-height: calc(100dvh - 16px); }
+  html { scroll-padding-top: 8px; }
+  .replay-card { display: flex; flex-direction: column; height: calc(100dvh - 16px); min-height: 280px; }
+  .replay-heading { padding: 8px 12px 4px 18px; }
+  .replay-views button { min-height: 30px; padding: 4px 10px; }
+  .replay-stage { flex: 1 1 auto; min-height: 0; }
+  #replay-canvas { height: 100%; min-height: 0; max-height: none; aspect-ratio: auto; }
+  .replay-coordinate { top: 8px; left: 18px; line-height: 1.6; }
+  .replay-inset { top: 8px; right: 12px; width: min(24%, 220px); }
+  .replay-hint { display: none; }
+  .replay-caption { right: 12px; bottom: 10px; padding: 6px 10px; font-size: 12px; }
+  .replay-controls { padding: 2px 16px 8px; }
+  .replay-playback { gap: 10px; }
+  .replay-play { width: 38px; height: 38px; }
+  .replay-options { padding-top: 0; }
+}
+/* Signing in sideways: the welcome panel and the form side by side, as on a desktop, so the form
+   is on the first screen instead of below a welcome panel taller than the screen. */
+@media (max-width: 960px) and (max-height: 500px) {
+  .auth { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  .auth-brand { gap: 24px; padding: 20px 24px; }
+  .auth-headline { margin-bottom: 16px; font-size: 28px; letter-spacing: -1px; }
+  .auth-points { gap: 8px; font-size: 13px; }
+  .auth-court { height: 32%; }
+  .auth-panel { place-items: start center; padding: 14px 24px 32px; }
+  /* The title says it; the eyebrow's line goes to fitting Sign in on Safari's shorter screen. */
+  .auth-card .eyebrow { display: none; }
+  .auth-card h1 { font-size: 28px; }
+  .auth-copy { margin-bottom: 16px; }
+  .auth-card .field { margin-bottom: 12px; }
+}
