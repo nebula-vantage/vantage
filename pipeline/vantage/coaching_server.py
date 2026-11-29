@@ -112,6 +112,24 @@ class SessionLibrary:
                     self._media_file(directory, name) for name in ("annotated.mp4", "prepared.mp4")
                 )
                 thumbnail = self._media_file(directory, "thumbnail.png")
+                coach_file = directory / ".coach" / "analysis.json"
+                has_coach_review = False
+                coach_next_focus = None
+                if coach_file.is_file() and self._inside(coach_file):
+                    try:
+                        coach_raw = coach_file.read_bytes()
+                        if len(coach_raw) <= MAX_BODY:
+                            coach_doc = decode_json(coach_raw)
+                            analysis_obj = (
+                                coach_doc.get("analysis") if isinstance(coach_doc, dict) else None
+                            )
+                            if isinstance(analysis_obj, dict):
+                                has_coach_review = True
+                                nf = analysis_obj.get("next_focus")
+                                if isinstance(nf, str) and nf.strip():
+                                    coach_next_focus = nf.strip()[:240]
+                    except (OSError, ValueError):
+                        pass
                 sessions.append(
                     {
                         "id": session_id,
@@ -129,6 +147,8 @@ class SessionLibrary:
                         "rally_count": stats["rally_count"] if supported else None,
                         "shot_count": stats["shot_count"] if supported else None,
                         "has_video": has_video,
+                        "has_coach_review": has_coach_review,
+                        "coach_next_focus": coach_next_focus,
                         "thumbnail_url": f"/media/{session_id}/thumbnail.png"
                         if thumbnail
                         else None,
