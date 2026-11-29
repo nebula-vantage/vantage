@@ -465,14 +465,31 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 }
 @media (max-width: 760px) {
   :root { --sidebar: 0px; }
-  .sidebar { position: static; width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 20px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .navigation { grid-column: 1 / -1; flex-direction: row; gap: 8px; }
-  .nav-item { flex: 1; justify-content: center; padding: 10px 9px; font-size: 12px; gap: 7px; }
-  .nav-item svg { width: 18px; height: 18px; }
-  .session-picker { grid-column: 1 / -1; margin: 0; }
-  .session-picker .workspace-label { margin-left: 0; font-size: 10px; }
-  .sidebar-bottom { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 0; }
+  /* Phones get one compact bar, like the iPhone app's header: the wordmark, Upload video and
+     your initials, kept at the top while you scroll. Games is the navigation's only page and the
+     wordmark already opens it (game pages also have "← Games"), so the navigation is left out. */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    width: 100%;
+    height: 60px;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px 0 20px;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    -webkit-backdrop-filter: saturate(1.6) blur(16px);
+    backdrop-filter: saturate(1.6) blur(16px);
+  }
+  .navigation { display: none; }
+  html { scroll-padding-top: 76px; }
+  .sidebar-bottom { display: flex; align-items: center; gap: 10px; margin: 0 0 0 auto; padding: 0; }
   .sidebar-bottom .button + .button { margin: 0; }
+  .sidebar-bottom > #upload-button { width: auto; min-height: 40px; padding: 8px 14px 8px 12px; gap: 7px; border-radius: 11px; font-size: 13px; }
+  .sidebar-bottom > #upload-button svg { width: 18px; height: 18px; }
   .main { width: 100%; margin: 0; padding: 0 20px 24px; }
   .topbar { height: 54px; }
   .topbar-note { display: none; }
@@ -525,10 +542,13 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
   .toast { left: 50%; font-size: 12px; }
   .skip-link { left: 20px; }
 }
+/* A phone held sideways is too short to give up a pinned bar: it scrolls away with the page. */
+@media (max-width: 760px) and (max-height: 500px) {
+  .sidebar { position: static; }
+  html { scroll-padding-top: 28px; }
+}
 @media (max-width: 390px) {
-  .sidebar { padding: 16px; }
-  .nav-item { font-size: 11px; gap: 5px; }
-  .nav-item svg { width: 16px; height: 16px; }
+  .sidebar { padding-left: 16px; padding-right: 12px; gap: 8px; }
   .main { padding-right: 16px; padding-left: 16px; }
   .surface, .takeaway-card { padding: 17px; }
   .segmented button { padding-right: 8px; padding-left: 8px; font-size: 13px; }
@@ -616,7 +636,6 @@ polyline.calibration-outline { fill: none; }
 .analysis-dialog-footer .text-button { flex: 0 0 auto; }
 @keyframes analysis-indeterminate { to { background-position: -200% 0; } }
 @media (max-width: 760px) {
-  .sidebar-bottom #upload-button { grid-column: 1 / -1; }
   .analysis-dialog { padding: 20px; border-radius: 18px; max-height: calc(100dvh - 24px); }
   .analysis-dialog-header h2 { font-size: 27px; }
   .analysis-banner { align-items: flex-start; padding: 16px; gap: 12px; }
@@ -697,10 +716,6 @@ polyline.calibration-outline { fill: none; }
   .upload-tile-action { display: none; }
 }
 @media (max-width: 760px) {
-  .sidebar { gap: 14px; }
-  .sidebar > .navigation { grid-column: 2; grid-row: 1; justify-self: end; }
-  .sidebar-bottom { display: flex; align-items: center; gap: 8px; }
-  .sidebar-bottom > #upload-button { width: auto; flex: 1; }
   .games-heading { flex-wrap: wrap; }
   .game-breadcrumb { padding-top: 20px; }
   .game-tabs { margin-bottom: 22px; }
@@ -1084,12 +1099,12 @@ polyline.calibration-outline { fill: none; }
   .auth-card h1 { font-size: 32px; }
 }
 @media (max-width: 760px) {
-  .sidebar > .wordmark { grid-column: 1; align-self: center; margin: 0; padding: 0; font-size: 24px; }
+  .sidebar > .wordmark { align-self: center; margin: 0; padding: 0; font-size: 23px; }
   /* On phones the account chip is just your initials, like the iPhone app's avatar button. */
-  .account-chip { min-height: 0; margin: 0; padding: 0; border: 0; }
+  .account-chip { min-height: 0; margin: 0; padding: 2px; border: 0; }
   .account-chip.active { background: none; }
   .account-chip-text, .account-chip > svg { display: none; }
-  .account-chip .avatar { flex-basis: 44px; width: 44px; height: 44px; }
+  .account-chip .avatar { flex-basis: 40px; width: 40px; height: 40px; }
   .account-chip.active .avatar { outline: 2px solid var(--accent); outline-offset: 2px; }
   .account-fields { grid-template-columns: minmax(0, 1fr); }
 }
