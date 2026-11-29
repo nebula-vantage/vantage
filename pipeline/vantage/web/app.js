@@ -1004,12 +1004,13 @@ function render() {
 
 function overviewMetrics() {
   const stats = state.session.stats;
-  const status = qualityForGame().status;
-  const supported = status !== "insufficient_evidence";
-  // With too little of the ball seen (limited evidence: under 30% of frames), a count of zero
-  // would only mean the ball was missed, as four players rallying read "0 rallies": it reads
-  // "—" and says why, as the report (coaching.py) and the iPhone app do.
-  const count = (value, detail) => supported && !(status === "limited_evidence" && value === 0)
+  const quality = qualityForGame();
+  const supported = quality.status !== "insufficient_evidence";
+  // With too little of the ball seen (limited evidence: under 30% of frames, as the report reads
+  // older stats too), a count of zero would only mean the ball was missed, as four players
+  // rallying read "0 rallies": it reads "—" and says why, as the report (coaching.py) does.
+  const limited = quality.status === "limited_evidence" || number(quality.coverage) < 0.3;
+  const count = (value, detail) => supported && !(limited && value === 0)
     ? { value, detail } : { value: null, detail: "Too little ball tracking to count" };
   return [
     { label: "Estimated rallies", ...count(stats.rally_count, "Grouped by ball loss or inactivity") },
