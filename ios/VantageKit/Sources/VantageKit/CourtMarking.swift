@@ -4,7 +4,8 @@ import Foundation
 /// its tests. The order is the desktop's: near-left, near-right, far-right, far-left, where "near"
 /// is the end closest to the camera. These catch the mistakes a person makes while marking (two
 /// marks on one spot, or the far corners swapped so the outline crosses itself) with the web's
-/// wording; `CourtHomography` then checks the rest (inside the frame, a big enough area).
+/// wording; `CourtHomography` then checks the rest (inside the frame or just outside it, a big
+/// enough area).
 public enum CourtMarking {
     /// The corners in marking order, for instructions and the step indicator.
     public static let cornerNames = ["near-left", "near-right", "far-right", "far-left"]

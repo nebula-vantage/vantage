@@ -139,6 +139,15 @@ rallies, aggregate), with `config.py`'s values in `StatsConfig`. Players are the
 above the player confidence standing on or near the court; phone detections carry no player
 identities, so there are no per-player tracks or distances.
 
+A steep corner or fence mount often cuts one outer corner off just past the edge of the video.
+Court marking (`CourtMarkingView`) therefore draws the frame inside a dark border, 12% of its
+shorter side wide, with the video's edge dashed and the line "A corner just out of view? Mark it
+in the dark border, where its two lines would meet." under it: a corner can be placed, dragged
+and magnified there. `CourtHomography` accepts corners up to that far outside the frame
+(`StatsConfig.cornerMarginFraction`, config.py's `court.corner_margin_fraction`, 0.12 of the
+shorter side), comparing them in float32 as the desktop's `compute_homography` does, so a court
+the phone accepts is one the desktop accepts too.
+
 The port reproduces the desktop's arithmetic: OpenCV's `getPerspectiveTransform` (float32
 corners, fused multiply-adds in its LU) and convexity check, numpy's projection order, pairwise
 sums and `searchsorted`, and CPython's `math.hypot` and compensated `sum`. Least-squares fits

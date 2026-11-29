@@ -83,7 +83,8 @@ class MakeStatsFixturesTests(unittest.TestCase):
         self.assertEqual(config["bounceMinFitImprovement"], 0.45)
         self.assertEqual(config["schemaVersion"], 2)
         self.assertEqual(config["tracker"]["confidenceWeight"], 0.15)
-        self.assertEqual(len(config), 31)
+        self.assertEqual(config["cornerMarginFraction"], 0.12)
+        self.assertEqual(len(config), 32)
 
 
 if __name__ == "__main__":
