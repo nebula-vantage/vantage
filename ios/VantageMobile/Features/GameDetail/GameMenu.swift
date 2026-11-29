@@ -2,9 +2,10 @@ import SwiftUI
 import VantageKit
 
 /// The game screen's More menu (•••): Rename and Delete, as in a game's menu on Games (touch and
-/// hold) and in the web's game header, asking with the same alert and confirmation, and Mark the
-/// court (Adjust the court once marked), which measures the game on this iPhone. Deleting goes
-/// back to Games. The sample game, which has no run, has no menu.
+/// hold) and in the web's game header, asking with the same alert and confirmation; Mark the
+/// court (Adjust the court once marked), which measures the game on this iPhone; and Share video,
+/// the share sheet with the game's original video (to send a partner the clip, or save it to
+/// Files). Deleting goes back to Games. The sample game, which has no run, has no menu.
 struct GameMenu: ViewModifier {
     let run: AnalysisRun?
     let store: RunStore
@@ -16,6 +17,15 @@ struct GameMenu: ViewModifier {
     @State private var deleting = false
     @State private var newName = ""
 
+    /// The share sheet's header: the game's name and its cover, as on Games.
+    private func preview(for run: AnalysisRun) -> SharePreview<Image, Never> {
+        let title = store.latest(run).title
+        guard let cover = UIImage(contentsOfFile: store.thumbnailURL(for: run).path(percentEncoded: false)) else {
+            return SharePreview(title, image: Image(systemName: "video"))
+        }
+        return SharePreview(title, image: Image(uiImage: cover))
+    }
+
     func body(content: Content) -> some View {
         content
             .toolbar {
@@ -25,6 +35,9 @@ struct GameMenu: ViewModifier {
                             if let markCourt {
                                 Button(store.court(for: run) == nil ? "Mark the court" : "Adjust the court",
                                        systemImage: "skew") { markCourt() }
+                            }
+                            ShareLink(item: store.videoURL(for: run), preview: preview(for: run)) {
+                                Label("Share video", systemImage: "square.and.arrow.up")
                             }
                             Button("Rename", systemImage: "pencil") {
                                 newName = store.latest(run).title
