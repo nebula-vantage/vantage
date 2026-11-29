@@ -2306,7 +2306,7 @@ $("session-video").addEventListener("loadstart", () => {
 $("session-video").addEventListener("error", () => {
   if (!state.hasVideo) return;
   $("video-status").textContent =
-    "Could not prepare or play this video. Attach an H.264 MP4 version of the matching recording.";
+    "This video couldn't be played. Choose Change video to attach the recording you analyzed.";
 });
 window.addEventListener("beforeunload", () => {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
@@ -2381,6 +2381,14 @@ function configureAnalysis(config) {
     `MP4, MOV, M4V, WebM or AVI · up to ${Math.round(analysis.maxBytes / 1024 / 1024)} MB · ${Math.round(analysis.maxDuration / 60)} minutes`;
   renderAnalysis();
 }
+// A video that failed while uploading or preparing never reached analysis: say so, and keep the
+// steps on Upload, rather than "Analysis could not finish" on step 3.
+function failedBeforeAnalysis(job = analysis.job) {
+  return (
+    job?.status === "failed" &&
+    ["Upload failed", "Preparation failed"].includes(job.stage)
+  );
+}
 function analysisStageLabel(job = analysis.job) {
   if (analysis.uploading) return "Uploading video";
   if (analysis.cancelling) return "Cancelling analysis…";
@@ -2391,7 +2399,9 @@ function analysisStageLabel(job = analysis.job) {
     analyzing: "Analyzing your game",
     rendering: "Creating your annotated replay",
     completed: "Your coaching review is ready",
-    failed: "Analysis could not finish",
+    failed: failedBeforeAnalysis(job)
+      ? "This video can't be used"
+      : "Analysis could not finish",
     cancelled: "Analysis cancelled",
   };
   return labels[job?.status] || "Video analysis";
@@ -2416,7 +2426,10 @@ function renderAnalysis() {
   $("analysis-retry").hidden = !analysis.connectionError;
   $("analysis-retry").disabled = analysis.actionBusy;
   const activeStep =
-    analysis.uploading || !job || job.status === "preparing"
+    analysis.uploading ||
+    !job ||
+    job.status === "preparing" ||
+    failedBeforeAnalysis(job)
       ? "upload"
       : calibrating
         ? "court"

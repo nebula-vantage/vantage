@@ -446,7 +446,10 @@ class CoachingHandler(BaseHTTPRequestHandler):
             self._json({"error": "Unable to load this session. Check its stats.json export."}, 400)
         except RuntimeError:
             self._json(
-                {"error": "Unable to prepare the video. Attach a matching H.264 MP4 to continue."},
+                {
+                    "error": "This game's video couldn't be prepared for playback. Check that "
+                    "this computer has free disk space, then reload the page."
+                },
                 503,
             )
 

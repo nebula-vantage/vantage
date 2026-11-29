@@ -215,7 +215,8 @@ class AnalysisJobsTests(unittest.TestCase):
     def test_invalid_video_and_oversized_duration_fail_before_pipeline(self):
         bad = self.jobs.create_upload("bad.mp4", io.BytesIO(b"invalid video"), 13)
         done = self.wait_for(bad["id"], {"failed"})
-        self.assertIn("could not be opened", done["error"])
+        self.assertIn("couldn't be opened as a video", done["error"])
+        self.assertNotIn("H.264", done["error"])
         with patch(
             "vantage.coaching_jobs._read_video",
             side_effect=UploadError("Choose a clip of 20 minutes or less."),

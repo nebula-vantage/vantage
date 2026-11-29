@@ -78,14 +78,18 @@ def _read_video(path: Path):
     capture = cv2.VideoCapture(str(path))
     try:
         if not capture.isOpened():
-            raise UploadError("This video could not be opened. Try exporting an H.264 MP4.")
+            raise UploadError(
+                "This file couldn't be opened as a video. It may be incomplete or damaged; "
+                "try the original recording from your phone or camera."
+            )
         fps = capture.get(cv2.CAP_PROP_FPS)
         frames = capture.get(cv2.CAP_PROP_FRAME_COUNT)
         width = capture.get(cv2.CAP_PROP_FRAME_WIDTH)
         height = capture.get(cv2.CAP_PROP_FRAME_HEIGHT)
         if not all(math.isfinite(value) and value > 0 for value in (fps, frames, width, height)):
             raise UploadError(
-                "The video has invalid timing or dimensions. Export a constant-frame-rate MP4."
+                "This video's timing or size couldn't be read; "
+                "try the original recording from your phone or camera."
             )
         frames, width, height = round(frames), round(width), round(height)
         if not 1 <= fps <= 240 or frames < 1:
@@ -95,7 +99,8 @@ def _read_video(path: Path):
             raise UploadError("Choose a clip of 20 minutes or less.")
         if frames > MAX_FRAMES:
             raise UploadError(
-                "This clip has too many frames. Use a shorter clip (at most 72,000 frames)."
+                "This clip has more than 72,000 frames (10 minutes at 120 FPS). "
+                "Trim it, or record at 30 or 60 FPS."
             )
         if width < 16 or height < 16 or width * height > MAX_PIXELS or max(width, height) > 7680:
             raise UploadError(
@@ -103,10 +108,14 @@ def _read_video(path: Path):
             )
         ok, first = capture.read()
         if not ok or first is None:
-            raise UploadError("The video has no decodable frames. Try exporting an H.264 MP4.")
+            raise UploadError(
+                "None of this video's frames could be read; "
+                "try the original recording from your phone or camera."
+            )
         if first.shape[:2] != (height, width):
             raise UploadError(
-                "The video's dimensions are inconsistent. Export a fixed-resolution MP4."
+                "This video changes size partway through; "
+                "try the original recording from your phone or camera."
             )
         return {
             "width": width,
@@ -400,9 +409,11 @@ class AnalysisJobs:
                             str(exc)
                             if isinstance(exc, UploadError)
                             else (
-                                "Video preparation failed. Try a complete H.264 MP4 and check free disk space."
+                                "This video couldn't be prepared. Check that this computer has free "
+                                "disk space, then try the original recording from your phone or camera."
                                 if operation == "prepare"
-                                else "Analysis could not finish. Check the trained model, free disk space, and video, then try again."
+                                else "Analysis couldn't finish. Check that this computer has free disk "
+                                "space, then try again."
                             )
                         )
                         job.public.update(
@@ -431,7 +442,10 @@ class AnalysisJobs:
         if not cv2.imwrite(
             str(job.directory / "preview.png"), first, [cv2.IMWRITE_PNG_COMPRESSION, 3]
         ):
-            raise UploadError("The video preview could not be created. Try another MP4.")
+            raise UploadError(
+                "The court preview couldn't be saved. Check that this computer has free disk "
+                "space, then try again."
+            )
         job.result.mkdir(exist_ok=True)
         scale = min(1.0, 640 / max(first.shape[:2]))
         thumbnail = cv2.resize(
