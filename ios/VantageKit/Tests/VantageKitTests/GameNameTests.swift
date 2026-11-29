@@ -24,18 +24,47 @@ final class GameNameTests: XCTestCase {
             "GX010123.MP4", "GOPR0042.MP4", "DJI_0001.MP4", "VID-0001.mp4", "Video 1.mov",
             "trim.4B2A9C1D-77E0-4C55-9D2A-7F1E2B3C4D5E.MOV", "RPReplay_Final1690000000.MP4",
             "Screen Recording 2026-11-28 at 7.05.12 PM.mov", "1700000000.mp4",
-            "4b2a9c1d-77e0-4c55-9d2a-7f1e2b3c4d5e.mp4",
+            "4b2a9c1d-77e0-4c55-9d2a-7f1e2b3c4d5e.mp4", "C0042.MP4", "video.mp4", "Movie 2.mov",
+            "untitled.mov",
         ] {
             XCTAssertEqual(name(fileName), "Saturday evening game", fileName)
         }
     }
 
     func testATimestampInTheFileNameWinsOverTheAnalysisTime() {
-        XCTAssertEqual(name("PXL_20261126_073015123.mp4"), "Thursday morning game")
+        XCTAssertEqual(name("VID_20261126_073015.mp4"), "Thursday morning game")
         XCTAssertEqual(name("VID_20261127_134501.mp4"), "Friday afternoon game")
         XCTAssertEqual(name("20261129_221500.mp4"), "Sunday night game")
         // Not a real date: fall back to when it was analyzed.
         XCTAssertEqual(name("VID_20261399_250000.mp4"), "Saturday evening game")
+        // With separators, as WhatsApp writes it.
+        XCTAssertEqual(name("WhatsApp Video 2026-11-26 at 07.30.15.mp4"), "Thursday morning game")
+        XCTAssertEqual(name("2026-11-26 07.30.15.mov"), "Thursday morning game")
+    }
+
+    func testTwelveHourTimesAreReadAsSuch() {
+        XCTAssertEqual(name("Screen Recording 2026-11-28 at 10.05.12 PM.mov"), "Saturday night game")
+        XCTAssertEqual(name("Screen Recording 2026-11-28 at 7.05.12 PM.mov"), "Saturday evening game")
+        XCTAssertEqual(name("Screen Recording 2026-11-28 at 12.30.00 AM.mov"), "Saturday night game")
+        XCTAssertEqual(name("Screen Recording 2026-11-28 at 12.30.00 PM.mov"), "Saturday afternoon game")
+    }
+
+    func testPixelNamesAreUTCTimes() {
+        // 00:05 UTC on Nov 29 is 19:05 on Saturday Nov 28 in Toronto (the tests' time zone).
+        XCTAssertEqual(name("PXL_20261129_000500123.mp4"), "Saturday evening game")
+    }
+
+    func testFileNameDatesAreGregorianWhateverThePhonesCalendar() {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = calendar.timeZone
+        XCTAssertEqual(GameName.make(fileName: "VID_20261127_134501.mp4", analyzedAt: saturdayEvening, calendar: buddhist),
+                       "Friday afternoon game")
+    }
+
+    func testNamesWithACameraLikeWordAreKept() {
+        XCTAssertEqual(name("C0042 finals.mp4"), "C0042 finals")
+        XCTAssertEqual(name("Video of the final.mov"), "Video of the final")
+        XCTAssertEqual(name("clipboard.mp4"), "Clipboard")
     }
 
     func testNamesPeopleWroteAreKeptAndReadAsWords() {
@@ -64,7 +93,7 @@ final class GameNameTests: XCTestCase {
         XCTAssertEqual(name("IMG_6001.MOV"), "Saturday morning game")
         XCTAssertEqual(name("League final.mov"), "League final")
         // A time in the file name is the recording time too, and wins.
-        XCTAssertEqual(name("PXL_20261126_073015123.mp4"), "Thursday morning game")
+        XCTAssertEqual(name("VID_20261126_073015.mp4"), "Thursday morning game")
     }
 
     func testLongNamesAreCutToTheStoredLength() {
