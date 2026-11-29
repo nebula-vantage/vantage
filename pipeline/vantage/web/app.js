@@ -2452,9 +2452,10 @@ function renderAnalysis() {
     job?.total_frames > 0
       ? `${Number(job.frames_done || 0).toLocaleString()} / ${Number(job.total_frames).toLocaleString()} frames`
       : "";
+  const timeLeft = analysis.uploading ? "" : analysisTimeLeft(job);
   $("analysis-job-detail").textContent = analysis.uploading
     ? "Keep this tab open until the upload finishes."
-    : [job?.stage, frames].filter(Boolean).join(" · ");
+    : [job?.stage, frames, timeLeft].filter(Boolean).join(" · ");
   $("analysis-cancel").hidden = !analysis.uploading && (!job || terminal);
   $("analysis-cancel").textContent = analysis.uploading
     ? "Cancel upload"
@@ -2483,7 +2484,7 @@ function renderAnalysis() {
   $("analysis-banner-title").textContent = analysisStageLabel();
   $("analysis-banner-copy").textContent = analysis.uploading
     ? analysis.uploadName
-    : job?.name || "";
+    : [job?.name, timeLeft].filter(Boolean).join(" · ");
   $("analysis-banner-open").textContent =
     job?.status === "completed"
       ? "View results"
@@ -2545,6 +2546,36 @@ function acceptAnalysisJob(job, autoOpen = true) {
   } else if (!analysisTerminal(job) && job.status !== "awaiting_calibration") {
     scheduleAnalysisPoll();
   }
+}
+// Time left, from how fast the current step has gone over the last 20 seconds of progress.
+// Detecting is followed by drawing the overlays into the video, which takes about RENDER_SHARE
+// of the detecting time per frame (a 10-minute game on a Mac mini: 4.3 min detecting, 1.3 min
+// rendering), so its estimate includes that step too.
+const RENDER_SHARE = 0.3;
+const analysisPace = { key: "", samples: [] };
+function analysisTimeLeft(job) {
+  const stage = job?.stage || "";
+  const measured = /^(detect|render)/i.test(stage) && job.total_frames > 0;
+  const key = measured ? `${job.id}:${stage}` : "";
+  if (key !== analysisPace.key) {
+    analysisPace.key = key;
+    analysisPace.samples = [];
+  }
+  if (!measured) return "";
+  const now = performance.now();
+  const samples = analysisPace.samples;
+  const done = Number(job.frames_done) || 0;
+  if (!samples.length || samples[samples.length - 1][1] !== done) samples.push([now, done]);
+  while (samples.length > 2 && now - samples[0][0] > 20000) samples.shift();
+  const [startTime, startFrames] = samples[0];
+  const [lastTime, lastFrames] = samples[samples.length - 1];
+  // Wait for a few seconds of steady progress before promising anything.
+  if (lastTime - startTime < 4000 || lastFrames <= startFrames) return "";
+  const perSecond = (lastFrames - startFrames) / ((lastTime - startTime) / 1000);
+  let seconds = (job.total_frames - done) / perSecond;
+  if (/^detect/i.test(stage)) seconds += (job.total_frames / perSecond) * RENDER_SHARE;
+  if (seconds < 50) return "less than a minute left";
+  return `about ${Math.round(seconds / 60)} min left`;
 }
 function scheduleAnalysisPoll(delay = 1200) {
   clearTimeout(analysis.pollTimer);
