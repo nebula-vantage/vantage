@@ -2592,7 +2592,10 @@ function acceptAnalysisJob(job, autoOpen = true) {
   analysis.error = "";
   analysis.connectionError = false;
   if (analysisTerminal(job)) analysis.cancelling = false;
-  rememberAnalysisJob(job.id);
+  // Remember only an analysis that's still going, so a reload can reconnect to it. A finished one
+  // is in the library; remembering it meant that after Vantage restarted (the jobs live in its
+  // memory), the next upload opened on a red "no longer available" error about it.
+  rememberAnalysisJob(analysisTerminal(job) ? null : job.id);
   if (job.status === "awaiting_calibration" && analysis.previewId !== job.id) {
     analysis.previewId = job.id;
     analysis.previewReady = false;
@@ -2661,7 +2664,7 @@ async function pollAnalysisJob() {
     if (error.status === 404) {
       analysis.job = null;
       analysis.error =
-        "This analysis job is no longer available. Completed sessions remain in Your sessions; upload the video again if it did not finish.";
+        "This analysis stopped, most likely because Vantage restarted. Finished games are in Your games; upload the video again to analyze it.";
       analysis.connectionError = false;
       rememberAnalysisJob(null);
     } else {
