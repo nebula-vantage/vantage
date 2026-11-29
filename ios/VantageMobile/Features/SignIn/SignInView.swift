@@ -74,6 +74,7 @@ struct SignInView: View {
                 if let formError { FormErrorBanner(formError).id(Anchor.banner) }
                 FormField("Email", error: emailError, focus: $focus, equals: .email) {
                     TextField("Email", text: $email, prompt: .prompt("you@example.com"))
+                        .accessibilityLabel("Email")
                         .textContentType(.username)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)
