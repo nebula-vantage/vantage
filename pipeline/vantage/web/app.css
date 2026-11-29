@@ -982,6 +982,12 @@ polyline.calibration-outline { fill: none; }
   .replay-playback { gap: 10px; }
   .replay-play { width: 40px; height: 40px; }
 }
+/* On touch screens the replay's camera views, toggles and rally buttons are 44 px tall, as the
+   coach's chips are, rather than 30-32 px. */
+@media (pointer: coarse) {
+  .replay-views button, .replay-toggle, .replay-small { min-height: 44px; }
+  .replay-play { width: 44px; height: 44px; }
+}
 
 /* Brand, sign-in and account. The sign-in screens, account screen and copy match the iPhone
    app's (docs/app-experience.md): brand panel plus form card, stacked on phones. */
