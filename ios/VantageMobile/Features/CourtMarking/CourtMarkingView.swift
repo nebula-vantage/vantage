@@ -161,6 +161,10 @@ struct CourtMarkingView: View {
         }
         .aspectRatio(aspect, contentMode: .fit)
         .clipShape(.rect(cornerRadius: Theme.Radius.card, style: .continuous))
+        // A portrait video's frame would run under the floating Measure button, hiding the near
+        // corners: no taller than `markingFrame`, narrower instead, centred.
+        .frame(maxWidth: Theme.Size.markingFrame * aspect)
+        .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Video frame for marking the court")
         .accessibilityValue("\(corners.count) of 4 corners marked")

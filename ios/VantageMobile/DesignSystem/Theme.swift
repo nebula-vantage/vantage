@@ -219,6 +219,9 @@ enum Theme {
         static let zoneBar: CGFloat = 8
         /// Height of a filter chip (Landing spots).
         static let chip: CGFloat = 36
+        /// The tallest the court marking frame gets (portrait videos), so it stays above the
+        /// floating Measure button.
+        static let markingFrame: CGFloat = 430
         /// The initials button in the Games header, and the Account screen's header, as on the web
         /// at phone width (44px and 64px).
         static let avatar: CGFloat = 44
