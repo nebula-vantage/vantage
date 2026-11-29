@@ -29,6 +29,8 @@ const state = {
   videoURL: null,
   hasVideo: false,
   pendingSeek: null,
+  // Where the 3D replay starts when Review opens it for a game without video (replayMoment).
+  replayStartAt: null,
   completed: new Set(),
 };
 // The AI video coach belongs to saved games only. Its status is server-owned; the
@@ -512,7 +514,7 @@ function applyAppLayout() {
   globalThis.VantageReplay?.sync({
     active: replaying,
     session: ready ? state.session : null,
-    startAt: $("session-video").currentTime || 0,
+    startAt: state.replayStartAt ?? ($("session-video").currentTime || 0),
   });
 }
 
@@ -744,6 +746,14 @@ function qualityForGame() {
 function render() {
   const { session, report } = state;
   $("sample-note").hidden = !session.is_demo;
+  // The sample's footage is synthetic, so no video matches it: its card opens the 3D replay instead.
+  const sample = session.id === "demo";
+  $("video-button").hidden = sample;
+  $("video-attach-trigger").setAttribute(
+    "aria-label",
+    sample ? "Watch the sample game in the 3D replay" : "Add matching video to review this session",
+  );
+  $("video-empty-copy").textContent = sample ? "Watch it in 3D" : "Add matching video";
   $("video-duration").textContent = `${time(session.stats.video?.duration_s)} analysis`;
   $("video-coverage").textContent = `${percent(qualityForGame().coverage)} of frames observed`;
   document.querySelectorAll("[data-focus]").forEach((button) => {
@@ -922,7 +932,9 @@ function renderMoments() {
           );
           button.title = state.hasVideo
             ? "Play this moment"
-            : "Attach video to review this moment";
+            : replaysWithoutVideo()
+              ? "Show this moment in the 3D replay"
+              : "Attach video to review this moment";
           button.addEventListener("click", () => reviewMoment(moment));
           row.append(
             element("span", "moment-time", time(moment.start_s)),
@@ -1282,7 +1294,39 @@ function seekVideo(moment) {
   });
 }
 
+// Without its recording, a game can still show a moment in the 3D replay, which rebuilds the play
+// from the analysis: the sample game has no video at all, so asking for "the video used for this
+// analysis" sent people to a file picker for a video that doesn't exist. Imported analyses have
+// neither a recording nor a replay, so they still ask for the video.
+function replaysWithoutVideo() {
+  return Boolean(state.session) && !state.hasVideo && !state.session.is_temporary;
+}
+
+async function replayMoment(moment) {
+  const start = Math.max(0, number(moment.start_s));
+  const id = state.session.id;
+  state.replayStartAt = start;
+  await navigate(gamePath(id, "replay"));
+  state.replayStartAt = null;
+  // A replay opened for the first time starts at `start` once it's built; one already built
+  // seeks there now. Either way, the moment plays.
+  const replay = globalThis.VantageReplay;
+  const deadline = performance.now() + 15000;
+  while (replay && !replay.ready() && performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  // Only in this game's replay: someone may have opened another game while it was building.
+  const route = readRoute();
+  if (!replay?.ready() || route.tab !== "replay" || route.id !== id) return;
+  replay.seek(start);
+  replay.play(true);
+}
+
 function reviewMoment(moment) {
+  if (replaysWithoutVideo()) {
+    void replayMoment(moment);
+    return;
+  }
   $("playback").scrollIntoView({ behavior: "smooth", block: "start" });
   state.pendingSeek = moment;
   if (!state.hasVideo) {
@@ -2270,9 +2314,10 @@ for (const type of ["loadedmetadata", "timeupdate", "seeked", "emptied"]) {
   $("session-video").addEventListener(type, renderMomentControls);
 }
 $("video-button").addEventListener("click", () => $("video-file").click());
-$("video-attach-trigger").addEventListener("click", () =>
-  $("video-file").click(),
-);
+$("video-attach-trigger").addEventListener("click", () => {
+  if (state.session?.id === "demo") void navigate(gamePath("demo", "replay"));
+  else $("video-file").click();
+});
 $("video-file").addEventListener("change", (event) => {
   const file = event.target.files[0];
   event.target.value = "";

@@ -61,6 +61,10 @@ Signed in    Games           Home: upload a video, open a game
   import, `PICKLEBALL · SYNTHETIC FOOTAGE` for the sample, whose title already says "Sample
   game"), then the game's name as the page title. The web adds the Overview · 3D replay ·
   Coaching tabs beneath it.
+- **Review** on a game's moments plays that moment in its video. A game without a video, such as
+  the sample, shows it in the 3D replay instead (web); the sample's video card reads "Watch it in
+  3D" and opens the replay, since no video matches synthetic footage. Imported analyses, which
+  have no replay, still ask for their video.
 - Developer tools such as debug playback appear in debug builds only.
 
 ## Accounts
