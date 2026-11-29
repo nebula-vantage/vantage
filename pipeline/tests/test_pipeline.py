@@ -30,6 +30,20 @@ class FakeDetector:
         )
 
 
+class CrowdDetector(FakeDetector):
+    """A player on a small court in mid-frame, plus a spectator off to the side."""
+
+    def process(self, frame, index, time_s):
+        return FrameRecord(
+            index,
+            time_s,
+            players=[
+                Detection((150, 100, 170, 140), 0.9, 7, 0),
+                Detection((10, 110, 30, 150), 0.9, 9, 0),
+            ],
+        )
+
+
 class EmptyDetector(FakeDetector):
     def process(self, frame, index, time_s):
         return FrameRecord(index, time_s)
@@ -76,6 +90,17 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(any(event["type"] == "bounce_candidate" for event in events))
         self.assertIsNotNone(cv2.imread(str(self.output / "landing_heatmap.png")))
         self.assertEqual(result["landing_heatmap"]["included_candidates"], 1)
+
+    def test_people_off_the_court_are_not_recorded_as_players(self):
+        corners = [[120, 160], [200, 160], [190, 100], [130, 100]]
+        h = compute_homography(corners, 320, 240, self.cfg)
+        save_calibration(self.output, h, corners, 320, 240)
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=CrowdDetector)
+        rows = [
+            json.loads(line) for line in (self.output / "tracks.jsonl").read_text().splitlines()
+        ]
+        self.assertEqual(len(rows), 60)
+        self.assertEqual({p["track_id"] for row in rows for p in row["players"]}, {7})
 
     def test_mov_input_is_converted_once_and_reused(self):
         mov = self.root / "phone.mov"

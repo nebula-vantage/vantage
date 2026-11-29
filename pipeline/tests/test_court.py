@@ -4,7 +4,13 @@ from pathlib import Path
 
 import numpy as np
 from helpers import settings
-from vantage.court import compute_homography, load_calibration, project, save_calibration
+from vantage.court import (
+    compute_homography,
+    load_calibration,
+    project,
+    save_calibration,
+    stands_near_court,
+)
 
 
 class CourtTests(unittest.TestCase):
@@ -42,3 +48,22 @@ class CourtTests(unittest.TestCase):
 
     def test_horizon_returns_none(self):
         self.assertIsNone(project((1, 0), np.array([[1, 0, 0], [0, 1, 0], [0, 1, 0]])))
+
+    def test_people_count_as_players_only_on_or_beside_the_court(self):
+        h = compute_homography(self.corners, 320, 240, self.cfg)
+        to_image = np.linalg.inv(h)
+
+        def standing_at(x_m, y_m):
+            feet_x, feet_y = project((x_m, y_m), to_image)
+            return (feet_x - 8, feet_y - 40, feet_x + 8, feet_y)
+
+        # Margins (config replay.player_*_margin_m): 1.5 m past a sideline, 2.5 m behind a baseline.
+        for x_m, y_m in ((3.05, 6.7), (-1.0, 5.0), (7.4, 9.0), (3.0, -2.0), (1.0, 15.5)):
+            with self.subTest(court_point=(x_m, y_m)):
+                self.assertTrue(stands_near_court(standing_at(x_m, y_m), h, self.cfg))
+        for x_m, y_m in ((-2.0, 5.0), (8.5, 10.0), (3.0, -3.0), (3.0, 16.5), (-6.0, 20.0)):
+            with self.subTest(court_point=(x_m, y_m)):
+                self.assertFalse(stands_near_court(standing_at(x_m, y_m), h, self.cfg))
+        # Feet at the homography's horizon can't be placed on the court at all.
+        horizon = np.array([[1, 0, 0], [0, 1, 0], [0, 1, 0]], dtype=float)
+        self.assertFalse(stands_near_court((0, -10, 2, 0), horizon, self.cfg))

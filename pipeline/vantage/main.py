@@ -56,7 +56,7 @@ def run_pipeline(
         import cv2
 
         from vantage.ball_physics import build_trajectory, detect_bounces
-        from vantage.court import calibrate
+        from vantage.court import calibrate, stands_near_court
         from vantage.detector import Detector
         from vantage.heatmap import render_landing_heatmap
         from vantage.motion_stream import MotionStream
@@ -137,6 +137,14 @@ def run_pipeline(
             with (staging / "tracks.jsonl").open("w") as stream:
 
                 def write_record(record):
+                    # Only people on or beside the court are players; spectators, line judges
+                    # and the next court's players would otherwise be boxed, counted and
+                    # tracked like them.
+                    record.players = [
+                        player
+                        for player in record.players
+                        if stands_near_court(player.box, homography, config)
+                    ]
                     stream.write(json.dumps(record.to_dict(), allow_nan=False) + "\n")
                     emit(motion.update(record))
 
