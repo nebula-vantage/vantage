@@ -36,6 +36,9 @@ from vantage.video_input import prepare_video
 MAX_UPLOAD_BYTES = 4 * 1024**3
 MAX_DURATION_S = 20 * 60
 MAX_FRAMES = 72_000
+# Jobs live in this server's memory and never resume after a restart, so an upload folder last
+# touched this long ago belongs to a server that stopped (killed, crashed or restarted mid-job).
+STALE_UPLOAD_S = 12 * 60 * 60
 MAX_PIXELS = 4096 * 2160
 MAX_ACTIVE_JOBS = 8
 MAX_JOBS = 20
@@ -173,6 +176,7 @@ class AnalysisJobs:
         self._lock = threading.RLock()
         self._tasks = queue.Queue()
         self._closed = False
+        self._remove_stale_uploads()
         self._worker = threading.Thread(target=self._work, name="vantage-analysis", daemon=True)
         self._worker.start()
 
@@ -389,6 +393,30 @@ class AnalysisJobs:
 
     def _cleanup(self, job):
         shutil.rmtree(job.directory, ignore_errors=True)
+
+    def _remove_stale_uploads(self):
+        """Delete upload folders a stopped server left behind: each holds a copy of a video (up to
+        MAX_UPLOAD_BYTES) that nothing will use again. Recent ones are left alone, so a second
+        server on the same library can't delete a job that's still running."""
+        if not self.uploads.is_dir() or self.uploads.is_symlink():
+            return
+        cutoff = time.time() - STALE_UPLOAD_S
+        try:
+            folders = list(self.uploads.iterdir())
+        except OSError:  # An unreadable folder (made by another user) mustn't stop the server.
+            return
+        for folder in folders:
+            try:
+                if folder.is_symlink() or not folder.is_dir():
+                    continue
+                touched = max(
+                    [folder.stat().st_mtime]
+                    + [entry.stat().st_mtime for entry in folder.iterdir() if entry.is_file()]
+                )
+                if touched < cutoff:
+                    shutil.rmtree(folder, ignore_errors=True)
+            except OSError:
+                continue
 
     def _work(self):
         while True:
