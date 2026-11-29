@@ -222,6 +222,8 @@ enum Theme {
         /// The tallest the court marking frame gets (portrait videos), so it stays above the
         /// floating Measure button.
         static let markingFrame: CGFloat = 430
+        /// The same held sideways (compact height), where the screen is about 400 pt tall.
+        static let markingFrameCompact: CGFloat = 240
         /// The initials button in the Games header, and the Account screen's header, as on the web
         /// at phone width (44px and 64px).
         static let avatar: CGFloat = 44

@@ -17,6 +17,7 @@ struct CourtMarkingView: View {
     let onSave: (CourtCalibration) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var frame: CGImage?
     @State private var frameError: String?
     @State private var corners: [PixelPoint] = []
@@ -70,8 +71,14 @@ struct CourtMarkingView: View {
                         dismiss()
                     }
                 }
+                // Held sideways there's no room for a bar over the frame: the action moves up here.
+                if verticalSizeClass == .compact {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(saveTitle, action: save).disabled(!canSave)
+                    }
+                }
             }
-            .modifier(BottomBar { saveBar })
+            .modifier(BottomBar(shown: verticalSizeClass != .compact) { saveBar })
         }
         .task { await loadDuration() }
         .task(id: frameTime) { await loadFrame(at: frameTime) }
@@ -161,9 +168,10 @@ struct CourtMarkingView: View {
         }
         .aspectRatio(aspect, contentMode: .fit)
         .clipShape(.rect(cornerRadius: Theme.Radius.card, style: .continuous))
-        // A portrait video's frame would run under the floating Measure button, hiding the near
-        // corners: no taller than `markingFrame`, narrower instead, centred.
-        .frame(maxWidth: Theme.Size.markingFrame * aspect)
+        // A portrait video's frame, or any frame held sideways, would run under the floating
+        // Measure button: no taller than fits above it, narrower instead, centred.
+        .frame(maxWidth: (verticalSizeClass == .compact ? Theme.Size.markingFrameCompact : Theme.Size.markingFrame)
+               * aspect)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Video frame for marking the court")
@@ -265,19 +273,24 @@ struct CourtMarkingView: View {
         }
     }
 
+    private var saveTitle: String { initial == nil ? "Measure the game" : "Save corners" }
+    private var canSave: Bool { corners.count == 4 && issue == nil && frame != nil }
+
+    private func save() {
+        onSave(calibration)
+        dismiss()
+    }
+
     /// The one action, floating over the frame in prominent glass on iOS 26 (on a bar before).
     private var saveBar: some View {
-        Button {
-            onSave(calibration)
-            dismiss()
-        } label: {
-            Text(initial == nil ? "Measure the game" : "Save corners")
+        Button(action: save) {
+            Text(saveTitle)
                 .font(Theme.Fonts.button)
                 .frame(maxWidth: .infinity, minHeight: Theme.Size.primaryButton - 2 * Theme.Spacing.s)
         }
         .glassButton(prominent: true)
         .controlSize(.large)
-        .disabled(corners.count < 4 || issue != nil || frame == nil)
+        .disabled(!canSave)
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.vertical, Theme.Spacing.s)
     }
@@ -419,10 +432,13 @@ struct MiniCourt: View {
 /// The bottom action: in the scroll view's glass edge (`safeAreaBar`, iOS 26), so the content
 /// blurs softly under it; on a material bar before.
 private struct BottomBar<Bar: View>: ViewModifier {
+    var shown = true
     @ViewBuilder var bar: Bar
 
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if !shown {
+            content
+        } else if #available(iOS 26.0, *) {
             content.safeAreaBar(edge: .bottom) { bar }
         } else {
             content.safeAreaInset(edge: .bottom) { bar.background(.bar) }
