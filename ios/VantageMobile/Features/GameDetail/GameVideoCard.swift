@@ -3,12 +3,16 @@ import VantageKit
 
 /// The game's video with the detection overlays, in a rounded card: tap it to play or pause, or
 /// use the row under it to scrub, see the time and slow it down for a closer look. The
-/// ball-tracked trust signal is a badge on the video.
+/// ball-tracked trust signal is a badge on the video. With the court marked, only people on or
+/// beside the court are boxed, as on the web: spectators and line judges aren't players.
 struct GameVideoCard: View {
     let run: AnalysisRun
     let videoURL: URL
     let detectionsURL: URL
     let trackedFraction: Double?
+    var court: CourtCalibration? = nil
+    /// Set by the screen to play from a moment (a rally, a landing spot).
+    var seek: VideoSeek? = nil
 
     /// Created once in `.task`, not in `init`: the parent rebuilds this view often (toggle taps,
     /// import progress), and each init would otherwise build and drop a whole AVPlayer.
@@ -32,9 +36,14 @@ struct GameVideoCard: View {
         .background(Theme.Colors.videoBackground)
         .clipShape(.rect(cornerRadius: Theme.Radius.card, style: .continuous))
         .modifier(FitsScreenHeight(enabled: verticalSizeClass == .compact))
-        .task {
+        .task(id: court) {
             if controller == nil { controller = PlaybackController(url: videoURL) }
             await loadTimeline()
+        }
+        .onChange(of: seek) { _, request in
+            guard let request, let controller else { return }
+            controller.seek(to: request.time)
+            if !controller.isPlaying { controller.togglePlay() }
         }
         // Pause only: the screen comes back after debug playback, so the controller must stay live.
         .onDisappear { controller?.player.pause() }
@@ -140,13 +149,30 @@ struct GameVideoCard: View {
     }
 
     private func loadTimeline() async {
-        guard timeline == nil else { return }
         let url = detectionsURL
+        let court = court
         // Without detections the video still plays, just without overlays.
         timeline = try? await Task.detached(priority: .userInitiated) {
-            try DetectionTimeline(contentsOf: url)
+            var frames = try DetectionTimeline.load(url)
+            if let court, let homography = try? CourtHomography(calibration: court) {
+                frames = frames.map { frame in
+                    FrameDetections(timeSeconds: frame.timeSeconds, width: frame.width, height: frame.height,
+                                    inferenceMilliseconds: frame.inferenceMilliseconds,
+                                    detections: frame.detections.filter {
+                                        $0.classID != DetectionClass.player || homography.standsNearCourt(box: $0.box)
+                                    })
+                }
+            }
+            return DetectionTimeline(frames: frames)
         }.value
     }
+}
+
+/// A request to play the video from a moment; a new one each time, so the same moment can be
+/// asked for twice.
+struct VideoSeek: Equatable {
+    let id = UUID()
+    let time: Double
 }
 
 /// Held sideways, a full-width video is taller than the screen, putting Play and the badges below

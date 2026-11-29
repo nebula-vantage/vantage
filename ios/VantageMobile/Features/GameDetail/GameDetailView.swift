@@ -1,44 +1,69 @@
 import SwiftUI
 import VantageKit
 
-/// One analyzed game: the video with overlays, then its stats. Stats come from `stats.json`;
-/// until the engine writes it, the screen shows what this iPhone measured (the ball-tracked
-/// share) and says where rallies, speeds and bounces come from, rather than tiles of "—".
+/// One analyzed game, as the web's Overview: the video with overlays, then the game's stats
+/// (`stats.json`), where the ball landed, its rallies and what the estimates can't say. An
+/// iPhone analysis gets its stats once the court's corners are marked (`CourtMarkingView`, when
+/// the video is imported or later from here): they're measured on this iPhone from the saved
+/// detections. Until then the screen says what marking the court adds, rather than tiles of "—".
 /// Without a run it shows the sample game (`SampleGame`): its stats, and no video.
 struct GameDetailView: View {
     let run: AnalysisRun?
     let store: RunStore
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var markingCourt = false
+    @State private var seek: VideoSeek?
 
     var body: some View {
         let stats = run.map { store.stats(for: $0) } ?? SampleGame.stats
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                header
-                if let run {
-                    GameVideoCard(run: run, videoURL: store.videoURL(for: run),
-                                  detectionsURL: store.detectionsURL(for: run),
-                                  trackedFraction: run.ballTrackedFraction(with: stats))
-                } else {
-                    SampleVideoCard(stats: stats)
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                    header
+                    if let run {
+                        GameVideoCard(run: run, videoURL: store.videoURL(for: run),
+                                      detectionsURL: store.detectionsURL(for: run),
+                                      trackedFraction: run.ballTrackedFraction(with: stats),
+                                      court: store.court(for: run), seek: seek)
+                            .id(Self.videoID)
+                    } else {
+                        SampleVideoCard(stats: stats)
+                    }
+                    if let run, store.measuring.contains(run.id) {
+                        measuring
+                    } else if let stats {
+                        let watch: ((Double) -> Void)? = run == nil ? nil : { time in
+                            seek = VideoSeek(time: time)
+                            withAnimation { scroller.scrollTo(Self.videoID, anchor: .top) }
+                        }
+                        gameSection(stats)
+                        LandingSpotsCard(bounces: stats.measured?.inOutCalls ?? [], watch: watch)
+                        if let positions = run.map({ store.positions(for: $0) }) ?? CourtPositions.sample {
+                            PositionsCard(positions: positions)
+                        }
+                        RalliesCard(rallies: stats.measured?.rallies ?? [], watch: watch)
+                        estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
+                    } else {
+                        markCourtCard
+                    }
                 }
-                if let stats {
-                    matchSection(stats)
-                    bouncesSection(stats)
-                    notes(stats.quality.warnings)
-                } else {
-                    measuredOnPhone
-                }
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.bottom, Theme.Spacing.xl)
             }
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.bottom, Theme.Spacing.xl)
         }
         .background(Theme.Colors.background)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
-        .modifier(GameMenu(run: run, store: store))
+        .modifier(GameMenu(run: run, store: store, markCourt: run == nil ? nil : { markingCourt = true }))
+        .sheet(isPresented: $markingCourt) {
+            if let run {
+                CourtMarkingView(video: store.videoURL(for: run), initial: store.court(for: run)) { court in
+                    Task { await store.saveCourt(court, for: run.id) }
+                }
+            }
+        }
         #if DEBUG
         .toolbar {
             // Developer tool: debug builds only, for games with a video.
@@ -52,6 +77,8 @@ struct GameDetailView: View {
         }
         #endif
     }
+
+    private static let videoID = "video"
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -68,89 +95,118 @@ struct GameDetailView: View {
     /// The name as the library has it now, so a rename from the More menu shows at once.
     private var title: String { run.map { store.latest($0).title } ?? SampleGame.title }
 
-    /// An analysis made on this iPhone finds the players and the ball (the video card shows its
-    /// length and the share of frames with the ball tracked), not rallies, speeds or bounces:
-    /// those need the court mapped, which the desktop app's analysis does. Per-player stats, and
-    /// the You/Opponent switch in `PlayerToggle`, wait on telling players apart.
-    private var measuredOnPhone: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Match stats").monoLabel()
-            Text("Rallies, shots, ball speed and in/out calls aren't measured on iPhone yet. The desktop "
-                 + "app measures them from the same video.")
-                .font(Theme.Fonts.body)
+    /// The web's four game tiles, with its captions, then the rally lengths.
+    private func gameSection(_ stats: GameStats) -> some View {
+        let measured = stats.measured
+        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Text("Game · both sides").monoLabel()
+            grid([
+                StatTile(label: "Estimated rallies", value: Format.count(measured?.rallyCount),
+                         caption: "Grouped by ball loss or inactivity"),
+                StatTile(label: "Net crossings", value: Format.count(measured?.shotCount),
+                         caption: "Supported projected crossings"),
+                StatTile(label: "Ball observed",
+                         value: Format.percent(run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage),
+                         caption: "Share of frames with ball evidence"),
+                StatTile(label: "Projected speed", value: Format.speed(measured?.avgBallSpeedKmh), unit: Format.kmh,
+                         caption: "Court-plane estimate"),
+            ], columns: 2)
+            grid([
+                StatTile(label: "Avg rally", value: Format.decimal(measured?.averageShotsPerRally), unit: "shots"),
+                StatTile(label: "Longest rally", value: Format.count(measured?.longestRally), unit: "shots"),
+            ], columns: 2)
+            if measured == nil {
+                // Every tile reads "—": say why where it's seen, not only under About these estimates.
+                Text(stats.quality.status.note)
+                    .font(Theme.Fonts.callout)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// What marking the court adds, before it's marked.
+    private var markCourtCard: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            HStack(alignment: .top, spacing: Theme.Spacing.m) {
+                MiniCourt(states: [.active, .pending, .pending, .pending])
+                    .frame(width: 72, height: 44)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Mark the court to measure this game")
+                        .font(Theme.Fonts.headline)
+                        .foregroundStyle(Theme.Colors.ink)
+                    Text("Touch its four outer corners on a frame of the video. This iPhone then measures rallies, "
+                         + "net crossings, ball speed and where the ball landed, and stops boxing spectators.")
+                        .font(Theme.Fonts.callout)
+                        .foregroundStyle(Theme.Colors.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button("Mark the court") { markingCourt = true }
+                .buttonStyle(PrimaryButtonStyle())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private var measuring: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            ProgressView()
+            Text("Measuring rallies, shots and landing spots on this iPhone…")
+                .font(Theme.Fonts.callout)
                 .foregroundStyle(Theme.Colors.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
         .accessibilityElement(children: .combine)
     }
 
-    private func matchSection(_ stats: GameStats?) -> some View {
-        let measured = stats?.measured
-        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Match · both players").monoLabel()
-            grid([
-                StatTile(label: "Rallies", value: Format.count(measured?.rallyCount)),
-                StatTile(label: "Avg rally", value: Format.decimal(measured?.averageShotsPerRally), unit: "shots"),
-                StatTile(label: "Longest", value: Format.count(measured?.longestRally), unit: "shots"),
-                StatTile(label: "Shots", value: Format.count(measured?.shotCount)),
-                StatTile(label: "Avg speed", value: Format.speed(stats?.avgBallSpeedKmh), unit: Format.kmh),
-                StatTile(label: "Tracked",
-                         value: Format.percent(run?.ballTrackedFraction(with: stats) ?? stats?.quality.ballDetectionCoverage),
-                         unit: "of frames"),
-            ], columns: 3)
-        }
-    }
-
-    private func bouncesSection(_ stats: GameStats?) -> some View {
-        let measured = stats?.measured
-        let bounces: [Bounce] = stats?.inOutCalls ?? []
-        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Bounces").monoLabel()
-            grid([
-                StatTile(label: "In", value: Format.count(measured?.inCount)),
-                StatTile(label: "Out", value: Format.count(measured?.outCount)),
-            ], columns: 2)
-            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                CourtDiagram(court: .pickleball) { geometry in
-                    ForEach(Array(bounces.enumerated()), id: \.offset) { _, bounce in
-                        LandingDot(call: bounce.call, uncertain: bounce.nearBoundary)
-                            .position(geometry.point(bounce.court))
+    /// The analysis's caveats, folded away as the web's "About these estimates": how much evidence
+    /// there was and what that means, what ball coverage says, the warnings, and what the analysis
+    /// never claims.
+    private func estimates(_ stats: GameStats, coverage: Double?) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                Text(stats.quality.status.note)
+                    .font(Theme.Fonts.callout)
+                    .foregroundStyle(Theme.Colors.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(Format.percent(coverage)) of video frames have an observed ball. Coverage describes "
+                     + "visibility, not the accuracy of a shot or bounce call.")
+                    .font(Theme.Fonts.callout)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(stats.quality.warnings, id: \.self) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                        Circle().fill(Theme.Colors.inkSecondary).frame(width: 4, height: 4)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                        Text(line)
+                            .font(Theme.Fonts.callout)
+                            .foregroundStyle(Theme.Colors.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .frame(maxWidth: Theme.Size.courtMaxWidth)
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Landing spots")
-                .accessibilityValue(measured.map { "\($0.inCount) in, \($0.outCount) out" } ?? "Not measured")
-                HStack(spacing: Theme.Spacing.l) {
-                    legendItem("In") { LandingDot(call: .inBounds, uncertain: false) }
-                    legendItem("Out") { LandingDot(call: .out, uncertain: false) }
-                    legendItem("Close call") { LandingDot(call: .inBounds, uncertain: true) }
-                }
-                .accessibilityHidden(true)
+                Text("Estimates across both sides. The analysis doesn't identify anyone, diagnose technique, "
+                     + "or establish official points and errors.")
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, Theme.Spacing.xs)
             }
-            .card()
-        }
-    }
-
-    @ViewBuilder
-    private func notes(_ lines: [String]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            ForEach(lines, id: \.self) { line in
-                Text(line)
-                    .font(Theme.Fonts.callout)
+            .padding(.top, Theme.Spacing.s)
+        } label: {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                Text("About these estimates")
+                    .font(Theme.Fonts.headline)
+                    .foregroundStyle(Theme.Colors.ink)
+                Text(stats.quality.status.label)
+                    .font(Theme.Fonts.footnote)
                     .foregroundStyle(Theme.Colors.inkSecondary)
             }
         }
-    }
-
-    private func legendItem(_ title: String, @ViewBuilder mark: () -> some View) -> some View {
-        HStack(spacing: Theme.Spacing.xs) {
-            mark()
-            Text(title).font(Theme.Fonts.callout).foregroundStyle(Theme.Colors.inkSecondary)
-        }
+        .tint(Theme.Colors.inkSecondary)
+        .card()
     }
 
     /// Tiles in rows of `columns` sharing a height; one per row at accessibility text sizes.
@@ -167,34 +223,4 @@ struct GameDetailView: View {
             }
         }
     }
-}
-
-/// A bounce on the court diagram: filled when in, a ring when out, half-filled when it's a close
-/// call either way.
-private struct LandingDot: View {
-    let call: Bounce.Call
-    let uncertain: Bool
-
-    private var fill: Color {
-        if uncertain { return Theme.Colors.accentMuted }
-        return call == .inBounds ? Theme.Colors.accent : Theme.Colors.surface
-    }
-
-    var body: some View {
-        Circle()
-            .fill(fill)
-            .stroke(Theme.Colors.accent, lineWidth: Theme.Size.markStroke)
-            .frame(width: Theme.Size.landingDot, height: Theme.Size.landingDot)
-    }
-}
-
-#Preview {
-    HStack(spacing: Theme.Spacing.l) {
-        LandingDot(call: .inBounds, uncertain: false)
-        LandingDot(call: .out, uncertain: false)
-        LandingDot(call: .inBounds, uncertain: true)
-        LandingDot(call: .out, uncertain: true)
-    }
-    .padding(Theme.Spacing.l)
-    .background(Theme.Colors.courtSurface)
 }

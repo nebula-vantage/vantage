@@ -2,11 +2,14 @@ import SwiftUI
 import VantageKit
 
 /// The game screen's More menu (•••): Rename and Delete, as in a game's menu on Games (touch and
-/// hold) and in the web's game header, asking with the same alert and confirmation. Deleting goes
+/// hold) and in the web's game header, asking with the same alert and confirmation, and Mark the
+/// court (Adjust the court once marked), which measures the game on this iPhone. Deleting goes
 /// back to Games. The sample game, which has no run, has no menu.
 struct GameMenu: ViewModifier {
     let run: AnalysisRun?
     let store: RunStore
+    /// Opens court marking for this game.
+    var markCourt: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var renaming = false
@@ -19,6 +22,10 @@ struct GameMenu: ViewModifier {
                 if let run {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
+                            if let markCourt {
+                                Button(store.court(for: run) == nil ? "Mark the court" : "Adjust the court",
+                                       systemImage: "skew") { markCourt() }
+                            }
                             Button("Rename", systemImage: "pencil") {
                                 newName = store.latest(run).title
                                 renaming = true

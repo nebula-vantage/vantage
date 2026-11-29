@@ -30,6 +30,13 @@ enum Theme {
         static let accent = Color(hex: 0xE8590C)
         /// Accent at partial strength, for uncertain marks (close calls).
         static let accentMuted = Color(hex: 0xE8590C).opacity(0.4)
+        /// The accent's channels, for pictures drawn pixel by pixel (the court heat map).
+        static let accentRGB: (red: UInt8, green: UInt8, blue: UInt8) = (0xE8, 0x59, 0x0C)
+        /// Court zones by distance from the net, one hue stepped from the kitchen line (strongest
+        /// against the card) out to the baseline; checked as an ordinal ramp on the card in each mode.
+        static let zoneKitchen = Color(light: 0xC2410C, dark: 0xFDBA8C)
+        static let zoneTransition = Color(light: 0xE8590C, dark: 0xF07A3A)
+        static let zoneBaseline = Color(light: 0xF4A06A, dark: 0xB4470F)
         /// Completed steps and positive calls.
         static let positive = Color(light: 0x0F766E, dark: 0x7EE2C9)
         /// The opponent's marker; the user's is `accent`. Lighter in dark so it reads on the court.
@@ -204,6 +211,10 @@ enum Theme {
         static let courtLine: CGFloat = 2
         /// A full court is tall; this keeps it to about half a phone screen.
         static let courtMaxWidth: CGFloat = 240
+        /// The heat-map court beside each side's numbers in Where players stood.
+        static let positionsCourtWidth: CGFloat = 132
+        /// Height of a side's zone bar (kitchen line, transition, baseline).
+        static let zoneBar: CGFloat = 8
         /// The initials button in the Games header, and the Account screen's header, as on the web
         /// at phone width (44px and 64px).
         static let avatar: CGFloat = 44
