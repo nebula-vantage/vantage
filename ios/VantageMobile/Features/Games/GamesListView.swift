@@ -293,7 +293,19 @@ private struct EmptyGames: View {
                         .foregroundStyle(Theme.Colors.inkSecondary)
                 }
                 .multilineTextAlignment(.center)
-                VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            }
+            .accessibilityElement(children: .combine)
+            // Above the tips: below them it was off the first screen, so someone with no clip at
+            // hand never saw there's a sample game.
+            NavigationLink(value: GameRoute.sample) {
+                Text("Just looking around? \(Text("Explore the sample game").underline()).")
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: Theme.Size.minTouch)
+            }
+            .accessibilityLabel("Explore the sample game")
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     ForEach(Self.tips, id: \.step) { tip in
                         HStack(alignment: .top, spacing: Theme.Spacing.m) {
                             Text(tip.step)
@@ -311,20 +323,11 @@ private struct EmptyGames: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .accessibilityElement(children: .combine)
-            NavigationLink(value: GameRoute.sample) {
-                Text("Just looking around? \(Text("Explore the sample game").underline()).")
-                    .font(Theme.Fonts.footnote)
-                    .foregroundStyle(Theme.Colors.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(minHeight: Theme.Size.minTouch)
-            }
-            .accessibilityLabel("Explore the sample game")
+                .accessibilityElement(children: .combine)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.xxl)
+        .padding(.vertical, Theme.Spacing.xl)
         .frame(maxWidth: .infinity)
         .background(Theme.Colors.surfaceFaint, in: shape)
         .overlay {
