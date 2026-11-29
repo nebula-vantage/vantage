@@ -3487,6 +3487,9 @@ async function cancelVideoAnalysis() {
   }
   const id = analysis.job?.id;
   if (!id || analysisTerminal()) return;
+  // Before Run analysis there's nothing to show for a cancelled job, so the panel just closes
+  // (its close handler forgets the job) instead of opening an "Analysis cancelled" page.
+  const beforeStart = analysis.job.status === "awaiting_calibration";
   invalidateAnalysisRequests();
   const generation = analysis.generation;
   analysis.actionBusy = true;
@@ -3498,6 +3501,10 @@ async function cancelVideoAnalysis() {
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
     acceptAnalysisJob(job, false);
+    if (beforeStart && job.status === "cancelled" && $("analysis-dialog").open) {
+      $("analysis-dialog").close();
+      notice("Analysis cancelled. Your video wasn’t analyzed.");
+    }
   } catch (error) {
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
