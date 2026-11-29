@@ -516,16 +516,30 @@ async function navigate(path, replace = false) {
 // tab bar moves to the top, so the tab you picked fills the screen (the header would otherwise
 // leave the 3D replay's Play button below it); elsewhere the page only moves if you had
 // scrolled past the tabs.
+const SHORT_SCREEN = window.matchMedia("(max-height: 500px)");
 function showGameTabs() {
   const tabs = $("game-tabs");
   if (!tabs || tabs.hidden) return;
   const phone = window.matchMedia("(max-width: 760px)").matches;
   // Once the tab's content has laid out: a shorter tab can pull the page up past the tabs.
   window.requestAnimationFrame(() => {
-    if (phone || tabs.getBoundingClientRect().top < 0)
+    if (SHORT_SCREEN.matches) {
+      // Sideways, the tabs stay pinned at the top (app.css): the page scrolls until the tab's
+      // own content starts just under them, so the video or the 3D court gets the rest of the
+      // screen. Scrolling back to the tabs themselves had hidden the player below them again.
+      const content = document.querySelector("#workspace .workspace-grid");
+      const gap = parseFloat(getComputedStyle(tabs).marginBottom) || 0;
+      const top = content.getBoundingClientRect().top + window.scrollY - tabs.offsetHeight - gap;
+      window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+    } else if (phone || tabs.getBoundingClientRect().top < 0) {
       tabs.scrollIntoView({ block: "start", behavior: "instant" });
+    }
   });
 }
+// Turning a phone sideways on a game brings its video or 3D court up to fill the screen.
+SHORT_SCREEN.addEventListener("change", (event) => {
+  if (event.matches && state.route?.kind === "game" && !$("workspace").hidden) showGameTabs();
+});
 
 async function applyRoute() {
   state.route = readRoute();
@@ -642,6 +656,8 @@ function applyAppLayout() {
     : `${state.reportError} Your video and measured overview are still available.`;
   $("coaching-retry").hidden = state.reportLoading;
   $("workspace").dataset.tab = ready ? route.tab : "";
+  // Which page shows, for layouts that differ by page (a game's header shrinks on a sideways phone).
+  document.body.dataset.page = home ? "games" : accountPage ? "account" : "game";
   syncLoading();
   // The replay brings its own synced copy of the recording; the main player waits.
   if (replaying) $("session-video").pause();

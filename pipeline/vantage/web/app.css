@@ -1401,9 +1401,27 @@ polyline.calibration-outline { fill: none; }
   .page-header { padding: 14px 0 16px; }
   .page-header h1 { margin-bottom: 2px; font-size: 30px; letter-spacing: -.9px; }
   .games-upload { min-height: 0; padding: 18px 24px; }
-  .video-container video { min-height: 0; max-height: calc(100dvh - 16px); }
-  html { scroll-padding-top: 8px; }
-  .replay-card { display: flex; flex-direction: column; height: calc(100dvh - 16px); min-height: 280px; }
+  /* A game's header is one line under "← Games": its name (cut short if it must be) beside the
+     export actions, without the eyebrow and the sentence under the name, which a phone held
+     sideways can't spare (they took 310 of its 402 px with the tabs, leaving 90 px of video). */
+  body[data-page="game"] .game-breadcrumb { padding-top: 10px; }
+  body[data-page="game"] .game-breadcrumb:not([hidden]) + .page-header { padding: 2px 0 10px; }
+  body[data-page="game"] .page-header { flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 16px; }
+  body[data-page="game"] .page-header > div:first-child { flex: 1 1 auto; min-width: 0; }
+  body[data-page="game"] #page-eyebrow, body[data-page="game"] #page-description { display: none; }
+  body[data-page="game"] .page-title-line { flex-wrap: nowrap; min-width: 0; }
+  body[data-page="game"] .page-title-line h1 { overflow: hidden; margin: 0; font-size: 22px; letter-spacing: -.5px; text-overflow: ellipsis; white-space: nowrap; }
+  body[data-page="game"] .export-control { flex: 0 0 auto; gap: 4px; }
+  body[data-page="game"] .export-control select { min-height: 36px; }
+  body[data-page="game"] .export-control .button { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+  /* The tabs stay pinned at the top, so switching tabs never needs the header back; the video and
+     the 3D court fit the screen under them (showGameTabs scrolls the header away). */
+  :root { --game-tabs-height: 43px; }
+  .game-tabs { position: sticky; top: 0; z-index: 6; margin-bottom: 12px; background: var(--bg); }
+  .game-tabs a { min-width: 0; padding: 10px 18px; }
+  .video-container video { min-height: 0; max-height: calc(100dvh - var(--game-tabs-height) - 20px); }
+  html { scroll-padding-top: calc(var(--game-tabs-height) + 8px); }
+  .replay-card { display: flex; flex-direction: column; height: calc(100dvh - var(--game-tabs-height) - 20px); min-height: 260px; }
   .replay-heading { padding: 8px 12px 4px 18px; }
   .replay-views button { min-height: 30px; padding: 4px 10px; }
   .replay-stage { flex: 1 1 auto; min-height: 0; }
