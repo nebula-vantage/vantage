@@ -8,7 +8,7 @@
 //
 // Sync: requestVideoFrameCallback gives the presentation time of the frame actually on screen,
 // so the drawing changes with the picture while playing at any speed, paused, or after a seek.
-// Browsers without it fall back to the playback clock, which can run a frame ahead.
+// Browsers without it fall back to the playback clock, which is often a frame off while playing.
 (() => {
   // Python's round(), which takes halves to the even neighbour: the renderer's sizes and colours.
   function pyRound(value) {
@@ -154,7 +154,18 @@
   // --- On the page: the game video, its canvas and the full-screen button -------------------
 
   function attach(video, canvas, stage, fullscreenButton) {
-    const overlay = { url: null, data: null, generation: 0, frameHandle: 0, rafHandle: 0, drawn: "" };
+    const overlay = {
+      url: null,
+      data: null,
+      generation: 0,
+      frameHandle: 0,
+      rafHandle: 0,
+      drawn: "",
+      // The frame on screen as its frame callback reported it, and the clock then.
+      presented: null,
+      presentedClock: null,
+    };
+    const followsFrames = typeof video.requestVideoFrameCallback === "function";
 
     function size() {
       const dpr = window.devicePixelRatio || 1;
@@ -195,6 +206,8 @@
 
     function onFrame(_now, metadata) {
       overlay.frameHandle = 0;
+      overlay.presented = metadata.mediaTime;
+      overlay.presentedClock = video.currentTime;
       draw(metadata.mediaTime);
       follow();
     }
@@ -202,15 +215,15 @@
     function onAnimationFrame() {
       overlay.rafHandle = 0;
       draw(video.currentTime);
-      if (!video.paused && !video.ended) follow();
+      follow();
     }
 
-    // Redraw with each new frame on screen while there's an overlay to draw.
+    // Draw each new frame as it reaches the screen, while there's (or will be) an overlay.
     function follow() {
-      if (!overlay.data) return;
-      if (typeof video.requestVideoFrameCallback === "function") {
+      if (!overlay.url) return;
+      if (followsFrames) {
         if (!overlay.frameHandle) overlay.frameHandle = video.requestVideoFrameCallback(onFrame);
-      } else if (!overlay.rafHandle && !video.paused) {
+      } else if (!overlay.rafHandle && !video.paused && !video.ended) {
         overlay.rafHandle = requestAnimationFrame(onAnimationFrame);
       }
     }
@@ -222,8 +235,17 @@
       overlay.rafHandle = 0;
     }
 
+    // Draw now, for what changed without a new frame: the layout, the overlay's data, a pause.
+    // While playing, the next frame's callback draws within a frame; the playback clock can be a
+    // frame off what's on screen, so it's only used paused, when the last frame callback isn't
+    // for the current time (a seek whose frame hasn't come yet), or where callbacks don't exist.
     function redraw() {
-      draw(video.currentTime);
+      if (!followsFrames) draw(video.currentTime);
+      else if (video.paused || video.ended) {
+        const frame = 0.5 / (overlay.data?.fps || 30);
+        const current = overlay.presented !== null && Math.abs(video.currentTime - overlay.presentedClock) < frame;
+        draw(current ? overlay.presented : video.currentTime);
+      }
       follow();
     }
 
@@ -242,6 +264,7 @@
       clear();
       if (!url) return;
       overlay.url = url;
+      follow();
       const generation = overlay.generation;
       try {
         const data = await globalThis.VantageAPI.request(url, undefined, { timeoutMs: 60_000 });
@@ -249,6 +272,7 @@
         if (data?.version !== 1 || !(data.fps > 0) || !Array.isArray(data.players)) return;
         overlay.data = data;
         canvas.hidden = false;
+        overlay.drawn = "";
         redraw();
       } catch {
         // The recording still plays, without boxes; nothing else on the page depends on them.
@@ -257,10 +281,11 @@
 
     // Seeking while paused presents one new frame, which the frame callback catches; these cover
     // the fallback and the moments a frame callback doesn't come: layout changes, a new source.
-    for (const type of ["seeked", "loadeddata", "resize", "play", "ratechange"]) {
+    for (const type of ["seeked", "loadeddata", "resize", "play", "pause", "ratechange"]) {
       video.addEventListener(type, redraw);
     }
     video.addEventListener("emptied", () => {
+      overlay.presented = null;
       overlay.drawn = "";
       draw(-1);
     });
