@@ -44,6 +44,9 @@ To analyze your footage in the browser:
 5. When analysis finishes, open the new game from Games. Its Overview plays the
    annotated video and shows measurements; **Coaching** uses the same analysis
    for review moments and a practice plan. No second upload or statistics import is required.
+   The app's videos draw player boxes, the ball's trail and bounce calls, as the iPhone app's
+   playback does; the command line's statistics panel and tracker IDs are left out, since the
+   page shows the statistics.
 
 The camera must remain fixed and the whole court must be visible. The current
 model and court dimensions are for pickleball. Uploads are limited to 4 GiB (a whole

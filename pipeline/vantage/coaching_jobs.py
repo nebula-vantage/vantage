@@ -158,6 +158,11 @@ def _pipeline_config(model: Path):
         # precision returned no boxes at all in 4 of 5 runs, while batches of 2 and 4, and of 8 at
         # 1280 px, worked in every run.
         config["detection"]["batch_size"] = 4
+    # The game page shows the statistics itself, and its 3D replay names players by court
+    # position, so the video keeps boxes, the ball's trail and bounce calls, as the iPhone app's
+    # playback does by default: no statistics panel, and no tracker IDs such as "Player 304".
+    config["visual"]["stats_panel"] = False
+    config["visual"]["track_labels"] = False
     return config
 
 
