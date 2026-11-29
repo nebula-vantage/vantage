@@ -24,7 +24,7 @@ differs.
 - **Type:** Bricolage Grotesque for headings and numbers, IBM Plex Sans for body text, and IBM
   Plex Mono capitals for eyebrows and labels.
 
-| Token | Value | Dark (web) | Web (`app.css`) | iPhone (`Theme.swift`) |
+| Token | Value | Dark | Web (`app.css`) | iPhone (`Theme.swift`) |
 | --- | --- | --- | --- | --- |
 | Background | `#F5F6F8` | `#0E1116` | `--bg` | `Colors.background` |
 | Surface | `#FFFFFF` | `#161A20` | `--surface` | `Colors.surface` |
@@ -41,13 +41,14 @@ differs.
 | Brand panel, video | `#151B22` | `#151B22` | `--video` | `Colors.videoBackground` |
 | Card radius | 18 | 18 | `--radius` | `Radius.card` |
 
-**Dark theme (web).** Blob's and Action's dark steps (page, raised surface, text) tinted with Vantage's
+**Dark theme.** Blob's and Action's dark steps (page, raised surface, text) tinted with Vantage's
 cool grey; the accent, the brand panel and the video stay the same. Body text meets WCAG AA on both
 backgrounds (secondary text 7.6:1 on the page), and the accent reaches 5.3:1, better than on white.
 In dark, the primary button is light with dark text, and a chosen segment or the current page is
 lifted a step instead. The web follows the computer's setting unless Account's **Appearance**
 (System, Light, Dark) says otherwise; `theme.js` applies it before the first paint. The iPhone app
-is light only for now.
+follows the iPhone's appearance, as iPhone apps do, so it has no Appearance setting of its own.
+`test_design_parity.py` checks both palettes.
 
 `pipeline/tests/test_design_parity.py` fails if these colours drift apart.
 

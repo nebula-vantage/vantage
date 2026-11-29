@@ -41,14 +41,14 @@ struct GameVideoCard: View {
                 if !controller.isPlaying {
                     Image(systemName: "play.fill")
                         .font(Theme.Fonts.title)
-                        .foregroundStyle(Theme.Colors.ink)
+                        .foregroundStyle(Theme.Colors.videoBackground)
                         .frame(width: Theme.Size.playButton, height: Theme.Size.playButton)
-                        .background(Theme.Colors.surface, in: .circle)
+                        .background(Theme.Colors.headingOnDark, in: .circle)
                 }
             }
             .overlay(alignment: .bottom) {
                 HStack {
-                    badge(Format.duration(run.durationSeconds), color: Theme.Colors.surface)
+                    badge(Format.duration(run.durationSeconds), color: Theme.Colors.headingOnDark)
                     Spacer(minLength: Theme.Spacing.s)
                     badge(trackedText, color: Theme.Colors.positiveOnDark)
                 }

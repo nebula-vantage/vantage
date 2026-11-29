@@ -7,6 +7,7 @@ struct AuthScreen<Form: View>: View {
     @ViewBuilder let form: Form
 
     @State private var panelHeight: CGFloat = 0
+    @Environment(\.colorScheme) private var colorScheme
     /// Whether the panel is still behind the status bar, which then draws in white.
     @State private var panelUnderStatusBar = true
 
@@ -44,16 +45,17 @@ struct AuthScreen<Form: View>: View {
             }
             .ignoresSafeArea()
         }
-        .statusBar(overPanel: panelUnderStatusBar)
+        .statusBar(overPanel: panelUnderStatusBar, page: colorScheme)
     }
 }
 
 private extension View {
-    /// White status bar text over the panel, dark over the form. Before iOS 27 the style can't be
-    /// set per screen, so the status bar is hidden rather than drawn dark on dark.
-    @ViewBuilder func statusBar(overPanel: Bool) -> some View {
+    /// White status bar text over the panel; over the form, the page's own (dark text on the light
+    /// page, white on the dark one). Before iOS 27 the style can't be set per screen, so the status
+    /// bar is hidden rather than drawn dark on dark.
+    @ViewBuilder func statusBar(overPanel: Bool, page: ColorScheme) -> some View {
         if #available(iOS 27.0, *) {
-            toolbarColorScheme(overPanel ? .dark : .light, for: .statusBar)
+            toolbarColorScheme(overPanel ? .dark : page, for: .statusBar)
         } else {
             statusBarHidden()
         }
