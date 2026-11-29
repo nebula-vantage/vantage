@@ -2273,6 +2273,11 @@ $("video-button").addEventListener("click", () => $("video-file").click());
 $("video-attach-trigger").addEventListener("click", () =>
   $("video-file").click(),
 );
+// The whole card answers a tap, not just its 64 px button: people tap the words under it and
+// the court around it. The button stays the control for keyboards and screen readers.
+$("video-empty").addEventListener("click", (event) => {
+  if (!event.target.closest("button, a, input")) $("video-attach-trigger").click();
+});
 $("video-file").addEventListener("change", (event) => {
   const file = event.target.files[0];
   event.target.value = "";
