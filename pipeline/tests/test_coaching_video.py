@@ -75,6 +75,11 @@ class PlaybackCacheTests(unittest.TestCase):
         self.assert_h264_video(new_output, frames=24, fps=24)
         self.assert_h264_video(old_output)
 
+    def test_a_prepared_copy_is_returned_without_waiting_for_another_conversion(self):
+        output = self.cache.get(self.source)
+        with self.cache._lock:  # As if another game's video were being converted.
+            self.assertEqual(self.cache.get(self.source), output)
+
     def test_parallel_requests_share_one_conversion(self):
         original_run = subprocess.run
         with patch("vantage.coaching_video.subprocess.run", wraps=original_run) as encoder:

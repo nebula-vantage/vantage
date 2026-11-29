@@ -22,6 +22,21 @@ class PlaybackCache:
         self.cache_dir = Path(cache_dir).resolve()
         self._lock = threading.Lock()
 
+    def _ready_copy(self, source: Path):
+        try:
+            source = Path(source).resolve(strict=True)
+            if not source.is_file():
+                return None
+            signature = source_signature(source)
+        except OSError:
+            return None
+        digest = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
+        destination = self.cache_dir / f"h264-v1-{digest}.mp4"
+        try:
+            return destination if destination.stat().st_size > 0 else None
+        except OSError:
+            return None
+
     def get(self, source: Path) -> Path:
         """Return a complete H.264 rendition, converting once per source revision.
 
@@ -32,6 +47,11 @@ class PlaybackCache:
         """
         from imageio_ffmpeg import get_ffmpeg_exe
 
+        # A finished copy needs no lock (copies are published atomically), so one game's
+        # conversion, which can take minutes, doesn't hold up videos that are already prepared.
+        ready = self._ready_copy(source)
+        if ready is not None:
+            return ready
         with self._lock:
             source = Path(source).resolve(strict=True)
             if not source.is_file():

@@ -60,6 +60,8 @@ class _Job:
     busy: bool = False
     synthetic: bool = False
     last_saved: float = 0
+    # Set once the game is in the library: from then on the job can't be cancelled.
+    published: bool = False
 
 
 def _model_path():
@@ -138,8 +140,11 @@ class AnalysisJobs:
     resumed across server restarts; completed sessions remain ordinary run folders.
     """
 
-    def __init__(self, runs_dir: Path):
+    def __init__(self, runs_dir: Path, prepare_playback=None):
         self.root = Path(runs_dir).resolve()
+        # Called with a finished run's folder before its job reports it ready, so the game opens
+        # with its video already playable in the browser instead of preparing it on first play.
+        self._prepare_playback = prepare_playback
         self.uploads = self.root / ".uploads"
         self._jobs: dict[str, _Job] = {}
         self._lock = threading.RLock()
@@ -330,7 +335,7 @@ class AnalysisJobs:
             job = self._jobs.get(identity)
             if not job:
                 raise UploadError("This upload is no longer available.")
-            if job.public["status"] not in TERMINAL:
+            if job.public["status"] not in TERMINAL and not job.published:
                 job.cancelled.set()
                 job.public.update(status="cancelled", stage="Cancelled", progress=None, error=None)
                 if not job.busy:
@@ -523,8 +528,22 @@ class AnalysisJobs:
         with self._lock:
             self._check_cancel(job)
             job.result.rename(job.destination)
+            job.published = True
             relative = str(job.destination.relative_to(self.root))
             session_id = hashlib.sha256(relative.encode()).hexdigest()[:20]
+            if self._prepare_playback is not None:
+                # The game is in the library now, so it can't be cancelled; the panel hides Cancel.
+                job.public.update(
+                    stage="Preparing video for playback", progress=None, cancellable=False
+                )
+                self._persist(job)
+        if self._prepare_playback is not None:
+            # The run is published; a failure here only means its video is prepared on first play.
+            try:
+                self._prepare_playback(job.destination)
+            except Exception:
+                LOGGER.warning("Could not prepare browser playback for %s", relative, exc_info=True)
+        with self._lock:
             job.public.update(
                 status="completed",
                 stage="Ready to review",
@@ -533,4 +552,5 @@ class AnalysisJobs:
                 session_id=session_id,
             )
             job.public.pop("preview_url", None)
+            job.public.pop("cancellable", None)
         self._cleanup(job)

@@ -127,6 +127,41 @@ class AnalysisJobsTests(unittest.TestCase):
         self.wait_for(upload["id"], {"awaiting_calibration"})
         return self.jobs.start(upload["id"], [[10, 110], [170, 110], [170, 10], [10, 10]])
 
+    def test_the_video_is_prepared_for_playback_before_the_game_is_ready(self):
+        seen = []
+
+        def prepare(run_dir):
+            # The run is published, with its video, but the job isn't reported ready yet.
+            job = next(iter(self.jobs._jobs.values()))
+            seen.append((run_dir, (run_dir / "annotated.mp4").is_file(), job.public["status"]))
+            raise RuntimeError("converter missing")  # A failure must not fail the analysis.
+
+        self.jobs._prepare_playback = prepare
+        job = self.calibrated()
+        done = self.wait_for(job["id"], {"completed", "failed"})
+        self.assertEqual(done["status"], "completed")
+        self.assertEqual(len(seen), 1)
+        run_dir, has_video, status = seen[0]
+        self.assertEqual(run_dir.parent, self.root / "runs")
+        self.assertTrue(has_video)
+        self.assertNotEqual(status, "completed")
+
+    def test_a_published_game_cant_be_cancelled_while_its_video_is_prepared(self):
+        seen = []
+
+        def prepare(run_dir):
+            job = next(iter(self.jobs._jobs.values()))
+            seen.append(self.jobs.cancel(job.public["id"]))  # Too late: the game is published.
+
+        self.jobs._prepare_playback = prepare
+        job = self.calibrated()
+        done = self.wait_for(job["id"], {"completed", "failed", "cancelled"})
+        self.assertEqual(done["status"], "completed")
+        self.assertNotIn("cancellable", done)
+        self.assertEqual(seen[0]["stage"], "Preparing video for playback")
+        self.assertIs(seen[0]["cancellable"], False)
+        self.assertNotEqual(seen[0]["status"], "cancelled")
+
     def test_upload_prepare_calibrate_analyze_and_publish_real_importable_session(self):
         job = self.upload("../Weekend match.mp4")
         self.assertEqual(job["name"], "Weekend match")

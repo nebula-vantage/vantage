@@ -206,6 +206,12 @@ class ReplayCache:
 class CoachingServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def _prepare_playback(self, run_dir: Path):
+        """Convert a just-analyzed game's video for the browser while its analysis finishes."""
+        video = run_dir / "annotated.mp4"
+        if video.is_file():
+            self.playback.get(video)
+
     def __init__(self, address, runs_dir: Path):
         self._resources = ExitStack()
         self.library = SessionLibrary(runs_dir)
@@ -216,7 +222,7 @@ class CoachingServer(ThreadingHTTPServer):
             self.playback_dir = tempfile.TemporaryDirectory(prefix="vantage-coach-")
             self._resources.callback(self.playback_dir.cleanup)
             self.playback = PlaybackCache(Path(self.playback_dir.name))
-            self.jobs = AnalysisJobs(self.library.root)
+            self.jobs = AnalysisJobs(self.library.root, prepare_playback=self._prepare_playback)
             self._resources.callback(self.jobs.close)
             self.coach = CoachService(self.library)
             self._resources.callback(self.coach.close)
