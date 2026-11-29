@@ -6,6 +6,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -27,10 +28,18 @@ from vantage.coaching_ai import answer_question, configuration
 from vantage.coaching_jobs import AnalysisJobs, size_label
 from vantage.coaching_video import PlaybackCache
 from vantage.game_names import readable_name
-from vantage.live_overlay import OverlayUnavailable, build_overlay
+from vantage.live_overlay import (
+    OverlayUnavailable,
+    build_overlay,
+    overlay_key,
+    pack_overlay,
+    save_overlay,
+    saved_overlay,
+)
 from vantage.replay import ReplayUnavailable, build_replay, demo_replay
 from vantage.video_coach import CoachService, SessionUnavailable
 
+LOGGER = logging.getLogger(__name__)
 WEB_ROOT = Path(__file__).with_name("web")
 MAX_BODY = 2 * 1024 * 1024
 # Pages the browser app draws itself; each serves index.html.
@@ -98,12 +107,17 @@ def _accepts_gzip(header: str) -> bool:
     return quality is not None and quality > 0
 
 
-def read_stats(path: Path):
+def read_stats_document(path: Path):
+    """A run's stats.json as saved, every field (read_stats keeps only the measurements)."""
     with path.open("rb") as stream:
         raw = stream.read(MAX_BODY + 1)
     if len(raw) > MAX_BODY:
         raise ValueError("Statistics file exceeds the 2 MB limit.")
-    return validate_stats(decode_json(raw))
+    return decode_json(raw)
+
+
+def read_stats(path: Path):
+    return validate_stats(read_stats_document(path))
 
 
 class SessionLibrary:
@@ -111,6 +125,7 @@ class SessionLibrary:
 
     def __init__(self, root: Path):
         self.root = root.resolve()
+        self.overlays = OverlayStore()
 
     def _inside(self, path: Path) -> bool:
         return path.resolve().is_relative_to(self.root)
@@ -197,16 +212,17 @@ class SessionLibrary:
         relative = str(Path(directory).resolve().relative_to(self.root))
         return hashlib.sha256(relative.encode()).hexdigest()[:20]
 
-    def playback(self, directory: Path):
+    def playback(self, directory: Path, stats=None):
         """(video name, live overlay) for a saved game: its own recording, sound and all, with the
         overlay drawn over it from tracks.jsonl, when the run has the very video it analyzed
         (source.mp4 from an upload, prepared.mp4 from the command line); else annotated.mp4,
-        whose overlay is burnt in, as runs from the command line have; else (None, False)."""
+        whose overlay is burnt in, as runs from the command line have; else (None, False).
+        `stats` is stats.json's document, if already read."""
         clean = next((name for name in CLEAN_VIDEOS if self._media_file(directory, name)), None)
         if clean and self._media_file(directory, "tracks.jsonl"):
             try:
-                with (directory / "stats.json").open("rb") as stream:
-                    stats = decode_json(stream.read(MAX_BODY + 1))
+                if stats is None:
+                    stats = read_stats_document(directory / "stats.json")
                 source = stats.get("source") if isinstance(stats, dict) else None
                 size = source.get("size_bytes") if isinstance(source, dict) else None
                 # A command-line run into a folder that kept an earlier prepared.mp4 analyzed
@@ -285,11 +301,12 @@ class SessionLibrary:
         directory = self.directories().get(session_id)
         if directory is None:
             return None
-        video, overlay = self.playback(directory)
+        document = read_stats_document(directory / "stats.json")
+        stats = validate_stats(document)
+        video, overlay = self.playback(directory, document)
         if video == "annotated.mp4":
             video = "playback.mp4"
         heatmap = self.media(session_id, "landing_heatmap.png")
-        stats = read_stats(directory / "stats.json")
         return {
             "id": session_id,
             "name": _game_name(stats, directory, directory / "stats.json"),
@@ -370,52 +387,62 @@ class ReplayCache:
         return replay
 
 
-class OverlayCache:
-    """Each saved game's live video overlay, encoded once (and gzipped) for the browser; rebuilt
-    when its analysis files change. A 20-minute game's is about 2.5 MB, 0.6 MB gzipped."""
+class OverlayStore:
+    """Each saved game's live overlay, kept beside its analysis as overlay.json.gz: the analysis
+    writes it, and a game analyzed before that has it built here, once, when it's first opened,
+    and saved. A game whose overlay can't be built (its tracking data cut short, unreadable or
+    too large) is remembered as such until its files change, so it isn't read on every request."""
 
-    INPUTS = ("stats.json", "tracks.jsonl")
-
-    def __init__(self, library: SessionLibrary, limit: int = 6):
-        self._library, self._limit = library, limit
-        self._entries = OrderedDict()
+    def __init__(self, limit: int = 64):
+        self._failures = OrderedDict()
+        self._limit = limit
         self._lock = threading.Lock()
 
-    def get(self, session_id: str):
-        """(JSON bytes, the same gzipped) or None for an unknown game. Raises OverlayUnavailable."""
-        directory = self._library.directories().get(session_id)
-        if directory is None:
-            return None
-        signature = []
-        for name in self.INPUTS:
-            path = directory / name
-            if not self._library._media_file(directory, name):
-                raise OverlayUnavailable("This game has no saved tracking data to draw.")
-            info = path.stat()
-            signature.append((info.st_size, info.st_mtime_ns))
-        key = (session_id, tuple(signature))
+    def get(self, directory: Path, stats=None, *, build=True):
+        """The overlay, packed (gzipped JSON); None if it isn't saved and build is False. Raises
+        OverlayUnavailable when it can't be built."""
+        directory = Path(directory)
+        try:
+            if stats is None:
+                stats = read_stats_document(directory / "stats.json")
+            key = overlay_key(directory, stats)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise OverlayUnavailable("This game has no saved tracking data to draw.") from exc
+        packed = saved_overlay(directory, key)
+        if packed is not None or not build:
+            return packed
+        failure = (str(directory), key["inputs"], tuple(key["tracks"]))
+        # One build at a time: a second request for the same game finds it saved.
         with self._lock:
-            if key in self._entries:
-                self._entries.move_to_end(key)
-                return self._entries[key]
-        raw = json.dumps(build_overlay(directory), separators=(",", ":"), allow_nan=False).encode()
-        entry = (raw, gzip.compress(raw, compresslevel=6))
-        with self._lock:
-            self._entries[key] = entry
-            while len(self._entries) > self._limit:
-                self._entries.popitem(last=False)
-        return entry
+            if failure in self._failures:
+                raise OverlayUnavailable(self._failures[failure])
+            packed = saved_overlay(directory, key)
+            if packed is not None:
+                return packed
+            try:
+                packed = pack_overlay(build_overlay(directory, stats))
+            except OverlayUnavailable as exc:
+                self._failures[failure] = str(exc)
+                while len(self._failures) > self._limit:
+                    self._failures.popitem(last=False)
+                raise
+            try:
+                save_overlay(directory, packed, key)
+            except OSError:  # A read-only library still gets its overlay, built each time.
+                LOGGER.warning("Could not save the overlay beside %s", directory.name)
+            return packed
 
 
 class CoachingServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def _prepare_playback(self, run_dir: Path):
-        """Get a just-analyzed game ready to play while its analysis finishes: build its live
-        overlay, or convert its annotated video for the browser if that's what it plays."""
+        """Get a just-analyzed game ready to play while its analysis finishes: check the live
+        overlay its analysis saved (building it if it somehow hasn't), or convert its annotated
+        video for the browser if that's what it plays."""
         video, overlay = self.library.playback(run_dir)
         if overlay:
-            self.overlays.get(self.library.session_id(run_dir))
+            self.library.overlays.get(run_dir)
         elif video == "annotated.mp4":
             self.playback.get(run_dir / "annotated.mp4")
 
@@ -424,7 +451,6 @@ class CoachingServer(ThreadingHTTPServer):
         self.library = SessionLibrary(runs_dir)
         self.accounts = AccountStore(self.library.root)
         self.replays = ReplayCache(self.library)
-        self.overlays = OverlayCache(self.library)
         try:
             super().__init__(address, CoachingHandler)
             # Kept with the library, so a restart doesn't convert every game's video again;
@@ -852,15 +878,15 @@ class CoachingHandler(BaseHTTPRequestHandler):
         return self._json(replay)
 
     def _overlay(self, session_id):
+        directory = self.server.library.directories().get(session_id)
+        if directory is None:
+            return self._json({"error": "This game is unavailable."}, 404)
         try:
-            entry = self.server.overlays.get(session_id)
+            packed = self.server.library.overlays.get(directory)
         except OverlayUnavailable as exc:
             return self._json({"error": str(exc)}, 422)
-        if entry is None:
-            return self._json({"error": "This game is unavailable."}, 404)
-        raw, gzipped = entry
         compressed = _accepts_gzip(self.headers.get("Accept-Encoding", ""))
-        data = gzipped if compressed else raw
+        data = packed if compressed else gzip.decompress(packed)
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))

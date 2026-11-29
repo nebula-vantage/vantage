@@ -8,14 +8,20 @@ fading trail and the bounce calls that visualize.Overlay burns in, at the same v
 and colours, so both look the same. The statistics panel and tracker IDs stay out, as they did of
 the web app's annotated videos: the game page shows the statistics.
 
-Everything comes from files every completed run already has (tracks.jsonl and stats.json), so
-games analyzed before annotated.mp4 was dropped get the live overlay too.
+The analysis saves the overlay beside the run as overlay.json.gz (save_overlay), keyed by what
+it was drawn from (overlay_key), so the app serves a file. Everything in it comes from files every
+completed run has (tracks.jsonl and stats.json), so a game analyzed before this is built from them
+once (build_overlay) and saved the same way.
 """
 
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import math
+import os
+import tempfile
 from copy import deepcopy
 from pathlib import Path
 
@@ -26,9 +32,31 @@ from vantage.config import CONFIG
 from vantage.records import Detection, FrameRecord
 
 OVERLAY_VERSION = 1
+# Saved beside the run's analysis: the overlay, gzipped as it's served, and what it was drawn from.
+OVERLAY_FILE = "overlay.json.gz"
+OVERLAY_KEY_FILE = "overlay.key.json"
 # tracks.jsonl of the longest game the app analyzes (72,000 frames) is about 45 MB.
 MAX_TRACK_BYTES = 512 * 1024**2
 MAX_FRAMES = 200_000
+# The drawing settings an overlay depends on (CONFIG["visual"]), and the detector's motion limits
+# the ball's trajectory joins observations with (CONFIG["detection"]).
+STYLE_KEYS = (
+    "player_color",
+    "ball_color",
+    "estimated_color",
+    "in_color",
+    "out_color",
+    "reference_height",
+    "min_scale",
+    "font_scale",
+    "line_width",
+    "point_radius",
+    "bounce_radius",
+    "margin",
+    "trail_length",
+    "trail_min_alpha",
+)
+MOTION_KEYS = ("motion_slack_diagonals", "max_motion_diagonals_s")
 
 
 class OverlayUnavailable(ValueError):
@@ -155,7 +183,7 @@ def _records(path: Path, frame_count: int, fps: float):
     return records
 
 
-def _analysis_config(stats):
+def overlay_config(stats):
     """CONFIG with the settings the run was analyzed with, as far as stats.json records them:
     the trajectory's smoothing and gaps, and the detector's motion limits it joins ball
     observations with. visual stays the current one, as the app draws today's style."""
@@ -167,19 +195,92 @@ def _analysis_config(stats):
                 config[section].update(saved[section])
     detection = (stats.get("tracking") or {}).get("detection")
     if isinstance(detection, dict):
-        for key in ("motion_slack_diagonals", "max_motion_diagonals_s"):
+        for key in MOTION_KEYS:
             if key in detection:
                 config["detection"][key] = detection[key]
     return config
 
 
-def build_overlay(run_dir: Path) -> dict:
-    """The overlay for a completed run directory, rebuilt from its tracks.jsonl and stats.json.
-    The ball trail is the pipeline's own trajectory (interpolated, smoothed, coasted), rebuilt
-    with the settings the run was analyzed with, so it matches what annotated.mp4 showed."""
+def overlay_key(run_dir: Path, stats: dict) -> dict:
+    """What a run's overlay is drawn from, to tell whether a saved one is current: tracks.jsonl
+    (its size and modification time), the parts of stats.json the drawing uses (the video's size
+    and frame rate, the bounce calls, the trajectory settings and motion limits) and the drawing
+    style. The app rewrites other fields of stats.json after analysis (the input's path, the
+    game's name), which leaves the overlay current."""
+    tracks = (Path(run_dir) / "tracks.jsonl").stat()
+    config = overlay_config(stats)
+    video = stats["video"]
+    inputs = {
+        "video": [video["width"], video["height"], video["fps"], video["frame_count"]],
+        "calls": [
+            [call["time_s"], call["pixel"], call["call"], sorted(call.get("quality_flags") or [])]
+            for call in stats.get("in_out_calls") or []
+        ],
+        "trajectory": config["trajectory"],
+        "projection_epsilon": config["court"]["projection_epsilon"],
+        "marker_duration_s": config["bounce"]["marker_duration_s"],
+        "motion": {key: config["detection"][key] for key in MOTION_KEYS},
+        "style": {key: config["visual"][key] for key in STYLE_KEYS},
+    }
+    encoded = json.dumps(inputs, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return {
+        "version": OVERLAY_VERSION,
+        "tracks": [tracks.st_size, tracks.st_mtime_ns],
+        "inputs": hashlib.sha256(encoded.encode()).hexdigest(),
+    }
+
+
+def pack_overlay(data: dict) -> bytes:
+    """The overlay as the browser gets it: compact JSON, gzipped (a fixed timestamp, so the same
+    overlay is the same bytes)."""
+    raw = json.dumps(data, separators=(",", ":"), allow_nan=False).encode()
+    return gzip.compress(raw, compresslevel=6, mtime=0)
+
+
+def _replace(path: Path, data: bytes):
+    """Write a file in one step: a fresh file beside it, swapped in, so a reader never sees half
+    of it and a planted link at its name is replaced rather than written through."""
+    handle, staged = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        os.replace(staged, path)
+    except BaseException:
+        Path(staged).unlink(missing_ok=True)
+        raise
+
+
+def save_overlay(run_dir: Path, packed: bytes, key: dict):
+    """Keep a packed overlay beside the run's analysis, with its key: the key goes last, so a key
+    on disk always describes the overlay file beside it, or a newer one."""
+    run_dir = Path(run_dir)
+    _replace(run_dir / OVERLAY_FILE, packed)
+    _replace(run_dir / OVERLAY_KEY_FILE, json.dumps(key, sort_keys=True).encode())
+
+
+def saved_overlay(run_dir: Path, key: dict) -> bytes | None:
+    """The packed overlay saved beside the run, if it was drawn from what `key` describes."""
+    run_dir = Path(run_dir)
+    paths = (run_dir / OVERLAY_KEY_FILE, run_dir / OVERLAY_FILE)
+    try:
+        if any(path.is_symlink() or not path.is_file() for path in paths):
+            return None
+        if json.loads(paths[0].read_bytes()) != key:
+            return None
+        return paths[1].read_bytes()
+    except (OSError, ValueError):
+        return None
+
+
+def build_overlay(run_dir: Path, stats: dict | None = None) -> dict:
+    """The overlay for a completed run directory, rebuilt from its tracks.jsonl and stats.json
+    (`stats`, if already read). The ball trail is the pipeline's own trajectory (interpolated,
+    smoothed, coasted), rebuilt with the settings the run was analyzed with, so it matches what
+    annotated.mp4 showed."""
     run_dir = Path(run_dir)
     try:
-        stats = json.loads((run_dir / "stats.json").read_text())
+        if stats is None:
+            stats = json.loads((run_dir / "stats.json").read_text())
         video = stats["video"]
         width, height = int(video["width"]), int(video["height"])
         fps, frame_count = float(video["fps"]), int(video["frame_count"])
@@ -197,7 +298,7 @@ def build_overlay(run_dir: Path) -> dict:
     if not (width > 0 and height > 0 and math.isfinite(fps) and fps > 0 and frame_count >= 0):
         raise OverlayUnavailable("This game's analysis couldn't be read.")
     records = _records(run_dir / "tracks.jsonl", frame_count, fps)
-    config = _analysis_config(stats)
+    config = overlay_config(stats)
     # The trail needs image positions only; the homography just fills in court positions the
     # overlay never draws, so an identity stands in and the calibration file isn't needed.
     samples = build_trajectory(records, np.eye(3), width, height, config)

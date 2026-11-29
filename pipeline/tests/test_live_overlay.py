@@ -3,6 +3,7 @@ and the app plays a game's own recording (with its sound) under it."""
 
 import gzip
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -18,7 +19,13 @@ from helpers import settings, sign_in
 from vantage.ball_physics import build_trajectory
 from vantage.coaching_server import CoachingServer
 from vantage.court import compute_homography, save_calibration
-from vantage.live_overlay import OverlayUnavailable, build_overlay, overlay_data
+from vantage.live_overlay import (
+    OverlayUnavailable,
+    build_overlay,
+    overlay_data,
+    overlay_key,
+    saved_overlay,
+)
 from vantage.main import main, run_pipeline
 from vantage.records import Detection, FrameRecord
 from vantage.visualize import Overlay
@@ -191,14 +198,29 @@ class LiveOverlayParityTests(unittest.TestCase):
 
         _, run, stats = make_run(self.root, config, Recording)
         samples = build_trajectory(records, np.eye(3), WIDTH, HEIGHT, config)
-        self.assertEqual(
-            build_overlay(run),
-            json.loads(
-                json.dumps(
-                    overlay_data(records, samples, stats["in_out_calls"], WIDTH, HEIGHT, FPS)
-                )
-            ),
-        )
+        in_memory = overlay_data(records, samples, stats["in_out_calls"], WIDTH, HEIGHT, FPS)
+        self.assertEqual(build_overlay(run), json.loads(json.dumps(in_memory)))
+        # The analysis saved that same overlay beside the run, keyed by what it was drawn from.
+        saved = saved_overlay(run, overlay_key(run, json.loads((run / "stats.json").read_text())))
+        self.assertEqual(json.loads(gzip.decompress(saved)), build_overlay(run))
+
+    def test_a_saved_overlay_stays_current_until_what_it_was_drawn_from_changes(self):
+        _, run, _ = make_run(self.root, web_settings(annotated_video=False))
+
+        def current():
+            stats = json.loads((run / "stats.json").read_text())
+            return saved_overlay(run, overlay_key(run, stats)) is not None
+
+        self.assertTrue(current())
+        # The app renames the input and the game in stats.json after analysis: still current.
+        stats = json.loads((run / "stats.json").read_text())
+        stats.update(input="/elsewhere/source.mp4", session_name="Tuesday league")
+        stats["quality"]["warnings"].append("The detector processed synthetic footage.")
+        (run / "stats.json").write_text(json.dumps(stats))
+        self.assertTrue(current())
+        # New tracking data, or analysis settings the drawing depends on: stale.
+        os.utime(run / "tracks.jsonl", ns=(1, 1))
+        self.assertFalse(current())
 
     def test_the_trail_follows_the_settings_the_game_was_analyzed_with(self):
         _, run, _ = make_run(self.root, web_settings(annotated_video=False))
@@ -311,16 +333,16 @@ class ServerTests(unittest.TestCase):
         listing = json.loads(self.request("/api/sessions")[1])
         self.assertTrue(listing["sessions"][0]["has_video"])
 
-    def test_the_overlay_is_built_once_and_again_when_the_analysis_changes(self):
+    def test_the_overlay_the_analysis_saved_is_served_and_rebuilt_once_when_stale(self):
+        overlay = f"/api/sessions/{self.sid}/overlay"
         with patch("vantage.coaching_server.build_overlay", wraps=build_overlay) as built:
             for _ in range(2):
-                self.assertEqual(self.request(f"/api/sessions/{self.sid}/overlay")[0], 200)
-            self.assertEqual(built.call_count, 1)
-            tracks = self.run / "tracks.jsonl"
-            tracks.write_text(tracks.read_text())
-            shutil.copystat(self.run / "stats.json", tracks)  # a new modification time
-            self.assertEqual(self.request(f"/api/sessions/{self.sid}/overlay")[0], 200)
-            self.assertEqual(built.call_count, 2)
+                self.assertEqual(self.request(overlay)[0], 200)
+            self.assertEqual(built.call_count, 0)  # nothing read from tracks.jsonl
+            os.utime(self.run / "tracks.jsonl", ns=(1, 1))  # tracking data newer than the overlay
+            for _ in range(2):
+                self.assertEqual(self.request(overlay)[0], 200)
+            self.assertEqual(built.call_count, 1)  # rebuilt, saved, then served from the file
 
     def test_older_games_keep_playing(self):
         shutil.copy2(self.run / "source.mp4", self.run / "annotated.mp4")
@@ -352,15 +374,13 @@ class ServerTests(unittest.TestCase):
         self.assertNotIn(str(self.root), body.decode())
         self.assertEqual(self.request(f"/api/sessions/{'0' * 20}/overlay")[0], 404)
 
-    def test_a_finished_analysis_builds_its_overlay_instead_of_converting_video(self):
+    def test_a_finished_analysis_neither_builds_an_overlay_nor_converts_video(self):
         with (
             patch.object(self.server.playback, "get", side_effect=AssertionError("converted")),
-            patch("vantage.coaching_server.build_overlay", wraps=build_overlay) as built,
+            patch("vantage.coaching_server.build_overlay", side_effect=AssertionError("built")),
         ):
             self.server._prepare_playback(self.run)
-            self.assertEqual(built.call_count, 1)
             self.assertEqual(self.request(f"/api/sessions/{self.sid}/overlay")[0], 200)
-            self.assertEqual(built.call_count, 1)
 
 
 class AcceptEncodingTests(unittest.TestCase):

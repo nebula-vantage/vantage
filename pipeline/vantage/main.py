@@ -60,6 +60,15 @@ def run_pipeline(
         from vantage.court import calibrate, stands_near_court
         from vantage.detector import Detector
         from vantage.heatmap import render_landing_heatmap
+        from vantage.live_overlay import (
+            OVERLAY_FILE,
+            OVERLAY_KEY_FILE,
+            overlay_config,
+            overlay_data,
+            overlay_key,
+            pack_overlay,
+            save_overlay,
+        )
         from vantage.motion_stream import MotionStream
         from vantage.stats import aggregate, event_records
         from vantage.video_input import needs_preparation, prepare_video
@@ -264,6 +273,24 @@ def run_pipeline(
             with (staging / "events.jsonl").open("w") as stream:
                 for event in event_records(stats):
                     stream.write(json.dumps(event, allow_nan=False) + "\n")
+            # The desktop/web app's live overlay, from what's in memory: the same as building it
+            # from tracks.jsonl and stats.json later (live_overlay.build_overlay), without the
+            # app reading them back, in its own process, when the game is first opened.
+            save_overlay(
+                staging,
+                pack_overlay(
+                    overlay_data(
+                        records,
+                        samples,
+                        stats["in_out_calls"],
+                        width,
+                        height,
+                        fps,
+                        overlay_config(stats),
+                    )
+                ),
+                overlay_key(staging, stats),
+            )
             # All artifacts are complete and video decode-verified before publication.
             for name in (
                 "tracks.jsonl",
@@ -271,6 +298,8 @@ def run_pipeline(
                 "stats.json",
                 "events.jsonl",
                 "landing_heatmap.png",
+                OVERLAY_FILE,
+                OVERLAY_KEY_FILE,
             ):
                 (staging / name).replace(output_dir / name)
             if not annotated_video:

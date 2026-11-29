@@ -110,6 +110,8 @@ automatically. For separate camera setups, use separate output directories.
 - `events.jsonl`: timestamped net-crossing, bounce, and paddle-hit-candidate evidence, with
   event IDs and heuristic flags for review against the video.
 - `homography.npy` and `calibration.json`: reusable court calibration.
+- `overlay.json.gz` and `overlay.key.json`: the same overlay as drawing data, which the
+  [desktop/web app](COACHING.md#game-video) draws live over the video, and what it was drawn from.
 
 Stdout contains **only the final statistics JSON**. Progress and diagnostics go
 to stderr, so redirecting is safe:

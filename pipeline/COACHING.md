@@ -94,10 +94,13 @@ A game plays its own recording, with its sound: `source.mp4` for an upload, or
 the video the run analyzed. The browser draws the detection overlay over it on a canvas
 (`web/overlay.js`), from `GET /api/sessions/<id>/overlay`: player and ball boxes, the ball's
 fading trail (interpolated and coasted positions hollow and orange) and bounce calls, per
-frame in video pixels. The server derives that from the run's `tracks.jsonl` and `stats.json`
-(`vantage/live_overlay.py`), rebuilding the ball's trajectory with the settings the run was
-analyzed with, so it draws exactly what an annotated video would have shown; it's built once
-per game (when its analysis finishes) and sent gzipped, about 0.6 MB for a 20-minute game.
+frame in video pixels (`vantage/live_overlay.py`), exactly what an annotated video would have
+shown. The analysis saves it beside the run as `overlay.json.gz` (about 0.6 MB for a 20-minute
+game), with `overlay.key.json` recording what it was drawn from, and the server sends that file.
+A game analyzed before has its overlay built from its `tracks.jsonl` and `stats.json` the first
+time it's opened, rebuilding the ball's trajectory with the settings the run was analyzed with,
+and saved the same way; one whose tracking data can't be drawn (cut short or unreadable) isn't
+tried again until its files change.
 
 The drawing follows the frame on screen (`requestVideoFrameCallback`; browsers without it use
 the playback clock, up to a frame early), so it stays on the players while playing at any
