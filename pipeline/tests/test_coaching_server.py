@@ -211,6 +211,15 @@ class CoachingServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(script, (WEB_ROOT / "api.js").read_bytes())
         self.assertIn("text/javascript", script_headers["Content-Type"])
+        # The theme is chosen before the first paint: theme.js loads ahead of the stylesheet and
+        # without defer, from 'self' because the policy allows no inline script.
+        self.assertLess(
+            body.index(b'<script src="/theme.js"></script>'), body.index(b'href="/app.css"')
+        )
+        status, theme, theme_headers = self.request("GET", "/theme.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(theme, (WEB_ROOT / "theme.js").read_bytes())
+        self.assertIn("text/javascript", theme_headers["Content-Type"])
         self.server.library.root = self.root / "missing"
         self.assertEqual(self.request("GET", "/api/sessions")[1], {"sessions": [], "errors": []})
 
