@@ -2941,7 +2941,9 @@ function analysisStageLabel(job = analysis.job) {
     queued: "Waiting for the analyzer",
     analyzing: "Analyzing your game",
     rendering: "Creating your annotated replay",
-    completed: "Your coaching review is ready",
+    // The analysis measured the game; an AI coach review only exists once you ask for one on
+    // the game's Coaching tab ("Your AI coach review is ready."), so this doesn't promise one.
+    completed: "Game analysis ready",
     failed: failedBeforeAnalysis(job)
       ? "This video can't be used"
       : "Analysis could not finish",
