@@ -252,7 +252,8 @@ private struct PendingGameRow: View {
                 Text("Pickleball · Analyzing").monoLabel()
                 Text(pending.sourceName ?? "Video from Photos").font(Theme.Fonts.title).lineLimit(2)
             }
-            AnalysisProgressView(fraction: pending.progress)
+            AnalysisProgressView(fraction: pending.progress, startedAt: pending.analysisStartedAt,
+                                 startProgress: pending.progressAtStart)
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 Text("Keep Vantage open; analysis pauses in the background.")
                     .font(Theme.Fonts.callout)
