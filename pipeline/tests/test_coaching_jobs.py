@@ -16,7 +16,13 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 from vantage.coaching import build_report
-from vantage.coaching_jobs import MAX_UPLOAD_BYTES, AnalysisJobs, UploadError, _read_video
+from vantage.coaching_jobs import (
+    MAX_UPLOAD_BYTES,
+    STALE_UPLOAD_S,
+    AnalysisJobs,
+    UploadError,
+    _read_video,
+)
 from vantage.config import CONFIG
 from vantage.court import load_calibration
 from vantage.records import BounceEvent, FrameRecord, TrajectorySample
@@ -385,6 +391,34 @@ class AnalysisJobsTests(unittest.TestCase):
             self.jobs.cancel("unknown")
         with self.assertRaises(ValueError):
             self.jobs.start("unknown", [])
+
+
+class StaleUploadTests(unittest.TestCase):
+    def test_a_new_server_removes_old_abandoned_uploads_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            uploads = Path(folder) / "runs" / ".uploads"
+            old, recent = uploads / "old-job", uploads / "recent-job"
+            for job in (old, recent):
+                job.mkdir(parents=True)
+                (job / "upload.mp4").write_bytes(b"video")
+                (job / "job.json").write_text("{}")
+            long_ago = time.time() - STALE_UPLOAD_S - 60
+            for path in (old, old / "upload.mp4", old / "job.json"):
+                os.utime(path, (long_ago, long_ago))
+            jobs = AnalysisJobs(Path(folder) / "runs")
+            try:
+                self.assertFalse(old.exists())
+                self.assertTrue((recent / "upload.mp4").is_file())
+            finally:
+                jobs.close()
+
+    def test_an_unreadable_uploads_folder_doesnt_stop_the_server(self):
+        with tempfile.TemporaryDirectory() as folder:
+            uploads = Path(folder) / "runs" / ".uploads"
+            uploads.mkdir(parents=True)
+            with patch.object(Path, "iterdir", side_effect=PermissionError("not yours")):
+                jobs = AnalysisJobs(Path(folder) / "runs")
+            jobs.close()
 
 
 if __name__ == "__main__":
