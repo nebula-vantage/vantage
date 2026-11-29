@@ -11,7 +11,10 @@ import Foundation
 public enum GameName {
     public static let maxLength = 120
 
-    public static func make(fileName: String, analyzedAt: Date, calendar: Calendar = .current) -> String {
+    /// - Parameter recordedAt: when the video was recorded, from its metadata; a device name
+    ///   without a time in it is named from this rather than from `analyzedAt`.
+    public static func make(fileName: String, analyzedAt: Date, recordedAt: Date? = nil,
+                            calendar: Calendar = .current) -> String {
         let base = fileName.replacingOccurrences(of: "\\", with: "/").split(separator: "/").last.map(String.init) ?? ""
         var stem = base
         if let dot = base.lastIndex(of: "."), base.drop(while: { $0 == "." }).contains(".") {
@@ -19,7 +22,7 @@ public enum GameName {
         }
         stem = stem.trimmingCharacters(in: .whitespaces)
         if stem.isEmpty || isDeviceName(stem) {
-            return timeName(recordedAt(stem, calendar: calendar) ?? analyzedAt, calendar: calendar)
+            return timeName(fileNameTimestamp(stem, calendar: calendar) ?? recordedAt ?? analyzedAt, calendar: calendar)
         }
         var words = stem.replacingOccurrences(of: "_", with: " ")
         if !words.trimmingCharacters(in: .whitespaces).contains(" ") {
@@ -67,7 +70,7 @@ public enum GameName {
     }
 
     /// YYYYMMDD then HHMMSS, as in PXL_20261128_181502123, VID_20261128_181502 or 20261128_181502.
-    static func recordedAt(_ stem: String, calendar: Calendar) -> Date? {
+    static func fileNameTimestamp(_ stem: String, calendar: Calendar) -> Date? {
         guard let range = stem.range(of: #"20\d{6}[ _T-]?\d{6}"#, options: .regularExpression) else { return nil }
         let digits = stem[range].filter(\.isNumber).map { Int(String($0))! }
         func number(_ start: Int, _ count: Int) -> Int { digits[start..<start + count].reduce(0) { $0 * 10 + $1 } }
@@ -80,5 +83,19 @@ public enum GameName {
         parts.second = number(12, 2)
         guard parts.isValidDate(in: calendar) else { return nil }
         return calendar.date(from: parts)
+    }
+
+    /// The local time in a QuickTime creation date ("2026-11-28T10:15:00-0800", what an iPhone
+    /// stores), as that same clock time in `timeZone`, ignoring the offset, as the web reads it:
+    /// a game recorded at 10:15 in Vancouver is a morning game wherever the phone is now. Nil when
+    /// the text doesn't start with such a date.
+    public static func recordedWallClock(_ text: String, in timeZone: TimeZone = .current) -> Date? {
+        guard text.count >= 19 else { return nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return formatter.date(from: String(text.prefix(19)))
     }
 }

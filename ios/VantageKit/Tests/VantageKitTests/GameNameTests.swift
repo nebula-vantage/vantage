@@ -56,6 +56,17 @@ final class GameNameTests: XCTestCase {
         }
     }
 
+    func testTheRecordingTimeNamesCameraFilesOnly() {
+        let played = calendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 10, minute: 15))!
+        func name(_ fileName: String) -> String {
+            GameName.make(fileName: fileName, analyzedAt: saturdayEvening, recordedAt: played, calendar: calendar)
+        }
+        XCTAssertEqual(name("IMG_6001.MOV"), "Saturday morning game")
+        XCTAssertEqual(name("League final.mov"), "League final")
+        // A time in the file name is the recording time too, and wins.
+        XCTAssertEqual(name("PXL_20261126_073015123.mp4"), "Thursday morning game")
+    }
+
     func testLongNamesAreCutToTheStoredLength() {
         XCTAssertEqual(name(String(repeating: "A", count: 200) + ".mp4").count, 120)
     }
@@ -65,5 +76,13 @@ final class GameNameTests: XCTestCase {
             [4, 5, 11, 12, 16, 17, 20, 21, 23].map(GameName.partOfDay(hour:)),
             ["night", "morning", "morning", "afternoon", "afternoon", "evening", "evening", "night", "night"]
         )
+    }
+
+    func testTheRecordedClockTimeIsKeptAcrossTimeZones() {
+        // Recorded at 10:15 in Vancouver (-08:00); this phone is in Toronto.
+        let date = GameName.recordedWallClock("2026-11-28T10:15:00-0800", in: calendar.timeZone)
+        XCTAssertEqual(date.map { calendar.component(.hour, from: $0) }, 10)
+        XCTAssertEqual(date.map { GameName.timeName($0, calendar: calendar) }, "Saturday morning game")
+        XCTAssertNil(GameName.recordedWallClock("Sat, 28 Nov 2026", in: calendar.timeZone))
     }
 }

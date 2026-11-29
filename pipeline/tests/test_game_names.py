@@ -1,7 +1,13 @@
+import subprocess
+import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
+from pathlib import Path
 
-from vantage.game_names import game_name, part_of_day, readable_name
+import cv2
+import numpy as np
+from imageio_ffmpeg import get_ffmpeg_exe
+from vantage.game_names import game_name, part_of_day, readable_name, recorded_time
 
 SATURDAY_EVENING = datetime(2026, 11, 28, 19, 5)
 
@@ -88,6 +94,91 @@ class GameNameTests(unittest.TestCase):
                 "night",
                 "night",
             ],
+        )
+
+
+class RecordedTimeTests(unittest.TestCase):
+    """Camera names are named from the recording time a video stores, not the upload time."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.plain = self.root / "plain.mp4"
+        writer = cv2.VideoWriter(str(self.plain), cv2.VideoWriter_fourcc(*"mp4v"), 6, (64, 48))
+        for _ in range(4):
+            writer.write(np.zeros((48, 64, 3), np.uint8))
+        writer.release()
+
+    def tagged(self, name, *metadata):
+        out = self.root / name
+        command = [
+            get_ffmpeg_exe(),
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(self.plain),
+            "-c",
+            "copy",
+        ]
+        command += ["-movflags", "use_metadata_tags"]
+        for item in metadata:
+            command += ["-metadata", item]
+        subprocess.run([*command, str(out)], check=True)
+        return out
+
+    def test_an_iphone_recording_time_is_its_local_time(self):
+        video = self.tagged(
+            "IMG_6001.MOV",
+            "com.apple.quicktime.creationdate=2026-11-21T10:15:00-0500",
+            "creation_time=2026-11-21T15:15:00Z",
+        )
+        self.assertEqual(recorded_time(video), datetime(2026, 11, 21, 10, 15))
+
+    def test_a_utc_creation_time_reads_in_this_computers_time_zone(self):
+        video = self.tagged("VID_0001.mp4", "creation_time=2026-11-21T15:15:00Z")
+        expected = datetime(2026, 11, 21, 15, 15, tzinfo=timezone.utc).astimezone()
+        self.assertEqual(recorded_time(video), expected.replace(tzinfo=None))
+
+    def test_no_or_implausible_metadata_reads_as_unknown(self):
+        self.assertIsNone(recorded_time(self.plain))
+        zero = self.tagged("zero.mp4", "creation_time=1970-01-01T00:00:00Z")
+        self.assertIsNone(recorded_time(zero))
+        self.assertIsNone(recorded_time(self.root / "missing.mp4"))
+
+    def test_metadata_in_another_encoding_is_skipped_not_fatal(self):
+        out = self.root / "latin1.mp4"
+        command = [
+            get_ffmpeg_exe(),
+            "-y",
+            "-loglevel",
+            "error",
+            "-i",
+            str(self.plain),
+            "-c",
+            "copy",
+        ]
+        command += [
+            "-metadata",
+            b"title=Caf\xe9 final",
+            "-metadata",
+            "creation_time=2026-11-21T15:15:00Z",
+        ]
+        subprocess.run([*command, str(out)], check=True)
+        expected = datetime(2026, 11, 21, 15, 15, tzinfo=timezone.utc).astimezone()
+        self.assertEqual(recorded_time(out), expected.replace(tzinfo=None))
+
+    def test_the_recording_time_names_camera_files_only(self):
+        played = datetime(2026, 11, 21, 10, 15)  # Saturday morning
+        self.assertEqual(
+            game_name("IMG_6001.MOV", SATURDAY_EVENING, played), "Saturday morning game"
+        )
+        self.assertEqual(game_name("League final.mov", SATURDAY_EVENING, played), "League final")
+        # A time in the file name is the recording time too, and wins.
+        self.assertEqual(
+            game_name("PXL_20261126_073015123.mp4", SATURDAY_EVENING, played),
+            "Thursday morning game",
         )
 
 

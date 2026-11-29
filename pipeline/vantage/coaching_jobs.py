@@ -27,7 +27,7 @@ from typing import BinaryIO
 
 from vantage.coaching import build_report, validate_stats
 from vantage.config import CONFIG
-from vantage.game_names import game_name
+from vantage.game_names import game_name, recorded_time
 from vantage.main import run_pipeline
 from vantage.video_input import prepare_video
 
@@ -59,6 +59,8 @@ class _Job:
     result: Path
     destination: Path
     cancelled: threading.Event = field(default_factory=threading.Event)
+    # The uploaded file's name, to rename the game once its recording time is known.
+    filename: str = ""
     busy: bool = False
     synthetic: bool = False
     last_saved: float = 0
@@ -231,6 +233,7 @@ class AnalysisJobs:
                 _model_path(),
                 directory / "result",
                 destination,
+                filename=name,
                 busy=True,
             )
             self._jobs[identity] = job
@@ -426,6 +429,12 @@ class AnalysisJobs:
         import cv2
 
         _read_video(job.source)
+        # A camera name says nothing of when the game was played: use the recording time the
+        # video stores, now that the whole file is here, instead of the time of the upload.
+        recorded = recorded_time(job.source)
+        if recorded is not None:
+            with self._lock:
+                job.public["name"] = game_name(job.filename, datetime.now(), recorded)
         self._check_cancel(job)
         prepared = prepare_video(job.source, job.directory / "prepared")
         self._check_cancel(job)

@@ -250,7 +250,7 @@ private struct PendingGameRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text("Pickleball · Analyzing").monoLabel()
-                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now) } ?? "Video from Photos").font(Theme.Fonts.title).lineLimit(2)
+                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now, recordedAt: pending.recordedAt) } ?? "Video from Photos").font(Theme.Fonts.title).lineLimit(2)
             }
             AnalysisProgressView(fraction: pending.progress)
             HStack(alignment: .center, spacing: Theme.Spacing.m) {

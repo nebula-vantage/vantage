@@ -55,11 +55,58 @@ def _recorded_at(stem: str) -> datetime | None:
         return None
 
 
-def game_name(filename: str, analyzed_at: datetime) -> str:
-    """The name a new game gets from its video's file name (with or without a folder or suffix)."""
+def game_name(filename: str, analyzed_at: datetime, recorded_at: datetime | None = None) -> str:
+    """The name a new game gets from its video's file name (with or without a folder or suffix).
+    A device name without a time in it is named from when the video was recorded, read from its
+    metadata (`recorded_at`), else from when it was analyzed."""
     base = filename.replace("\\", "/").rsplit("/", 1)[-1]
     stem = base.rsplit(".", 1)[0] if "." in base.lstrip(".") else base
-    return readable_name(stem, analyzed_at)
+    return readable_name(stem, recorded_at or analyzed_at)
+
+
+# iPhones store the local recording time with its UTC offset; most cameras and phones store a UTC
+# `creation_time`. ffmpeg prints both when it reads a video.
+_APPLE_DATE = re.compile(r"com\.apple\.quicktime\.creationdate\s*:\s*(\S+)")
+_CREATION_TIME = re.compile(r"^\s*creation_time\s*:\s*(\S+)", re.MULTILINE)
+
+
+def recorded_time(video) -> datetime | None:
+    """When a video was recorded, as the local wall-clock time, from its metadata; None when it
+    doesn't say (or says something implausible, as the 1904/1970 zeros some exporters write)."""
+    import subprocess
+
+    from imageio_ffmpeg import get_ffmpeg_exe
+
+    try:
+        probe = subprocess.run(
+            [get_ffmpeg_exe(), "-hide_banner", "-nostdin", "-i", str(video)],
+            capture_output=True,
+            text=True,
+            # Metadata can hold bytes in other encodings (a title typed on an old camera); they
+            # mustn't fail the upload, only go unread.
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    text = probe.stderr
+    found = None
+    apple = _APPLE_DATE.search(text)
+    if apple:
+        try:  # Where it was recorded, at the local time there.
+            found = datetime.strptime(apple.group(1), "%Y-%m-%dT%H:%M:%S%z").replace(tzinfo=None)
+        except ValueError:
+            found = None
+    if found is None:
+        utc = _CREATION_TIME.search(text)
+        if utc:
+            try:
+                found = datetime.fromisoformat(utc.group(1).replace("Z", "+00:00"))
+                found = found.astimezone().replace(tzinfo=None) if found.tzinfo else found
+            except ValueError:
+                found = None
+    return found if found is not None and found.year >= 2000 else None
 
 
 def readable_name(stem: str, analyzed_at: datetime) -> str:
