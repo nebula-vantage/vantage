@@ -233,6 +233,9 @@ A game is named from its video's file name, the same way in both apps
 ## Game screen
 
 Both apps open a game on its Overview: the video with the detection overlays, then its stats.
+The web plays the game's own recording, with its sound, and draws the overlays over it as it
+plays (player boxes, the ball's fading trail, bounce calls), frame-accurate when paused or
+after a seek; its full-screen button (the video's top left) takes the overlays along.
 
 | Part | Text |
 | --- | --- |

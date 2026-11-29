@@ -173,6 +173,9 @@ CONFIG = {
         "trail_min_alpha": 0.15,  # Oldest trail point brightness.
         "stats_panel": True,  # Rally, shot, speed and coverage panel, top left.
         "track_labels": True,  # "Player 3" and "Ball 1" tracker IDs above the boxes.
+        # Write annotated.mp4, the video re-encoded with this overlay drawn in. The desktop/web
+        # app's analyses leave it out: the app draws the overlay live over the recording.
+        "annotated_video": True,
     },
     "runtime": {
         "progress_every_s": 5.0,  # Wall-clock progress reporting interval.

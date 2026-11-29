@@ -336,20 +336,24 @@ class AppIntegrationTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path)[0], 404)
 
-    def test_new_app_media_does_not_expose_source_video_or_arbitrary_files(self):
-        (self.run / "source.mp4").write_bytes(b"private uploaded source")
+    def test_app_media_serves_the_game_recording_but_not_arbitrary_files(self):
+        # An upload's recording is the video its game plays (with its sound, under the live
+        # overlay); nothing else in the run's folder is media.
+        (self.run / "source.mp4").write_bytes(b"uploaded source")
         (self.run / "private.txt").write_text("private data")
+        status, body, _ = self.request("GET", f"/media/{self.sid}/source.mp4")
+        self.assertEqual((status, body), (200, b"uploaded source"))
         for name in (
-            "source.mp4",
             "private.txt",
             "stats.json",
+            "tracks.jsonl",
             "../private.txt",
             "%2e%2e/private.txt",
         ):
             with self.subTest(name=name):
                 self.assertEqual(self.request("GET", f"/media/{self.sid}/{name}")[0], 404)
         game = self.listed_game()
-        self.assertFalse(game["has_video"])
+        self.assertTrue(game["has_video"])
         self.assertNotIn(str(self.root), json.dumps(game))
 
 

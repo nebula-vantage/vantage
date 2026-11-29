@@ -34,6 +34,35 @@ def file_digest(path):
     return digest.hexdigest()
 
 
+def _detection(data):
+    if data is None:
+        return None
+    return Detection(tuple(data["box"]), data["confidence"], data["track_id"], data["class_id"])
+
+
+def read_tracks(path, fps):
+    """A run's tracks.jsonl as FrameRecords, in order. Raises ValueError (KeyError or TypeError
+    for a malformed row) unless each row is the next frame, timed index / fps."""
+    records = []
+    with Path(path).open() as stream:
+        for index, line in enumerate(stream):
+            row = json.loads(line)
+            if row["index"] != index or not math.isclose(row["time_s"], index / fps, abs_tol=1e-9):
+                raise ValueError(
+                    "Cached observations have inconsistent timestamps or frame indices."
+                )
+            records.append(
+                FrameRecord(
+                    index,
+                    row["time_s"],
+                    [_detection(d) for d in row["players"]],
+                    _detection(row["ball"]),
+                    [_detection(d) for d in row.get("paddles") or []],
+                )
+            )
+    return records
+
+
 def load_cached_tracks(output_dir, source, config, fps, width, height, *, tracking=None):
     try:
         metadata = json.loads((output_dir / "stats.json").read_text())
@@ -49,34 +78,7 @@ def load_cached_tracks(output_dir, source, config, fps, width, height, *, tracki
         ):
             raise ValueError("Video, tracking settings, or cached observations have changed.")
 
-        def detection(data):
-            return (
-                None
-                if data is None
-                else Detection(
-                    tuple(data["box"]), data["confidence"], data["track_id"], data["class_id"]
-                )
-            )
-
-        records = []
-        with path.open() as stream:
-            for index, line in enumerate(stream):
-                row = json.loads(line)
-                if row["index"] != index or not math.isclose(
-                    row["time_s"], index / fps, abs_tol=1e-9
-                ):
-                    raise ValueError(
-                        "Cached observations have inconsistent timestamps or frame indices."
-                    )
-                records.append(
-                    FrameRecord(
-                        index,
-                        row["time_s"],
-                        [detection(d) for d in row["players"]],
-                        detection(row["ball"]),
-                        [detection(d) for d in row["paddles"]],
-                    )
-                )
+        records = read_tracks(path, fps)
         if not records or len(records) != video["frame_count"]:
             raise ValueError("Cached observation count does not match the completed run.")
         return records

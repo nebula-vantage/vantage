@@ -30,7 +30,11 @@ EVIDENCE_VERSION = 1
 COACH_DIR = ".coach"
 FRAMES_DIR = "frames"
 FRAME_NAME = re.compile(r"[a-z0-9-]{1,48}\.jpg")
-VIDEO_NAMES = ("source.mp4", "prepared.mp4", "annotated.mp4")  # clean videos first
+# The recording a run analyzed, as browsers play it (H.264 with its sound, from
+# video_input.prepare_video): an upload's, then the command line's. The app plays one under its
+# live overlay (coaching_server); the coach prefers them to annotated.mp4's burnt-in boxes.
+CLEAN_VIDEO_NAMES = ("source.mp4", "prepared.mp4")
+VIDEO_NAMES = (*CLEAN_VIDEO_NAMES, "annotated.mp4")  # clean videos first
 
 MAX_STATS_BYTES = 2 * 1024 * 1024
 MAX_EVIDENCE_BYTES = 4 * 1024 * 1024

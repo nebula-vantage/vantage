@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="/app.css" />
     <script src="/api.js" defer></script>
     <script src="/replay.js" defer></script>
+    <script src="/overlay.js" defer></script>
     <script src="/app.js" defer></script>
   </head>
   <body class="is-booting">
@@ -405,13 +406,25 @@
                 </div>
               </div>
               <div id="video-container" class="video-container" hidden>
-                <video
-                  id="session-video"
-                  controls
-                  preload="metadata"
-                  playsinline
-                  aria-label="Session review video"
-                ></video>
+                <!-- The recording, with the detection overlay drawn over it live (overlay.js). Full
+                     screen takes the whole stage, so the overlay comes along. -->
+                <div id="video-stage" class="video-stage">
+                  <video
+                    id="session-video"
+                    controls
+                    controlslist="nofullscreen"
+                    preload="metadata"
+                    playsinline
+                    aria-label="Session review video"
+                  ></video>
+                  <canvas id="video-overlay" class="video-overlay" aria-hidden="true" hidden></canvas>
+                  <button id="video-fullscreen" class="video-fullscreen" type="button" aria-label="Full screen" title="Full screen" hidden>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+                      <path class="exit" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
+                    </svg>
+                  </button>
+                </div>
                 <p id="video-status" class="video-status" role="status"></p>
               </div>
             </section>

@@ -8,16 +8,20 @@ The worker uses the real desktop pipeline; tests replace that boundary explicitl
 from __future__ import annotations
 
 import hashlib
+import importlib
 import importlib.util
 import json
 import logging
 import math
+import multiprocessing
 import os
 import queue
 import re
 import shutil
+import signal
 import threading
 import time
+import traceback
 import uuid
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -71,6 +75,12 @@ class _Job:
     last_saved: float = 0
     # Set once the game is in the library: from then on the job can't be cancelled.
     published: bool = False
+
+
+def library_id(root: Path, directory: Path) -> str:
+    """The ID the games library lists a run folder under: a hash of its path inside the library
+    (coaching_server.SessionLibrary), reported to the browser when an analysis finishes."""
+    return hashlib.sha256(str(Path(directory).relative_to(root)).encode()).hexdigest()[:20]
 
 
 def size_label(size: int) -> str:
@@ -172,7 +182,61 @@ def _pipeline_config(model: Path):
     # playback does by default: no statistics panel, and no tracker IDs such as "Player 304".
     config["visual"]["stats_panel"] = False
     config["visual"]["track_labels"] = False
+    # And no annotated.mp4: the game page plays source.mp4 itself, with its sound, and draws those
+    # boxes, trail and bounce calls over it from tracks.jsonl (live_overlay.py, web/overlay.js).
+    # Re-encoding every frame took about a third of the analysis, and four times the recording's
+    # disk space, without its sound.
+    config["visual"]["annotated_video"] = False
     return config
+
+
+# Analysis runs in a process of its own, so the server keeps answering while the detector runs:
+# in a thread of the server, inference, tracking and statistics held Python's interpreter lock
+# against every page and API request. Spawned, not forked: a forked copy of a threaded server, or
+# of Apple's GPU framework once loaded, isn't safe. The process imports the model (PyTorch and
+# Ultralytics) itself, so the server never loads them, and it gives their memory back when done.
+_PROCESSES = multiprocessing.get_context("spawn")
+# The function the worker process runs, as "module:name" (tests name their own).
+PIPELINE = "vantage.main:run_pipeline"
+# How long a cancelled worker gets to stop at its next progress report before it's terminated.
+CANCEL_GRACE_S = 2.0
+
+
+def _analysis_process(connection, cancelled, pipeline, source, result, model, config):
+    """A worker process's whole life: run `pipeline` on one calibrated upload, sending each
+    progress report and then the outcome to the server. It stops at its next progress report when
+    cancelled, or when the server that started it has gone (killed or restarted)."""
+    # Ctrl+C in the server's terminal reaches this process too; the server stops it instead.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    server = os.getppid()
+
+    def progress(stage, count, total):
+        if cancelled.is_set() or os.getppid() != server:
+            raise AnalysisCancelled("Analysis cancelled.")
+        try:
+            connection.send(("progress", stage, count, total))
+        except (OSError, EOFError, ValueError) as exc:
+            raise AnalysisCancelled("The server stopped listening.") from exc
+
+    try:
+        module, _, name = pipeline.partition(":")
+        run = getattr(importlib.import_module(module), name)
+        if config is None:
+            config = _pipeline_config(Path(model))
+        stats = run(Path(source), Path(result), config=config, progress_callback=progress)
+        outcome = ("done", stats)
+    except AnalysisCancelled:
+        outcome = ("cancelled",)
+    except UploadError as exc:
+        outcome = ("upload_error", str(exc))
+    except BaseException:  # Details stay in the server's log, never in the browser.
+        outcome = ("error", traceback.format_exc())
+    try:
+        connection.send(outcome)
+    except (OSError, EOFError, ValueError):
+        pass
+    finally:
+        connection.close()
 
 
 class AnalysisJobs:
@@ -180,13 +244,19 @@ class AnalysisJobs:
 
     Browser refreshes may resume a job by ID while this server runs. Jobs are not
     resumed across server restarts; completed sessions remain ordinary run folders.
+    Each analysis runs in a worker process (_analysis_process); `isolate=False` runs it in the
+    worker thread instead, for tests that replace run_pipeline in this process.
     """
 
-    def __init__(self, runs_dir: Path, prepare_playback=None):
+    def __init__(self, runs_dir: Path, prepare_playback=None, *, isolate=True):
         self.root = Path(runs_dir).resolve()
         # Called with a finished run's folder before its job reports it ready, so the game opens
         # with its video already playable in the browser instead of preparing it on first play.
         self._prepare_playback = prepare_playback
+        self._isolate = isolate
+        # What a worker process runs and with what settings (None: _pipeline_config of the model).
+        self.pipeline = PIPELINE
+        self.pipeline_config = None
         self.uploads = self.root / ".uploads"
         self._jobs: dict[str, _Job] = {}
         self._lock = threading.RLock()
@@ -445,6 +515,81 @@ class AnalysisJobs:
         if job.cancelled.is_set() or self._closed:
             raise AnalysisCancelled("Analysis cancelled.")
 
+    def _run_pipeline(self, job, progress):
+        """The pipeline's stats for a calibrated job, reporting through `progress` (which raises
+        AnalysisCancelled once the job is cancelled): in a worker process, or in this thread."""
+        source = job.result / "source.mp4"
+        if not self._isolate:
+            return run_pipeline(
+                source, job.result, config=_pipeline_config(job.model), progress_callback=progress
+            )
+        receive, send = _PROCESSES.Pipe(duplex=False)
+        cancelled = _PROCESSES.Event()
+        process = _PROCESSES.Process(
+            target=_analysis_process,
+            args=(
+                send,
+                cancelled,
+                self.pipeline,
+                str(source),
+                str(job.result),
+                str(job.model),
+                self.pipeline_config,
+            ),
+            name=f"vantage-analysis-{job.public['id'][:8]}",
+            daemon=True,
+        )
+        try:
+            process.start()
+            send.close()
+
+            def ended():
+                # The pipe closes as the process dies, a moment before its exit code is known.
+                process.join(5)
+                return RuntimeError(f"Analysis process exited ({process.exitcode}).")
+
+            while True:
+                self._check_cancel(job)
+                if not receive.poll(0.2):
+                    if not process.is_alive() and not receive.poll():
+                        raise ended()
+                    continue
+                try:
+                    message = receive.recv()
+                except EOFError as exc:
+                    raise ended() from exc
+                if message[0] == "progress":
+                    progress(*message[1:])
+                elif message[0] == "done":
+                    return message[1]
+                elif message[0] == "cancelled":
+                    raise AnalysisCancelled("Analysis cancelled.")
+                elif message[0] == "upload_error":
+                    raise UploadError(message[1])
+                else:
+                    raise RuntimeError(f"Analysis process failed:\n{message[1]}")
+        finally:
+            cancelled.set()
+            self._stop(process)
+            send.close()
+            receive.close()
+
+    @staticmethod
+    def _stop(process):
+        """Wait for a worker process to end, as it does at once after its outcome or at its next
+        progress report once cancelled; terminate it if it doesn't (busy loading the model, or
+        computing statistics, which report no progress)."""
+        if process.pid is None:
+            return
+        process.join(CANCEL_GRACE_S)
+        if process.is_alive():
+            process.terminate()
+            process.join(2)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        process.close()
+
     def _persist(self, job):
         """Write only status metadata; private source paths never enter the API."""
         if job.directory.is_dir():
@@ -600,9 +745,9 @@ class AnalysisJobs:
             self._check_cancel(job)
             with self._lock:
                 self._check_cancel(job)
-                phase = (
-                    "rendering" if stage.lower().startswith(("render", "final")) else "analyzing"
-                )
+                # The app's analyses no longer render an annotated video (_pipeline_config), so
+                # finishing up is part of analyzing, not "Creating your annotated replay".
+                phase = "rendering" if stage.lower().startswith("render") else "analyzing"
                 measured_progress = stage.lower().startswith(("detect", "render"))
                 fraction = (
                     min(1.0, max(0.0, count / total)) if total and measured_progress else None
@@ -617,15 +762,9 @@ class AnalysisJobs:
                 if time.monotonic() - job.last_saved >= 1:
                     self._persist(job)
 
-        stats = run_pipeline(
-            job.result / "source.mp4",
-            job.result,
-            config=_pipeline_config(job.model),
-            progress_callback=progress,
-        )
+        stats = self._run_pipeline(job, progress)
         self._check_cancel(job)
         for name in (
-            "annotated.mp4",
             "stats.json",
             "tracks.jsonl",
             "events.jsonl",
@@ -654,7 +793,7 @@ class AnalysisJobs:
             job.result.rename(job.destination)
             job.published = True
             relative = str(job.destination.relative_to(self.root))
-            session_id = hashlib.sha256(relative.encode()).hexdigest()[:20]
+            listed_id = library_id(self.root, job.destination)
             if self._prepare_playback is not None:
                 # The game is in the library now, so it can't be cancelled; the panel hides Cancel.
                 job.public.update(
@@ -673,7 +812,7 @@ class AnalysisJobs:
                 stage="Ready to review",
                 progress=1.0,
                 frames_done=job.public["total_frames"],
-                session_id=session_id,
+                session_id=listed_id,
             )
             job.public.pop("preview_url", None)
             job.public.pop("cancellable", None)

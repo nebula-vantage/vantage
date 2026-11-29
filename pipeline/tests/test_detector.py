@@ -50,31 +50,51 @@ class DetectorTests(unittest.TestCase):
             self.assertIsNone(records[1].paddles[0].track_id)
             self.assertEqual(detector.player_tracker.frame_id, 4)
 
-    def test_half_precision_only_on_a_gpu(self):
+    def predict_arguments(self, **detection):
+        """The keyword arguments a Detector with these detection settings passes to predict()."""
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
         names = {0: "person", 32: "sports ball", 38: "tennis racket"}
         empty = Results(frame, path="test", names=names, boxes=np.empty((0, 6), dtype=np.float32))
-        for device, half in (("cpu", False), ("mps", True), ("0", True)):
-            cfg = settings()
-            cfg["detection"]["device"] = device
-            with (
-                self.subTest(device=device),
-                tempfile.TemporaryDirectory() as tmp,
-                patch("ultralytics.YOLO") as factory,
-            ):
-                model = factory.return_value
-                model.names = names
-                model.predict.return_value = [empty]
-                Detector(cfg, 640, 360, 30, Path(tmp)).process(frame, 0, 0.0)
-                self.assertIs(model.predict.call_args.kwargs["half"], half)
         cfg = settings()
-        cfg["detection"].update(device="mps", half_precision=False)
+        cfg["detection"].update(detection)
         with tempfile.TemporaryDirectory() as tmp, patch("ultralytics.YOLO") as factory:
             model = factory.return_value
             model.names = names
             model.predict.return_value = [empty]
             Detector(cfg, 640, 360, 30, Path(tmp)).process(frame, 0, 0.0)
-            self.assertIs(model.predict.call_args.kwargs["half"], False)
+            return model.predict.call_args.kwargs
+
+    def test_half_precision_only_on_a_gpu(self):
+        # Ultralytics 8.4 asks for half precision as quantize=16; CPU runs at full precision.
+        for device, quantize in (("cpu", None), ("mps", 16), ("0", 16)):
+            with self.subTest(device=device):
+                arguments = self.predict_arguments(device=device)
+                self.assertEqual(arguments.get("quantize"), quantize)
+                self.assertNotIn("half", arguments)
+        arguments = self.predict_arguments(device="mps", half_precision=False)
+        self.assertNotIn("quantize", arguments)
+        self.assertNotIn("half", arguments)
+
+    def test_predict_arguments_log_no_deprecation_warnings(self):
+        # `half`, even half=False, made Ultralytics warn on every model call: 225 times for a
+        # 30-second clip on an Apple GPU. Its own argument handling must now stay quiet.
+        from ultralytics.cfg import _handle_deprecation
+        from ultralytics.utils import LOGGER
+
+        for device in ("cpu", "mps", "0"):
+            arguments = self.predict_arguments(device=device)
+            with self.subTest(device=device), self.assertNoLogs(LOGGER, level="WARNING"):
+                handled = _handle_deprecation(dict(arguments))
+            self.assertEqual(handled.get("quantize"), None if device == "cpu" else 16)
+
+    def test_older_ultralytics_without_quantize_still_gets_half_precision(self):
+        from ultralytics.cfg import DEFAULT_CFG_DICT
+
+        older = {key: value for key, value in DEFAULT_CFG_DICT.items() if key != "quantize"}
+        with patch.dict("ultralytics.cfg.DEFAULT_CFG_DICT", older, clear=True):
+            arguments = self.predict_arguments(device="mps")
+        self.assertIs(arguments.get("half"), True)
+        self.assertNotIn("quantize", arguments)
 
 
 if __name__ == "__main__":
