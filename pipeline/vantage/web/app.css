@@ -204,14 +204,11 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .review-column { display: flex; flex-direction: column; gap: 24px; }
 .coach-column { display: flex; flex-direction: column; gap: 20px; }
 @media (min-width: 1081px) {
-  .coach-column {
-    position: sticky;
-    top: 24px;
-    max-height: calc(100dvh - 48px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-  }
+  /* Pinned beside the game, 24 px from the top of the window. A column taller than the window is
+     pinned by its bottom instead (fitGuidanceColumn in app.js sets --guidance-top), so the page
+     scrolls to its last card. As a scrolling box of its own, it cut its last cards off with no
+     scrollbar to show there was more, and squeezed the coach card until its AI notice was hidden. */
+  .coach-column { position: sticky; top: var(--guidance-top, 24px); }
 }
 .sample-note { display: flex; align-items: flex-start; gap: 7px; margin: -10px 0 -8px; color: var(--muted); font-size: 12px; }
 .sample-note span { flex: 0 0 auto; }

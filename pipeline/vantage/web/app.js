@@ -2221,6 +2221,17 @@ document.addEventListener("click", (event) => {
   void navigate(url.pathname);
 });
 window.addEventListener("popstate", () => { void applyRoute(); });
+// On desktop the guidance column stays beside the game, 24 px below the top of the window. One taller
+// than the window is pinned by its bottom, 24 px above the window's bottom: the page scrolls to its
+// last card, and when it grows (a coach reply) it grows upward, so the reply stays in view.
+const GUIDANCE_PIN_MARGIN = 24;
+function fitGuidanceColumn() {
+  const column = document.querySelector(".coach-column");
+  const top = Math.min(GUIDANCE_PIN_MARGIN, window.innerHeight - column.offsetHeight - GUIDANCE_PIN_MARGIN);
+  column.style.setProperty("--guidance-top", `${top}px`);
+}
+new ResizeObserver(fitGuidanceColumn).observe(document.querySelector(".coach-column"));
+window.addEventListener("resize", fitGuidanceColumn);
 $("coaching-retry").addEventListener("click", () => { void loadReport(); });
 document
   .querySelectorAll("[data-focus]")
