@@ -29,6 +29,7 @@ const state = {
   videoURL: null,
   hasVideo: false,
   pendingSeek: null,
+  deleting: false,
   completed: new Set(),
 };
 // The AI video coach belongs to saved games only. Its status is server-owned; the
@@ -377,6 +378,38 @@ async function signOut() {
   }
 }
 
+async function deleteGame() {
+  const session = state.session;
+  if (!session || state.deleting) return;
+  // The iPhone's words (docs/app-experience.md), for this computer.
+  if (!window.confirm(`Delete this game?\n\n${session.name}: the video and its analysis are removed from this computer.`)) return;
+  state.deleting = true;
+  $("delete-button").disabled = true;
+  try {
+    await api(`/api/sessions/${encodeURIComponent(session.id)}/delete`, {});
+    state.gameSnapshots.delete(session.id);
+    // Forget the open game, so Back can't bring it back from memory.
+    state.sessions = state.sessions.filter((game) => game.id !== session.id);
+    if (state.session?.id === session.id) {
+      ++state.generation;
+      ++state.reportGeneration;
+      ++state.chatGeneration;
+      resetCoach();
+      clearVideo();
+      state.session = null;
+      state.report = null;
+    }
+    await navigate("/games");
+    await refreshLibrary();
+    notice(`Deleted ${session.name}.`);
+  } catch (error) {
+    notice(error.message || "The game couldn't be deleted. Try again.");
+  } finally {
+    state.deleting = false;
+    $("delete-button").disabled = false;
+  }
+}
+
 function gamePath(id, tab = "overview") {
   const key = id === "demo" ? "sample" : id;
   return `/games/${encodeURIComponent(key)}${tab === "overview" ? "" : `/${tab}`}`;
@@ -468,6 +501,8 @@ function applyAppLayout() {
     : state.routeError ? "Game unavailable" : name;
   // The sample's name already says so; other synthetic games carry a badge.
   $("demo-badge").hidden = !ready || !state.session.is_demo || state.session.id === "demo";
+  // Saved games can be deleted, as on iPhone; the sample and browser imports aren't in the library.
+  $("delete-button").hidden = !(ready && /^[a-f0-9]{20}$/.test(state.session.id) && !state.session.is_temporary);
   $("page-description").textContent = home
     ? "Your game. A clearer picture. A next step."
     : accountPage ? "Your profile, your password, and where your games are saved."
@@ -2269,6 +2304,7 @@ $("ai-coach-upload").addEventListener("click", () => openAnalysisPanel());
 for (const type of ["loadedmetadata", "timeupdate", "seeked", "emptied"]) {
   $("session-video").addEventListener(type, renderMomentControls);
 }
+$("delete-button").addEventListener("click", () => { void deleteGame(); });
 $("video-button").addEventListener("click", () => $("video-file").click());
 $("video-attach-trigger").addEventListener("click", () =>
   $("video-file").click(),

@@ -199,6 +199,8 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .page-header p { margin: 0; color: var(--muted); font-size: 15px; }
 .export-control { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
 .export-control select { max-width: 128px; min-height: 44px; padding: 8px; border: 0; background: transparent; color: var(--muted); font-size: 13px; }
+.delete-button { padding-left: 4px; font-size: 13px; }
+.delete-button:hover { color: var(--error); }
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
 .review-column, .coach-column { min-width: 0; }
 .review-column { display: flex; flex-direction: column; gap: 24px; }

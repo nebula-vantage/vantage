@@ -449,6 +449,7 @@ consumes this contract rather than embedding coaching logic in its components.
 | `POST /api/analysis/:id/cancel` | Cancel an unfinished job |
 | `GET /api/sessions` | Completed games with summary metadata and optional thumbnail URLs; unreadable-run notices |
 | `GET /api/sessions/:id` | One run's validated statistics and optional media URLs |
+| `POST /api/sessions/:id/delete` | Delete a saved game's folder (video, analysis, coaching); refused when the library is itself that game's folder |
 | `GET /api/demo` | Explicitly synthetic sample |
 | `GET /api/sessions/:id/replay` | A saved game's 3D replay: court, recorded camera, player samples, ball flight pieces (`p0`, `v0`, and quality per time span), events, and warnings. 422 explains what is missing (no tracking, bad calibration) |
 | `GET /api/demo/replay` | Synthetic 3D replay for the sample game |

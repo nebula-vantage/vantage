@@ -55,6 +55,10 @@ Signed in    Games           Home: upload a video, open a game
 
 - **Upload video** is the one primary action. On the web it's the sidebar button and the Games
   upload tile. On iPhone it's the Games upload tile.
+- **Delete** removes a saved game (its video and analysis) after a confirmation, "Delete this
+  game?" / "The video and its analysis are removed from this iPhone." (web: "from this
+  computer"): on iPhone from a game's menu on Games (touch and hold), on the web with Delete game
+  in the game's header. The web never deletes a library that is itself a single game's folder.
 - **Account** opens from your initials: the sidebar account chip on the web, and the avatar
   button in the Games header on iPhone.
 - **Game header:** eyebrow `PICKLEBALL · ANALYZED <date>` (`PICKLEBALL · IMPORTED` for a browser

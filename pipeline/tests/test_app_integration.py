@@ -166,6 +166,39 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(session["name"], game["name"])
         self.assertEqual(session["stats"]["shot_count"], game["shot_count"])
 
+    def post_json(self, path, payload):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        try:
+            connection.request(
+                "POST",
+                path,
+                body=json.dumps(payload).encode(),
+                headers={"Cookie": self.cookie, "Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            return response.status, json.loads(response.read() or b"null")
+        finally:
+            connection.close()
+
+    def test_a_saved_game_can_be_deleted(self):
+        self.assertEqual(
+            self.post_json(f"/api/sessions/{self.sid}/delete", {}), (200, {"deleted": True})
+        )
+        self.assertFalse(self.run.exists())
+        status, listing, _ = self.request("GET", "/api/sessions")
+        self.assertEqual((status, listing["sessions"]), (200, []))
+        self.assertEqual(self.post_json(f"/api/sessions/{self.sid}/delete", {})[0], 404)
+
+    def test_a_library_that_is_itself_one_game_is_not_deleted(self):
+        server = CoachingServer(("127.0.0.1", 0), self.run)
+        try:
+            (sid,) = server.library.directories()
+            with self.assertRaises(ValueError):
+                server.library.delete(sid)
+            self.assertTrue((self.run / "stats.json").is_file())
+        finally:
+            server.server_close()
+
     def test_insufficient_evidence_is_missing_counts_in_the_games_list(self):
         self.stats.update(
             rally_count=0,
