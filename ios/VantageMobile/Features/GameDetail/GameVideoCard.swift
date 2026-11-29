@@ -26,6 +26,9 @@ struct GameVideoCard: View {
     /// again from three seconds.
     @State private var controlsHidden = false
     @State private var touches = 0
+    /// Whether most of the video is on screen: scrolled partly under the toolbar, its floating
+    /// controls would pile up under the toolbar's own glass buttons, so they step aside.
+    @State private var mostlyOnScreen = true
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,10 +40,13 @@ struct GameVideoCard: View {
             if let controller {
                 video(controller)
                     .overlay(alignment: .bottom) {
-                        if !controlsHidden {
+                        if !controlsHidden && mostlyOnScreen {
                             controls(controller)
                                 .transition(.opacity.combined(with: .offset(y: reduceMotion ? 0 : 8)))
                         }
+                    }
+                    .onScrollVisibilityChange(threshold: 0.8) { visible in
+                        withAnimation(.easeOut(duration: 0.2)) { mostlyOnScreen = visible }
                     }
                     .task(id: autoHide(controller)) { await hideControlsLater(autoHide(controller)) }
             } else {
@@ -68,7 +74,7 @@ struct GameVideoCard: View {
         OverlayVideo(player: controller.player, timeline: timeline, options: OverlayOptions(),
                      aspectRatio: run.videoAspectRatio, paused: !controller.isPlaying)
             .overlay {
-                if !controller.isPlaying {
+                if !controller.isPlaying && mostlyOnScreen {
                     Image(systemName: "play.fill")
                         .font(Theme.Fonts.title)
                         .foregroundStyle(Theme.Colors.headingOnDark)
