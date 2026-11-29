@@ -75,8 +75,11 @@ struct GameVideoCard: View {
     }
 
     private func video(_ controller: PlaybackController) -> some View {
-        OverlayVideo(player: controller.player, timeline: timeline, options: OverlayOptions(),
-                     aspectRatio: run.videoAspectRatio, paused: !controller.isPlaying)
+        // Labels off: confidence numbers and "est." are for judging the detector (Debug playback),
+        // not for watching a game. The overlay keeps drawing while scrubbing and until a seek lands.
+        OverlayVideo(player: controller.player, timeline: timeline, options: OverlayOptions(ballLabels: false),
+                     aspectRatio: run.videoAspectRatio,
+                     paused: !controller.isPlaying && scrubTime == nil && !controller.isSeeking)
             .overlay {
                 if !controller.isPlaying && mostlyOnScreen {
                     Image(systemName: "play.fill")
