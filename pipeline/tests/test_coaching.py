@@ -329,6 +329,21 @@ class ReportWordingTests(unittest.TestCase):
                 self.assertFalse(drill["target"].lower().startswith("aim for"), drill["target"])
 
 
+class ModelNoteTests(unittest.TestCase):
+    def test_saved_coco_note_is_dropped_for_a_trained_model(self):
+        note = "Ball track IDs change after prolonged loss; COCO may miss pickleballs and paddles."
+        raw = fixture()
+        raw["quality"]["warnings"] = [note]
+        self.assertIn(note, build_report(copy.deepcopy(raw))["quality"]["warnings"])
+        raw["model"] = {"path": "pickleball-v1.pt", "classes": {"player": 0, "ball": 1}}
+        report = build_report(raw)
+        self.assertNotIn(note, report["quality"]["warnings"])
+        self.assertIn("Ball track IDs change after prolonged loss.", report["quality"]["warnings"])
+        # The page sends the validated stats (without the model) back for each report.
+        again = build_report(validate_stats(raw))
+        self.assertEqual(again["quality"]["warnings"], report["quality"]["warnings"])
+
+
 class LocalAnswerTests(unittest.TestCase):
     def setUp(self):
         self.report = build_report(fixture())
