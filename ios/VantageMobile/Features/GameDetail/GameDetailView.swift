@@ -64,7 +64,7 @@ struct GameDetailView: View {
             ], columns: 3)
             Text("Per-player stats need the app to tell players apart, which isn't available yet.")
                 .font(Theme.Fonts.callout)
-                .foregroundStyle(Theme.Colors.inkTertiary)
+                .foregroundStyle(Theme.Colors.inkSecondary)
         }
     }
 
@@ -124,7 +124,7 @@ struct GameDetailView: View {
             ForEach(lines, id: \.self) { line in
                 Text(line)
                     .font(Theme.Fonts.callout)
-                    .foregroundStyle(Theme.Colors.inkTertiary)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
             }
         }
     }
