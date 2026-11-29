@@ -3,6 +3,8 @@
 Racket-sport measurements (players, ball, paddles, court position, speed) from a single
 phone camera. Capstone project by team Nebula, University of Waterloo.
 
+**SE 490 project documents:** [Requirements](docs/requirements.md) · [Design and architecture](docs/design.md) · [QA plan](docs/qa-plan.md) · [AI usage](docs/ai-usage.md)
+
 ## Demo
 
 https://github.com/user-attachments/assets/172193ca-42d6-488d-ad7e-fb9f65463d10

@@ -1,0 +1,23 @@
+# How Vantage uses AI
+
+## During development
+
+The repository records Claude Code assistance with the web and iPhone interface, including court-corner marking, review of landing spots and the link between the selected player and replay. Claude Code also helped draft the launch positioning. The implementation changes and the marketing draft can be inspected separately. [Interface PR](https://github.com/nebula-vantage/vantage/pull/22) · [Go-to-market PR](https://github.com/nebula-vantage/vantage/pull/23)
+
+For this capstone documentation PR, OpenAI Codex drafted the requirements, architecture, QA plan and this disclosure. It checked the drafts against the Mid 1 and Mid 2 presentations, TA feedback, current source, test workflow and model card. The benchmark figures come from the project records. No court trial, legal review or physical iPhone benchmark was performed for this documentation change.
+
+## In the product
+
+| Use | Inputs and outputs | What to check |
+| --- | --- | --- |
+| Detect players, balls and paddles | The team fine-tuned YOLO26n on pickleball images, using a COCO teacher for player and many paddle labels. PyTorch on desktop and the exported Core ML model on iPhone produce boxes and scores. The tracker uses those observations to follow the ball over time. | Compare against hand labels on held-out footage. Inspect missed far-court balls and false detections on bright clothing. Training sources, licenses and the confidence threshold are recorded in the [data inventory](../ml/DATA_SOURCES.md) and [model card](../ml/models/pickleball-v1.json). |
+| Review a saved game | When a player requests a video review on desktop, Claude Code, Codex or the Anthropic API sends selected stills and measurements to the corresponding provider. Follow-up requests can include the question, earlier conversation, a player description and more stills. The provider returns advice tied to game moments. | The app checks evidence references and timestamps. A player can replay the cited moment to judge the advice. Sampled stills can miss a contact or the sequence of a swing. [Video coach and privacy](../pipeline/COACHING.md#ai-video-coach) |
+| Answer a text question | A separately configured OpenAI text option sends the compact report, question and recent chat when selected. The ordinary local session guide uses the saved analysis and works without a provider. | The text option sends no video frames. If a provider response fails validation, the interface identifies the local fallback. [Text chat](../pipeline/COACHING.md#optional-openai-text-chat) |
+
+## Lessons for the next team
+
+- Check generated feature descriptions against an imported game on each platform. The synthetic sample can show a complete game summary while a new iPhone analysis produces a smaller set of measurements.
+- Preserve the label and test conditions with every claimed result. A summary that drops “tracker,” the clip name or the threshold-selection method turns a one-clip result into a misleading accuracy claim.
+- Keep local inference and external coaching explicit in UI copy. A player can analyze footage offline on iPhone. Asking the desktop video coach to review a game sends images to its provider.
+
+The [SE 490 outline](https://outline.uwaterloo.ca/viewer/view/nv8bsm) asks teams to document where and how they used generative AI, share lessons and be able to explain the submitted work. This disclosure covers uses evidenced in this repository and the preparation of these documents. Contributors can add other tool-assisted work with a link to the relevant change.
