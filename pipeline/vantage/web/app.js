@@ -1276,10 +1276,9 @@ function renderMoments() {
           );
           const button = element("button", "moment-action", "▷");
           button.type = "button";
-          button.setAttribute(
-            "aria-label",
-            `Review ${moment.title} at ${time(moment.start_s)}`,
-          );
+          // A moment's title already says what to do ("Review a candidate landing", "Compare
+          // rally 3"), so the button is named by it: "Review " in front read "Review Review…".
+          button.setAttribute("aria-label", `${moment.title} at ${time(moment.start_s)}`);
           button.title = state.hasVideo
             ? "Play this moment"
             : replaysWithoutVideo()
