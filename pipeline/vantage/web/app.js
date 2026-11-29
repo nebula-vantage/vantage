@@ -539,12 +539,65 @@ function analyzedDate(value) {
   return `Analyzed ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(date)}`;
 }
 
+function planSummaryKey(id) {
+  return `vantage.coaching.summary.v1.${id}`;
+}
+
+function readPlanSummary(id) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(planSummaryKey(id)) || "null");
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function gameStatsLine(game) {
+  const parts = [];
+  if (typeof game.rally_count === "number" && game.rally_count > 0) {
+    parts.push(`${game.rally_count} ${game.rally_count === 1 ? "rally" : "rallies"}`);
+  }
+  if (typeof game.shot_count === "number" && game.shot_count > 0) {
+    parts.push(`${game.shot_count} ${game.shot_count === 1 ? "shot" : "shots"}`);
+  }
+  if (typeof game.quality?.coverage === "number" && game.quality.coverage > 0) {
+    parts.push(`${percent(game.quality.coverage)} tracked`);
+  }
+  return parts.join(" · ");
+}
+
+function renderReturnFocus(games) {
+  const card = $("return-focus");
+  const candidates = games
+    .map((game) => ({ game, summary: readPlanSummary(game.id) }))
+    .filter(({ game, summary }) =>
+      (summary && summary.total > 0 && summary.done < summary.total) || Boolean(game.coach_next_focus),
+    )
+    .sort((a, b) => (b.summary?.updatedAt || 0) - (a.summary?.updatedAt || 0));
+  if (!candidates.length) {
+    card.hidden = true;
+    return;
+  }
+  const { game, summary } = candidates[0];
+  const title = game.coach_next_focus
+    ? game.coach_next_focus
+    : `Continue practice drill: ${summary.nextDrill || "Your next session plan"}`;
+  const detailParts = [game.name || "Recent game"];
+  if (summary && summary.total > 0) detailParts.push(`${summary.done} of ${summary.total} drills completed`);
+  else if (game.has_coach_review) detailParts.push("From your AI coach review");
+  $("return-focus-title").textContent = title;
+  $("return-focus-meta").textContent = detailParts.join(" · ");
+  $("return-focus-link").href = gamePath(game.id, "coaching");
+  card.hidden = false;
+}
+
 function renderLibrary() {
   const games = libraryEntries();
   $("games-count").textContent = `${games.length} ${games.length === 1 ? "game" : "games"}`;
   $("games-empty").hidden = games.length > 0 || state.libraryError;
   // An empty library offers the sample in its empty state instead.
   $("sample-link").hidden = !$("games-empty").hidden;
+  renderReturnFocus(games);
   replace("games-list", games.map((game) => {
     const card = element("a", "game-card");
     card.href = gamePath(game.id);
@@ -563,19 +616,33 @@ function renderLibrary() {
     labels.append(element("span", "game-sport", "PICKLEBALL"));
     if (game.is_demo) labels.append(element("span", "game-tag", "SYNTHETIC"));
     else if (game.is_temporary) labels.append(element("span", "game-tag", "TEMPORARY IMPORT"));
+    else if (game.has_coach_review) labels.append(element("span", "game-tag game-tag-positive", "AI REVIEWED"));
     cover.append(labels);
     cover.append(element("span", "game-duration", typeof game.duration_s === "number" ? time(game.duration_s) : "Game analysis"));
     const body = element("div", "game-card-body");
     body.append(element("p", "game-date", game.is_temporary ? "Available in this browser session" : analyzedDate(game.analyzed_at)));
     body.append(element("h3", "game-card-title", game.name || "Analyzed game"));
+    const statsLine = gameStatsLine(game);
+    if (statsLine) body.append(element("p", "game-card-stats", statsLine));
     const quality = game.quality;
     const support = element("p", "game-card-quality", quality?.status === "insufficient_evidence"
       ? "More ball observations needed" : quality?.status === "limited_evidence"
         ? "Limited tracking evidence" : "Analysis ready to review");
     support.prepend(element("span", "status-dot"));
     body.append(support);
+    const summary = readPlanSummary(game.id);
     const footer = element("div", "game-card-footer");
-    footer.append(element("span", "", game.has_video ? "Replay + coaching" : "Stats + coaching"));
+    if (summary && summary.total > 0 && summary.done > 0) {
+      footer.append(
+        element(
+          "span",
+          "game-card-plan",
+          summary.done >= summary.total ? "✓ Plan complete" : `${summary.done}/${summary.total} drills done`,
+        ),
+      );
+    } else {
+      footer.append(element("span", "", game.has_video ? "Replay + coaching" : "Stats + coaching"));
+    }
     footer.append(element("span", "", "Open game →"));
     body.append(footer);
     card.append(cover, body);
@@ -1014,6 +1081,23 @@ function renderProgress() {
   const done = drills.filter((drill) => state.completed.has(drill.id)).length;
   $("plan-progress").textContent =
     `${done} of ${drills.length} drills completed${done === drills.length && done ? " · Nice work." : ""}`;
+  if (state.session && state.session.id !== "demo" && !state.session.is_temporary && drills.length) {
+    const nextIncomplete = drills.find((drill) => !state.completed.has(drill.id));
+    try {
+      localStorage.setItem(
+        planSummaryKey(state.session.id),
+        JSON.stringify({
+          focus: state.focus,
+          total: drills.length,
+          done,
+          nextDrill: nextIncomplete?.title || drills[0]?.title || "",
+          updatedAt: Date.now(),
+        }),
+      );
+    } catch {
+      /* Summary badge is optional if browser storage is full. */
+    }
+  }
 }
 
 function renderQuality() {
@@ -2475,6 +2559,7 @@ function renderAnalysis() {
   $("analysis-another").disabled = analysis.openingResult;
   $("analysis-banner").hidden =
     analysis.dismissed || (!job && !analysis.uploading);
+  $("analysis-banner-dismiss").hidden = !terminal;
   $("analysis-banner-title").textContent = analysisStageLabel();
   $("analysis-banner-copy").textContent = analysis.uploading
     ? analysis.uploadName
@@ -2975,6 +3060,12 @@ $("analysis-another").addEventListener("click", resetAnalysis);
 $("analysis-banner-open").addEventListener("click", () => {
   if (analysis.job?.status === "completed") void openCompletedAnalysis();
   else openAnalysisPanel();
+});
+$("analysis-banner-dismiss").addEventListener("click", () => {
+  if (!analysisTerminal()) return;
+  analysis.dismissed = true;
+  rememberAnalysisJob(null);
+  renderAnalysis();
 });
 $("analysis-retry").addEventListener("click", async () => {
   analysis.error = "";

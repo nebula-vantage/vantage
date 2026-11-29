@@ -547,6 +547,9 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .analysis-banner strong { font-size: 15px; }
 .analysis-banner p { margin: 4px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .analysis-banner .button { flex-shrink: 0; }
+.analysis-banner-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.banner-dismiss { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 50%; background: var(--bg); color: var(--muted); font-size: 20px; line-height: 1; }
+.banner-dismiss:hover { color: var(--ink); background: var(--track); }
 .analysis-dialog { width: min(920px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
 .analysis-dialog::backdrop { background: #0f141a99; }
 .analysis-dialog-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
@@ -660,6 +663,16 @@ polyline.calibration-outline { fill: none; }
 .upload-tile-copy > span { color: var(--muted); font-size: 14px; line-height: 1.6; }
 .upload-tile-action { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-left: auto; white-space: nowrap; font-size: 14px; font-weight: 600; }
 .upload-tile-action > span { font-size: 23px; }
+.return-focus { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 18px; padding: 20px 24px; }
+.return-focus-copy { min-width: 0; }
+.return-focus-copy .small-label { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+.return-focus-copy h2 { margin: 0 0 4px; font-size: 19px; font-weight: 700; letter-spacing: -.3px; line-height: 1.3; }
+.return-focus-copy p { margin: 0; color: var(--muted); font-size: 13px; }
+.return-focus .button { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 760px) {
+  .return-focus { flex-direction: column; align-items: flex-start; gap: 14px; padding: 18px; }
+  .return-focus .button { width: 100%; }
+}
 .games-heading { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 34px 0 18px; }
 .games-heading h2 { margin: 0; font-size: 25px; letter-spacing: -.5px; }
 .games-heading-tools { display: flex; align-items: center; gap: 20px; }
@@ -679,9 +692,12 @@ polyline.calibration-outline { fill: none; }
 .game-duration { position: absolute; right: 14px; bottom: 13px; z-index: 1; padding: 4px 7px; border-radius: 5px; background: #0f141ab0; color: white; }
 .game-card-body { padding: 20px 19px 16px; }
 .game-date { margin: 0 0 8px; color: var(--muted); font-size: 11px; }
-.game-card-title { margin: 0 0 12px; font-family: var(--font-display); font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.4px; overflow-wrap: anywhere; }
-.game-card-quality { display: flex; align-items: center; gap: 7px; margin: 0 0 20px; color: var(--muted); font-size: 11px; }
+.game-card-title { margin: 0 0 8px; font-family: var(--font-display); font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.4px; overflow-wrap: anywhere; }
+.game-card-stats { margin: 0 0 10px; color: var(--ink); font-family: var(--font-mono); font-size: 11px; letter-spacing: -.1px; }
+.game-card-quality { display: flex; align-items: center; gap: 7px; margin: 0 0 16px; color: var(--muted); font-size: 11px; }
 .game-card-quality .status-dot { width: 5px; height: 5px; flex-shrink: 0; }
+.game-tag-positive { background: #0f766ee8; color: white; }
+.game-card-plan { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: #eff8f5; color: var(--positive); font-size: 10px; font-weight: 600; }
 .game-card-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 9px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 11px; }
 .game-card-footer > span:first-child { color: var(--muted); }
 .game-card-footer > span:last-child { font-weight: 600; }

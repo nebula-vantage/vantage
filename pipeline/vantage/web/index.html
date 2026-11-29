@@ -128,13 +128,22 @@
           <strong id="analysis-banner-title"></strong>
           <p id="analysis-banner-copy"></p>
         </div>
-        <button
-          id="analysis-banner-open"
-          class="button button-secondary"
-          type="button"
-        >
-          View progress
-        </button>
+        <div class="analysis-banner-actions">
+          <button
+            id="analysis-banner-open"
+            class="button button-secondary"
+            type="button"
+          >
+            View progress
+          </button>
+          <button
+            id="analysis-banner-dismiss"
+            class="banner-dismiss"
+            type="button"
+            aria-label="Dismiss analysis status"
+            hidden
+          >×</button>
+        </div>
       </section>
       <div id="loading" class="loading-state" role="status">
         <span class="loading-ring" aria-hidden="true"></span> <span id="loading-copy">Opening your games…</span>
@@ -145,6 +154,14 @@
           <span class="upload-tile-copy"><strong>Bring your game into focus.</strong><span>Upload a match video. Review the play. Find your next practice focus.</span></span>
           <span class="upload-tile-action">Analyze a video <span aria-hidden="true">↗</span></span>
         </button>
+        <section id="return-focus" class="return-focus surface" aria-label="Next session focus" hidden>
+          <div class="return-focus-copy">
+            <span class="small-label"><span class="accent-dot" aria-hidden="true"></span> UP NEXT FOR COURT</span>
+            <h2 id="return-focus-title"></h2>
+            <p id="return-focus-meta"></p>
+          </div>
+          <a id="return-focus-link" class="button button-secondary" href="/games" data-route>Open practice plan →</a>
+        </section>
         <div class="games-heading"><h2>Your games</h2><div class="games-heading-tools"><span id="games-count" class="small-label"></span><a id="sample-link" class="text-button" href="/games/sample" data-route>Sample game</a><button id="import-button" class="text-button" type="button">Import analysis</button><input id="stats-file" type="file" accept=".json,application/json" hidden /><button id="games-refresh" class="text-button" type="button">Refresh</button></div></div>
         <div id="games-empty" class="games-empty" hidden>
           <div class="empty-court" aria-hidden="true"></div>

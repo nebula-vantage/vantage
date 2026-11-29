@@ -222,9 +222,28 @@ class AppIntegrationTests(unittest.TestCase):
         game = self.listed_game()
         self.assertFalse(game["is_demo"])
         self.assertFalse(game["has_video"])
+        self.assertFalse(game["has_coach_review"])
+        self.assertIsNone(game["coach_next_focus"])
         self.assertIsNone(game["thumbnail_url"])
         (self.run / "prepared.mp4").write_bytes(b"saved prepared video")
-        self.assertTrue(self.listed_game()["has_video"])
+        coach_dir = self.run / ".coach"
+        coach_dir.mkdir()
+        (coach_dir / "analysis.json").write_text(
+            json.dumps(
+                {
+                    "analysis": {
+                        "headline": "Solid resets",
+                        "next_focus": "Hold the kitchen line after third-shot drops.",
+                    }
+                }
+            )
+        )
+        updated = self.listed_game()
+        self.assertTrue(updated["has_video"])
+        self.assertTrue(updated["has_coach_review"])
+        self.assertEqual(
+            updated["coach_next_focus"], "Hold the kitchen line after third-shot drops."
+        )
 
     def test_thumbnail_video_and_directory_symlinks_cannot_escape_the_library(self):
         outside = self.root / "private"
