@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f6f8" />
+    <script src="/theme.js"></script>
     <title>Vantage</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/fonts.css" />
@@ -216,6 +217,15 @@
         <section class="surface account-section" aria-labelledby="storage-title">
           <h2 id="storage-title">Where your games live</h2>
           <p class="account-note"><span class="status-dot" aria-hidden="true"></span>Your account and games are saved on this computer. Videos are analyzed here; AI coaching sends still frames only when you ask for a review.</p>
+        </section>
+        <section class="surface account-section" aria-labelledby="appearance-title">
+          <h2 id="appearance-title">Appearance</h2>
+          <div id="appearance" class="segmented appearance-choice" role="group" aria-labelledby="appearance-title">
+            <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+            <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+          </div>
+          <p class="form-status appearance-note">System follows this computer's light or dark setting. Saved on this browser.</p>
         </section>
         <div class="account-signout">
           <button id="sign-out-button" class="button button-secondary" type="button">Sign out</button>
@@ -507,26 +517,25 @@
                         width="8.1"
                         height="15.41"
                         rx=".45"
-                        fill="#cfd8df"
+                        class="court-map-surround"
                       />
                       <rect
                         x="0"
                         y="0"
                         width="6.1"
                         height="13.41"
-                        fill="#e7ecef"
-                        stroke="#fff"
+                        class="court-map-surface"
                         stroke-width=".09"
                       />
                       <path
                         d="M0 4.575H6.1M0 8.835H6.1M3.05 0V4.575M3.05 8.835V13.41"
                         fill="none"
-                        stroke="#fff"
+                        class="court-map-line"
                         stroke-width=".09"
                       />
                       <path
                         d="M0 6.705H6.1"
-                        stroke="#fff"
+                        class="court-map-line"
                         stroke-width=".09"
                         stroke-dasharray=".14 .09"
                       />

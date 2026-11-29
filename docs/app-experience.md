@@ -24,22 +24,30 @@ differs.
 - **Type:** Bricolage Grotesque for headings and numbers, IBM Plex Sans for body text, and IBM
   Plex Mono capitals for eyebrows and labels.
 
-| Token | Value | Web (`app.css`) | iPhone (`Theme.swift`) |
-| --- | --- | --- | --- |
-| Background | `#F5F6F8` | `--bg` | `Colors.background` |
-| Surface | `#FFFFFF` | `--surface` | `Colors.surface` |
-| Ink | `#0F141A` | `--ink` | `Colors.ink` |
-| Secondary text | `#5B6573` | `--muted` | `Colors.inkSecondary` |
-| Tertiary text | `#9096A0` | `--faint` | `Colors.inkTertiary` |
-| Hairline | `#DCE0E6` | `--line` | `Colors.hairline` |
-| Track | `#E9ECF0` | `--track` | `Colors.track` |
-| Accent | `#E8590C` | `--accent` | `Colors.accent` |
-| Positive | `#0F766E` | `--positive` | `Colors.positive` |
-| Error | `#9D3027` | `--error` | `Colors.error` |
-| Error banner fill / border | `#FFF7F5` / `#E3BBB6` | `--error-surface` / `--error-line` | `Colors.errorSurface` / `Colors.errorLine` |
-| Text on the dark panel | `#C3CCD5` | `--ink-on-dark` | `Colors.inkOnDark` |
-| Brand panel, video | `#151B22` | `--video` | `Colors.videoBackground` |
-| Card radius | 18 | `--radius` | `Radius.card` |
+| Token | Value | Dark (web) | Web (`app.css`) | iPhone (`Theme.swift`) |
+| --- | --- | --- | --- | --- |
+| Background | `#F5F6F8` | `#0E1116` | `--bg` | `Colors.background` |
+| Surface | `#FFFFFF` | `#161A20` | `--surface` | `Colors.surface` |
+| Ink | `#0F141A` | `#F1F4F7` | `--ink` | `Colors.ink` |
+| Secondary text | `#5B6573` | `#9DA5B0` | `--muted` | `Colors.inkSecondary` |
+| Tertiary text | `#9096A0` | `#666C75` | `--faint` | `Colors.inkTertiary` |
+| Hairline | `#DCE0E6` | `#2A2E34` | `--line` | `Colors.hairline` |
+| Track | `#E9ECF0` | `#23262B` | `--track` | `Colors.track` |
+| Accent | `#E8590C` | `#E8590C` | `--accent` | `Colors.accent` |
+| Positive | `#0F766E` | `#7EE2C9` | `--positive` | `Colors.positive` |
+| Error | `#9D3027` | `#EE7671` | `--error` | `Colors.error` |
+| Error banner fill / border | `#FFF7F5` / `#E3BBB6` | `#2F1614` / `#662F2C` | `--error-surface` / `--error-line` | `Colors.errorSurface` / `Colors.errorLine` |
+| Text on the dark panel | `#C3CCD5` | `#C3CCD5` | `--ink-on-dark` | `Colors.inkOnDark` |
+| Brand panel, video | `#151B22` | `#151B22` | `--video` | `Colors.videoBackground` |
+| Card radius | 18 | 18 | `--radius` | `Radius.card` |
+
+**Dark theme (web).** Blob's and Action's dark steps (page, raised surface, text) tinted with Vantage's
+cool grey; the accent, the brand panel and the video stay the same. Body text meets WCAG AA on both
+backgrounds (secondary text 7.6:1 on the page), and the accent reaches 5.3:1, better than on white.
+In dark, the primary button is light with dark text, and a chosen segment or the current page is
+lifted a step instead. The web follows the computer's setting unless Account's **Appearance**
+(System, Light, Dark) says otherwise; `theme.js` applies it before the first paint. The iPhone app
+is light only for now.
 
 `pipeline/tests/test_design_parity.py` fails if these colours drift apart.
 
@@ -157,6 +165,7 @@ the Password label row.
 | Profile section | "Profile": Name and Email fields, Save changes button (secondary; enabled once something changes). Confirmation: "Profile saved." |
 | Password section | "Password": Current password, New password, Change password button (secondary; enabled once both have text). Confirmation: "Password changed." |
 | Storage section | "Where your games live". Web: "Your account and games are saved on this computer. Videos are analyzed here; AI coaching sends still frames only when you ask for a review." iPhone: "Your account and games are saved on this iPhone. Videos are analyzed on the device." |
+| Appearance (web) | "Appearance": System, Light and Dark as a segmented control, then "System follows this computer's light or dark setting. Saved on this browser." |
 | Sign out | Sign out (secondary button). You return to Sign in with your email filled in. |
 
 The Account screen has no primary button: none of its actions is the one thing you came to do.

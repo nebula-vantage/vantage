@@ -817,8 +817,8 @@ function renderCourt() {
     dot.setAttribute("cx", bounce.court[0]);
     dot.setAttribute("cy", 13.41 - bounce.court[1]);
     dot.setAttribute("r", "0.13");
-    dot.setAttribute("fill", bounce.call === "OUT" ? "#fff" : "#e8590c");
-    dot.setAttribute("stroke", bounce.call === "OUT" ? "#e8590c" : "#fff");
+    // Coloured by the stylesheet, with the same tokens as the legend, in light and dark.
+    dot.setAttribute("class", bounce.call === "OUT" ? "court-map-landing out" : "court-map-landing");
     dot.setAttribute("stroke-width", "0.055");
     if (
       (bounce.quality_flags || []).some((flag) =>
@@ -3010,6 +3010,20 @@ $("auth-forgot").addEventListener("click", () => {
 $("profile-form").addEventListener("submit", (event) => { void saveProfile(event); });
 $("password-form").addEventListener("submit", (event) => { void changePassword(event); });
 $("sign-out-button").addEventListener("click", () => { void signOut(); });
+// Appearance: System (follow this computer), Light or Dark, saved on this browser by theme.js.
+function syncAppearance() {
+  const choice = window.vantageTheme ? window.vantageTheme.get() : "system";
+  for (const button of document.querySelectorAll("[data-theme-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.themeChoice === choice));
+  }
+}
+$("appearance").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-theme-choice]");
+  if (!button || !window.vantageTheme) return;
+  window.vantageTheme.set(button.dataset.themeChoice);
+  syncAppearance();
+});
+syncAppearance();
 document.querySelectorAll("[data-reveal]").forEach((button) => {
   button.addEventListener("click", () => {
     const input = $(button.dataset.reveal);
