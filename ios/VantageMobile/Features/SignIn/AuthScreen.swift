@@ -2,11 +2,19 @@ import SwiftUI
 
 /// The layout both sign-in screens share: the dark brand panel above the form, which sits on the
 /// page background (side by side on the web's desktop layout, stacked on the phone), and the
-/// footnote under it.
+/// footnote under it. Where the form wouldn't otherwise fit the first screen (Create account on a
+/// 6.3-inch iPhone put its button below the fold), the panel's court shrinks or steps aside,
+/// sized once for the screen so nothing moves while you type.
 struct AuthScreen<Form: View>: View {
     @ViewBuilder let form: Form
 
     @State private var panelHeight: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+    /// The screen's height for the content, without the keyboard.
+    @State private var viewportHeight: CGFloat = 0
+    @State private var motifHeight = Theme.Size.courtMotif
+    /// The viewport height the court was last fitted to.
+    @State private var fittedFor: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
     /// Whether the panel is still behind the status bar, which then draws in white.
     @State private var panelUnderStatusBar = true
@@ -14,7 +22,7 @@ struct AuthScreen<Form: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                BrandPanel()
+                BrandPanel(motifHeight: motifHeight)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     form
@@ -25,6 +33,19 @@ struct AuthScreen<Form: View>: View {
                 .padding(.bottom, Theme.Spacing.xl)
                 .background(Theme.Colors.background)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                contentHeight = height
+                fitMotif()
+            }
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear.onChange(of: proxy.size.height, initial: true) { _, height in
+                    viewportHeight = height
+                    fitMotif()
+                }
+            }
+            .ignoresSafeArea(.keyboard)
         }
         .scrollDismissesKeyboard(.interactively)
         .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -47,6 +68,19 @@ struct AuthScreen<Form: View>: View {
         }
         .statusBar(overPanel: panelUnderStatusBar, page: colorScheme)
     }
+
+    /// Gives the court the room left on the first screen once everything else fits: all of it
+    /// where there's room, less where there's some, none under `minimumMotif` (too small to read
+    /// as a court). Once per viewport height, so error messages or the keyboard don't resize it.
+    private func fitMotif() {
+        guard contentHeight > 0, viewportHeight > 0, fittedFor != viewportHeight else { return }
+        fittedFor = viewportHeight
+        let room = viewportHeight - (contentHeight - motifHeight)
+        let fitted = room >= Theme.Size.courtMotif ? Theme.Size.courtMotif : room >= Self.minimumMotif ? room : 0
+        if abs(fitted - motifHeight) > 1 { motifHeight = fitted }
+    }
+
+    private static var minimumMotif: CGFloat { 56 }
 }
 
 private extension View {
@@ -66,6 +100,9 @@ private extension View {
 /// accessibility text sizes the panel keeps the wordmark and headline only: with the lines and
 /// the court it filled more than the first screen, putting the form a scroll or two below.
 private struct BrandPanel: View {
+    /// The court's height: `Theme.Size.courtMotif`, less when the screen is short (`AuthScreen`).
+    let motifHeight: CGFloat
+
     private static let points = [
         (icon: "tray.and.arrow.up", text: "Upload a match from one fixed camera."),
         (icon: "scope", text: "See the rally, the ball and the court."),
@@ -96,9 +133,14 @@ private struct BrandPanel: View {
             .padding(.top, Theme.Spacing.s)
             .padding(.bottom, typeSize.isAccessibilitySize ? Theme.Spacing.xl : 0)
             if !typeSize.isAccessibilitySize {
-                CourtMotif()
-                    .frame(maxWidth: .infinity)
-                    .frame(height: Theme.Size.courtMotif)
+                if motifHeight > 0 {
+                    CourtMotif()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: motifHeight)
+                } else {
+                    // Without the court, the panel still ends a little below the last line.
+                    Spacer().frame(height: Theme.Spacing.xl)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
