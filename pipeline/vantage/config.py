@@ -14,6 +14,9 @@ CONFIG = {
         # On a GPU (MPS or CUDA), run the detector in half precision: about 1.5x faster on Apple
         # silicon with the same detections, as the iPhone's Core ML model already runs. CPU stays FP32.
         "half_precision": True,
+        # Frames per detector call on a GPU: fewer, larger calls keep it busy (about 1.4x faster on
+        # Apple silicon at 8). Tracking still runs frame by frame. CPU detects one frame at a time.
+        "batch_size": 8,
         "max_detections": 100,  # Cap predictions per frame.
         "max_motion_diagonals_s": 2.0,  # Reject impossible image-plane ball jumps.
         "motion_slack_diagonals": 0.015,  # Permit detector jitter.
