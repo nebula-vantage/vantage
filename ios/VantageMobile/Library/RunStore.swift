@@ -51,6 +51,7 @@ final class RunStore {
             return
         }
         var loaded: [AnalysisRun] = []
+        var removedInterrupted = false
         for folder in folders {
             guard let folderID = UUID(uuidString: folder.lastPathComponent),
                   let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
@@ -75,6 +76,7 @@ final class RunStore {
                 // A corrupt or temporarily unreadable marker must never erase a game.
                 do {
                     try FileManager.default.removeItem(at: folder)
+                    removedInterrupted = true
                 } catch {
                     Self.log.error("Could not remove incomplete run: \(String(describing: error), privacy: .public)")
                 }
@@ -84,6 +86,10 @@ final class RunStore {
                 if !(error is DecodingError) { hadUnreadableRuns = true }
                 Self.log.error("Unreadable run \(folderID.uuidString, privacy: .public): \(String(describing: error), privacy: .public)")
             }
+        }
+        // Otherwise the video imported before Vantage closed would just be gone, without a word.
+        if removedInterrupted && notice == nil {
+            notice = "An analysis was interrupted when Vantage closed. Analyze the video again."
         }
         runs = loaded.sorted { $0.createdAt > $1.createdAt }
         statsByRun = [:]
