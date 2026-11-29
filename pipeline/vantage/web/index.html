@@ -385,14 +385,21 @@
                 <div class="ai-coach-fields">
                   <div class="ai-field">
                     <label for="ai-coach-player">Which player are you? <span>Optional</span></label>
+                    <div id="ai-coach-slots" class="ai-coach-slots" role="group" aria-label="Quick court position">
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Near left">Near left</button>
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Near right">Near right</button>
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Far left">Far left</button>
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Far right">Far right</button>
+                    </div>
                     <input
                       id="ai-coach-player"
                       type="text"
                       maxlength="200"
                       autocomplete="off"
                       spellcheck="false"
-                      placeholder="e.g. near side, white shirt"
+                      placeholder="e.g. Near left, white shirt"
                     />
+                    <p id="ai-coach-player-sync" class="ai-coach-sync-note" hidden></p>
                   </div>
                   <div id="ai-coach-engine-field" class="ai-field" hidden>
                     <label for="ai-coach-engine-select">Coach</label>

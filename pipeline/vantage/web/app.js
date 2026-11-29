@@ -1638,6 +1638,29 @@ function coachNote(status, engine, running, hasReview) {
   return null;
 }
 
+const COACH_SLOT_LABELS = ["Near left", "Near right", "Far left", "Far right"];
+function replayLabelKey() {
+  return `vantage.replay.you_label.${state.session?.id || ""}`;
+}
+function matchCoachSlot(value) {
+  const clean = value.trim().toLowerCase();
+  return COACH_SLOT_LABELS.find((slot) => clean.startsWith(slot.toLowerCase())) || "";
+}
+function syncCoachSlotChips(syncedFromReplay = false) {
+  const current = $("ai-coach-player").value;
+  const activeSlot = matchCoachSlot(current);
+  document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
+    chip.setAttribute("aria-pressed", String(chip.dataset.coachSlot === activeSlot));
+  });
+  const note = $("ai-coach-player-sync");
+  if (syncedFromReplay && activeSlot) {
+    note.textContent = "Synced from 3D replay · add shirt color if players switched ends.";
+    note.hidden = false;
+  } else if (!activeSlot) {
+    note.hidden = true;
+  }
+}
+
 function renderCoach() {
   if (!state.session) return;
   const status = currentCoachStatus();
@@ -1666,8 +1689,13 @@ function renderCoach() {
   $("ai-coach-start").hidden = !showStart;
   if (showStart) {
     if (coach.formFor !== state.session.id) {
-      $("ai-coach-player").value = readStorage(playerKey());
+      const savedCoach = readStorage(playerKey());
+      const savedReplay = readStorage(replayLabelKey());
+      $("ai-coach-player").value = savedCoach || savedReplay;
       coach.formFor = state.session.id;
+      syncCoachSlotChips(!savedCoach && Boolean(savedReplay));
+    } else {
+      syncCoachSlotChips(false);
     }
     $("ai-coach-engine-field").hidden = coach.engines.length < 2;
     $("ai-coach-engine-select").value = engine.id;
@@ -2038,6 +2066,9 @@ function renderMomentControls() {
   const label = at === null ? "" : `· ${coachTime(at)}`;
   if ($("coach-moment-time").textContent !== label) $("coach-moment-time").textContent = label;
   $("coach-ask-moment").disabled = state.chatBusy || at === null;
+  $("coach-ask-moment").textContent = at === null
+    ? "Play video to ask about a moment"
+    : `Ask about ${coachTime(at)}`;
 }
 
 function coachChatResult(result, engine) {
@@ -2247,7 +2278,39 @@ $("ai-coach-start").addEventListener("submit", (event) => {
   void startCoachAnalysis();
 });
 $("ai-coach-player").addEventListener("input", (event) => {
-  if (state.session) writeStorage(playerKey(), event.target.value.trim());
+  if (!state.session) return;
+  const val = event.target.value.trim();
+  writeStorage(playerKey(), val);
+  const slot = matchCoachSlot(val);
+  if (slot) writeStorage(replayLabelKey(), slot);
+  syncCoachSlotChips(false);
+});
+document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    if (!state.session) return;
+    const slot = chip.dataset.coachSlot;
+    const raw = $("ai-coach-player").value.trim();
+    const prev = matchCoachSlot(raw);
+    const rest = prev ? raw.slice(prev.length).replace(/^[,\s·-]+/, "").trim() : raw;
+    const next = prev === slot ? rest : (rest ? `${slot}, ${rest}` : slot);
+    $("ai-coach-player").value = next;
+    writeStorage(playerKey(), next);
+    if (prev === slot) writeStorage(replayLabelKey(), "");
+    else writeStorage(replayLabelKey(), slot);
+    const match = globalThis.VantageReplay?.players?.().find(
+      (p) => p.label.toLowerCase() === slot.toLowerCase(),
+    );
+    if (match) globalThis.VantageReplay?.choose?.(prev === slot ? null : match.id);
+    syncCoachSlotChips(false);
+    $("ai-coach-player").focus({ preventScroll: true });
+  });
+});
+window.addEventListener("vantage:player-chosen", (event) => {
+  if (!state.session || event.detail?.sessionId !== state.session.id) return;
+  if (!readStorage(playerKey()) && event.detail.label) {
+    $("ai-coach-player").value = event.detail.label;
+    syncCoachSlotChips(true);
+  }
 });
 $("ai-coach-engine-select").addEventListener("change", (event) => {
   writeStorage(COACH_ENGINE_KEY, event.target.value);
