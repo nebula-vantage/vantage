@@ -1659,7 +1659,8 @@ function setVideo(url, local) {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
   state.videoURL = local ? url : null;
   state.hasVideo = true;
-  state.videoFailed = false;
+  // A copy chosen after the game's own recording failed leaves Change video there for another try.
+  if (!local) state.videoFailed = false;
   // iPhone Safari draws no frame for a video it has only loaded the metadata of, so the game's
   // video showed as an empty dark box until played. Asking for a start a millisecond in (a media
   // fragment, never sent to the server) makes it decode and show the first frame.
