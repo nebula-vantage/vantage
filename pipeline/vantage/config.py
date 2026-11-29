@@ -170,3 +170,16 @@ CONFIG = {
         "schema_version": 2,  # Adds tracking provenance, evidence, and event exports.
     },
 }
+
+
+# COCO's "sports ball" class. The command line's default weights are generic COCO ones, which
+# often miss pickleballs and paddles; web uploads use the trained pickleball model (ball=1).
+COCO_BALL_CLASS = 32
+
+
+def is_coco_model(model) -> bool:
+    """Whether a run's model (its config or stats "model" entry) is a COCO model. Unknown, as
+    in older exports without one, counts as COCO: the command line's default."""
+    classes = model.get("classes") if isinstance(model, dict) else None
+    ball = classes.get("ball") if isinstance(classes, dict) else None
+    return ball is None or ball == COCO_BALL_CLASS

@@ -9,7 +9,10 @@ import hashlib
 import json
 import math
 
+from vantage.config import is_coco_model
+
 MAX_STATS_BYTES = 2_000_000
+COCO_NOTE = "; COCO may miss pickleballs and paddles."
 MAX_EVENTS = 10_000
 FOCUSES = ("consistency", "placement", "review")
 
@@ -106,12 +109,19 @@ def validate_stats(stats):
         status = "insufficient_evidence"
     elif coverage < 0.3 and status == "heuristic":
         status = "limited_evidence"
+    # Analyses saved before the COCO note depended on the model carry it even when the trained
+    # pickleball model ran, where it isn't true. The model is only known here: the validated
+    # stats the page sends back for a report leave it out.
+    coco = is_coco_model(stats.get("model"))
     quality = {
         "status": status,
         "ball_detection_coverage": coverage,
         "warnings": [
-            _text(item, "quality.warnings")
-            for item in _array(raw_quality.get("warnings", []), "quality.warnings", 50)
+            warning if coco else warning.replace(COCO_NOTE, ".")
+            for warning in (
+                _text(item, "quality.warnings")
+                for item in _array(raw_quality.get("warnings", []), "quality.warnings", 50)
+            )
         ],
     }
     for key in ("observed_frames", "interpolated_frames", "coasted_frames"):
