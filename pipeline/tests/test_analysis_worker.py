@@ -133,6 +133,10 @@ class WorkerProcessTests(unittest.TestCase):
         self.assertEqual(done["status"], "failed")
         self.assertIn("Analysis couldn't finish", done["error"])
         self.assertIn("exited (3)", "\n".join(logs.output))
+        # The job reports its failure first, then its worker thread removes the upload.
+        deadline = time.monotonic() + 10
+        while (self.jobs.uploads / identity).exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
         self.assertFalse((self.jobs.uploads / identity).exists())
 
     def test_failures_keep_details_in_the_log_and_upload_errors_reach_the_browser(self):
