@@ -55,7 +55,8 @@ struct GameDetailView: View {
             Text(title)
                 .font(Theme.Fonts.display)
                 .foregroundStyle(Theme.Colors.ink)
-                .lineLimit(3)
+                // Three lines, except at accessibility sizes, where that cuts a long name off mid-word.
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
                 .accessibilityAddTraits(.isHeader)
         }
     }

@@ -276,12 +276,15 @@ private struct EmptyGames: View {
 private struct PendingGameRow: View {
     let pending: RunImporter.Pending
     let cancel: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text("Pickleball · Analyzing").monoLabel()
-                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now) } ?? "Video from Photos").font(Theme.Fonts.title).lineLimit(2)
+                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now, recordedAt: pending.recordedAt) } ?? "Video from Photos")
+                    .font(Theme.Fonts.title)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
             AnalysisProgressView(fraction: pending.progress)
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
