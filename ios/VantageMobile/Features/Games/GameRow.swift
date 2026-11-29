@@ -32,13 +32,17 @@ struct GameRow: View {
 
     /// What was measured ("12 rallies · 87 shots · 62% ball tracked"), or nil when nothing was.
     /// Under the web's 30% line it says so ("17% ball tracked · limited evidence"), as the web's
-    /// cards say "Limited tracking evidence": the green dot alone read as healthy.
+    /// cards say "Limited tracking evidence": the green dot alone read as healthy. A measured game
+    /// without enough ball evidence says that instead, as its game screen does.
     private var summary: String? {
         let parts = [
             (stats?.measured?.rallyCount).map { Format.count($0, "rally", "rallies") },
             (stats?.measured?.shotCount).map { Format.count($0, "shot", "shots") },
             run.ballTrackedFraction(with: stats).map { fraction in
-                fraction < Self.limitedEvidence
+                if stats?.quality.status == .insufficientEvidence {
+                    return "\(Format.percent(fraction)) ball tracked · insufficient evidence"
+                }
+                return fraction < Self.limitedEvidence
                     ? "\(Format.percent(fraction)) ball tracked · limited evidence"
                     : "\(Format.percent(fraction)) ball tracked"
             },

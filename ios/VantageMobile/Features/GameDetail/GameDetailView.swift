@@ -42,7 +42,8 @@ struct GameDetailView: View {
                         if let positions = run.map({ store.positions(for: $0) }) ?? CourtPositions.sample {
                             PositionsCard(positions: positions)
                         }
-                        RalliesCard(rallies: stats.measured?.rallies ?? [], watch: watch)
+                        RalliesCard(rallies: stats.measured?.rallies ?? [], measured: stats.measured != nil,
+                                    watch: watch)
                         estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
                     } else {
                         markCourtCard

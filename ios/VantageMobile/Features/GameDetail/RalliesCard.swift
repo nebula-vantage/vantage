@@ -5,6 +5,9 @@ import VantageKit
 /// the ball was seen. With a video, a rally plays from its start when tapped.
 struct RalliesCard: View {
     let rallies: [Rally]
+    /// False without enough ball evidence to find rallies: then there's no count to give, as the
+    /// game tiles read "—" rather than 0.
+    var measured = true
     /// Plays the video from a moment; nil without a video (the sample game).
     var watch: ((Double) -> Void)?
 
@@ -16,9 +19,17 @@ struct RalliesCard: View {
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Text(Format.count(rallies.count, "rally", "rallies")).monoLabel()
+                if measured {
+                    Text(Format.count(rallies.count, "rally", "rallies")).monoLabel()
+                }
             }
-            if rallies.isEmpty {
+            if !measured {
+                Text("Rallies need the ball seen crossing the net, and this game doesn't have enough ball "
+                     + "evidence to find them.")
+                    .font(Theme.Fonts.callout)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if rallies.isEmpty {
                 Text("No rallies with a shot over the net were found. Rallies need the ball seen crossing the "
                      + "net, so they're missed when it's hard to see.")
                     .font(Theme.Fonts.callout)
