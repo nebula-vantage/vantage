@@ -39,6 +39,8 @@ enum Theme {
         static let zoneBaseline = Color(light: 0xF4A06A, dark: 0xB4470F)
         /// Completed steps and positive calls.
         static let positive = Color(light: 0x0F766E, dark: 0x7EE2C9)
+        /// Something to read with care, such as a game with little ball evidence.
+        static let warning = Color(light: 0x8A4C15, dark: 0xF0B46A)
         /// The opponent's marker; the user's is `accent`. Lighter in dark so it reads on the court.
         static let opponent = Color(light: 0x1D4ED8, dark: 0x7C9BFF)
         /// Form errors ("Enter a valid email address."), the web app's error text colour.
