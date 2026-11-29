@@ -1003,6 +1003,10 @@ polyline.calibration-outline { fill: none; }
   .ai-coach-title, .ai-review-headline { font-size: 23px; }
   .ai-coach-fields:has(#ai-coach-engine-field:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
   .ai-field input, .ai-field select { font-size: 16px; }
+  /* iPhone Safari zooms the page into any field under 16 px when it's tapped, and stays zoomed:
+     the coach's question box and the report format did (the sign-in and account fields get the
+     same below, after their own rule). */
+  .composer textarea, .export-control select { font-size: 16px; }
   .ai-coach-running { grid-template-columns: auto minmax(0, 1fr); }
   .ai-coach-running-side { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
   .ai-player { max-width: none; }
@@ -1251,4 +1255,6 @@ polyline.calibration-outline { fill: none; }
   .account-chip .avatar { flex-basis: 40px; width: 40px; height: 40px; }
   .account-chip.active .avatar { outline: 2px solid var(--accent); outline-offset: 2px; }
   .account-fields { grid-template-columns: minmax(0, 1fr); }
+  /* After .field input's own 15 px, so it wins: no zoom when tapping sign-in or account fields. */
+  .field input { font-size: 16px; }
 }
