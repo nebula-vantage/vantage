@@ -1,20 +1,30 @@
-"""Disposable browser-playback copies of completed annotated videos.
+"""Browser-playback copies of completed annotated videos.
 
 The desktop pipeline's OpenCV MPEG-4 Part 2 output is not supported by major web
 browsers. A cached H.264 copy preserves its timeline and overlays while leaving
-the analyzed run untouched. The server owns the cache directory's lifetime.
+the analyzed run untouched. Copies are named for their source's path, size and
+modification time, so they stay valid across server restarts; prune() removes
+those whose video is gone or has changed.
 """
 
 import hashlib
 import json
+import shutil
 import subprocess
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from vantage.tracking_cache import source_signature
 
 CONVERSION_TIMEOUT_S = 300
+# A staging folder this old belongs to a conversion that can no longer finish.
+STALE_STAGING_S = 3600
+
+
+def _digest(signature) -> str:
+    return hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
 
 
 class PlaybackCache:
@@ -37,8 +47,7 @@ class PlaybackCache:
             if not source.is_file():
                 raise ValueError("The session video is unavailable.")
             signature = source_signature(source)
-            digest = hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
-            destination = self.cache_dir / f"h264-v1-{digest}.mp4"
+            destination = self.cache_dir / f"h264-v1-{_digest(signature)}.mp4"
             if destination.is_file() and destination.stat().st_size > 0:
                 return destination
             self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -100,3 +109,35 @@ class PlaybackCache:
                     )
                 staged.replace(destination)
             return destination
+
+    def prune(self, sources) -> int:
+        """Remove copies of videos that are gone or have changed (a deleted or re-analyzed
+        game) and staging folders a stopped server left behind; keep the copies of
+        ``sources``. Returns how many copies were removed."""
+        keep = set()
+        for source in sources:
+            try:
+                keep.add(
+                    f"h264-v1-{_digest(source_signature(Path(source).resolve(strict=True)))}.mp4"
+                )
+            except OSError:
+                continue
+        removed = 0
+        with self._lock:
+            if not self.cache_dir.is_dir():
+                return 0
+            for entry in self.cache_dir.iterdir():
+                if entry.is_symlink():
+                    continue
+                if entry.name.startswith(".playback-") and entry.is_dir():
+                    if time.time() - entry.stat().st_mtime > STALE_STAGING_S:
+                        shutil.rmtree(entry, ignore_errors=True)
+                elif (
+                    entry.name.startswith("h264-v1-")
+                    and entry.suffix == ".mp4"
+                    and entry.name not in keep
+                    and entry.is_file()
+                ):
+                    entry.unlink(missing_ok=True)
+                    removed += 1
+        return removed

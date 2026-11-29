@@ -78,8 +78,9 @@ it does not recursively scan your computer. A run's `annotated.mp4` (or
 `prepared.mp4`) and `landing_heatmap.png` are available when present. Annotated
 video is converted to a browser-compatible H.264 copy on first playback, using the
 existing FFmpeg dependency. This can take a moment for long recordings. The copy
-is reused during this server session, stored in a private temporary directory,
-and removed when the server closes. Original analysis files remain unchanged. Use `--port`
+is kept in `<runs-dir>/.vantage/playback`, so it's reused after a restart too; when
+the server starts it removes copies whose video was deleted or has changed. Original
+analysis files remain unchanged. Use `--port`
 to run another workspace on a different port. `python -m vantage.coaching_server`
 is equivalent to the installed entry point.
 

@@ -7,7 +7,6 @@ import hashlib
 import json
 import re
 import sys
-import tempfile
 import threading
 import webbrowser
 from collections import OrderedDict
@@ -136,6 +135,14 @@ class SessionLibrary:
         path = directory / name
         return path if path.is_file() and self._inside(path) else None
 
+    def videos(self):
+        """The annotated videos that browser playback copies are made from."""
+        return [
+            video
+            for directory in self.directories().values()
+            if (video := self._media_file(directory, "annotated.mp4"))
+        ]
+
     def media(self, session_id: str, name: str):
         if name not in ("annotated.mp4", "prepared.mp4", "landing_heatmap.png", "thumbnail.png"):
             return None
@@ -213,9 +220,10 @@ class CoachingServer(ThreadingHTTPServer):
         self.replays = ReplayCache(self.library)
         try:
             super().__init__(address, CoachingHandler)
-            self.playback_dir = tempfile.TemporaryDirectory(prefix="vantage-coach-")
-            self._resources.callback(self.playback_dir.cleanup)
-            self.playback = PlaybackCache(Path(self.playback_dir.name))
+            # Kept with the library, so a restart doesn't convert every game's video again;
+            # copies of games that were deleted or re-analyzed meanwhile are removed.
+            self.playback = PlaybackCache(self.library.root / ".vantage" / "playback")
+            self.playback.prune(self.library.videos())
             self.jobs = AnalysisJobs(self.library.root)
             self._resources.callback(self.jobs.close)
             self.coach = CoachService(self.library)

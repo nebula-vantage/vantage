@@ -75,6 +75,33 @@ class PlaybackCacheTests(unittest.TestCase):
         self.assert_h264_video(new_output, frames=24, fps=24)
         self.assert_h264_video(old_output)
 
+    def test_copies_outlast_the_cache_object_and_prune_keeps_live_ones(self):
+        output = self.cache.get(self.source)
+        # A new cache over the same folder, as after a server restart, converts nothing.
+        restarted = PlaybackCache(self.root / "cache")
+        with patch(
+            "vantage.coaching_video.subprocess.run",
+            side_effect=AssertionError("converted again after a restart"),
+        ):
+            self.assertEqual(restarted.get(self.source), output)
+        self.assertEqual(restarted.prune([self.source]), 0)
+        self.assertTrue(output.is_file())
+        # Once the video changes or is deleted, its old copy goes.
+        os.utime(self.source, ns=(1, 1))
+        self.assertEqual(restarted.prune([self.source]), 1)
+        self.assertFalse(output.exists())
+
+    def test_prune_removes_stale_staging_but_not_a_running_conversion(self):
+        cache_dir = self.root / "cache"
+        stale = cache_dir / ".playback-stale"
+        fresh = cache_dir / ".playback-fresh"
+        stale.mkdir(parents=True)
+        fresh.mkdir()
+        os.utime(stale, (1, 1))
+        self.cache.prune([])
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists())
+
     def test_parallel_requests_share_one_conversion(self):
         original_run = subprocess.run
         with patch("vantage.coaching_video.subprocess.run", wraps=original_run) as encoder:
