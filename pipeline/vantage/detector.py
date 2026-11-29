@@ -52,6 +52,7 @@ class Detector:
                 iou=cfg["iou"],
                 imgsz=cfg["image_size"],
                 device=cfg["device"],
+                half=bool(cfg["half_precision"]) and str(cfg["device"]).lower() != "cpu",
                 max_det=cfg["max_detections"],
                 verbose=False,
                 save=False,
