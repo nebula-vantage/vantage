@@ -293,10 +293,21 @@ COCO model and a fine-tuned player/ball/paddle model (see [`ml/README.md`](../ml
 the same detections.jsonl IDs. A model without a ball class is rejected.
 
 The detector explicitly letterboxes with 114-valued padding, then calls Vision
-with an already-square input to avoid an additional crop. It requests CPU and
+with an already-square input to avoid an additional crop. Each frame is rendered
+into a recycled IOSurface-backed pixel buffer in the model's own BGRA format (a
+`CVPixelBufferPool`, sRGB as before, so the pixels and detections are unchanged),
+and the output tensor is read straight from memory, following its strides, rather
+than one boxed number at a time. It requests CPU and
 Neural Engine execution; actual operation placement remains Core ML's decision.
 Video processing runs on a separate actor, writes JSONL incrementally, and does
 not drop source frames to keep up with playback.
+
+On a 10 s 1080p clip (medians of three runs) this cut the Mac's peak resident memory from
+1.2 GB (0.4 to 1.7 GB from run to run) to 110 MB, its peak footprint from 124 to 96 MB and the
+time per frame from 9.8 to 6.3 ms; in the Simulator a frame takes 56 to 60 ms instead of 66.5.
+Detections are identical (every box and confidence, on three clips and in the Simulator). A
+`.workingColorSpace: NSNull()` context would resample in gamma space instead and
+change the detections (337 of 600 frames), for no gain.
 
 Exported records contain source presentation timestamps, oriented image
 dimensions, detector latency, class IDs, confidence, and boxes in

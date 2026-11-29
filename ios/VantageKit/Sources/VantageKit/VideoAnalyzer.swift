@@ -47,9 +47,13 @@ public actor VideoAnalyzer {
         let orientation = VideoAnalyzer.orientation(for: try await track.load(.preferredTransform))
         let duration = try await asset.load(.duration).seconds
         let reader = try AVAssetReader(asset: asset)
+        // BGRA, decoded by VideoToolbox as before: a YUV frame converted by Core Image instead
+        // would change the pixels the model sees, and with them the detections.
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
+        // Frames are only read, so the decoder's own buffer will do: no copy of each frame.
+        output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw AnalysisError.message("This video's format can't be analyzed. Choose another video.") }
         reader.add(output)
         guard reader.startReading() else { throw reader.error ?? AnalysisError.message(Self.damaged) }
