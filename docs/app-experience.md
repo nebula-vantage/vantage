@@ -196,9 +196,13 @@ A game is named from its video's file name, the same way in both apps
   `PXL_` time is UTC, so it's converted; a screen recording's "10.05.12 PM" is a 12-hour time), else from
   when the video was recorded (the metadata phones store in it: an iPhone's
   `com.apple.quicktime.creationdate`, else `creation_time`), else from when the game was analyzed.
+- So do long names that tools and datasets make rather than people: four or more parts joined by
+  underscores or dashes, one of them a counter or code (a zero-padded number such as `0500`, or a
+  number of five or more digits). `indoor_doubles_fwuks_0500_long_mid_baseline.mp4` read
+  "Indoor doubles fwuks 0500 long mid baseline"; it's now named by its day and time.
 - Any other name is kept as written, without its suffix, with underscores (and dashes, when it
   has no spaces) read as spaces and a capital first letter when it's all lowercase:
-  `tuesday-league-final.mov` reads "Tuesday league final".
+  `tuesday-league-final.mov` reads "Tuesday league final", and `round_01.mov` "Round 01".
 - Names are at most 120 characters. The web applies the same reading to games saved before this
   rule, so their camera file names read well too.
 - **Rename** gives a game a name of your own: on the web, the Rename button beside a saved game's

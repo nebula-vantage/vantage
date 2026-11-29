@@ -103,9 +103,6 @@ class GameNameTests(unittest.TestCase):
             "Weekend match.mp4": "Weekend match",
             "../Weekend match.mp4": "Weekend match",
             "C:\\Videos\\Sam vs PJ.mov": "Sam vs PJ",
-            "indoor_doubles_fwuks_0500_long_mid_baseline.mp4": (
-                "Indoor doubles fwuks 0500 long mid baseline"
-            ),
             "tuesday-league-final.mov": "Tuesday league final",
             "Finals - game 2.mp4": "Finals - game 2",
             "Mixed   doubles__semis.webm": "Mixed doubles semis",
@@ -114,6 +111,29 @@ class GameNameTests(unittest.TestCase):
             "no-suffix": "No suffix",
         }
         for filename, expected in cases.items():
+            with self.subTest(filename):
+                self.assertEqual(game_name(filename, SATURDAY_EVENING), expected)
+
+    def test_long_coded_names_tools_make_become_the_day_and_time(self):
+        # Four or more parts joined by underscores or dashes, one a counter or code (a zero-padded
+        # number, or five or more digits): a tool or a dataset named it, not the player.
+        for filename in (
+            "indoor_doubles_fwuks_0500_long_mid_baseline.mp4",
+            "burlington_gold_0300_low_steep_corner.mp4",
+            "court-cam-export-1700000000.mp4",
+        ):
+            with self.subTest(filename):
+                self.assertEqual(game_name(filename, SATURDAY_EVENING), "Saturday evening game")
+        # A time in the name still wins.
+        self.assertEqual(
+            game_name("court_3_cam_20261126_073015.mp4", SATURDAY_EVENING), "Thursday morning game"
+        )
+        # Short names, names without codes, and names with spaces are the player's.
+        for filename, expected in {
+            "round_01.mp4": "Round 01",
+            "sunday-doubles-round-robin-game-2.mp4": "Sunday doubles round robin game 2",
+            "Finals 0500 doubles final cut.mp4": "Finals 0500 doubles final cut",
+        }.items():
             with self.subTest(filename):
                 self.assertEqual(game_name(filename, SATURDAY_EVENING), expected)
 
