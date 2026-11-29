@@ -1295,13 +1295,24 @@
 
   function chooseYou(id) {
     replay.you = id;
+    const chosen = replay.data?.players.find((p) => p.id === id) || null;
     if (replay.sessionId) {
       try {
-        if (id) localStorage.setItem(`vantage.replay.you.${replay.sessionId}`, id);
-        else localStorage.removeItem(`vantage.replay.you.${replay.sessionId}`);
+        if (id) {
+          localStorage.setItem(`vantage.replay.you.${replay.sessionId}`, id);
+          if (chosen?.label) localStorage.setItem(`vantage.replay.you_label.${replay.sessionId}`, chosen.label);
+        } else {
+          localStorage.removeItem(`vantage.replay.you.${replay.sessionId}`);
+          localStorage.removeItem(`vantage.replay.you_label.${replay.sessionId}`);
+        }
       } catch {
         /* Storage can be unavailable; the choice still applies to this visit. */
       }
+      window.dispatchEvent(
+        new CustomEvent("vantage:player-chosen", {
+          detail: { sessionId: replay.sessionId, id, label: chosen?.label || "" },
+        }),
+      );
     }
     if (!id && replay.view === "you") setView("angle");
     renderPlayers();
@@ -1412,12 +1423,18 @@
       replay.dots = courtDots(replay.data.court);
       replay.facing.clear();
       let saved = null;
+      let savedLabel = null;
       try {
         saved = localStorage.getItem(`vantage.replay.you.${session.id}`);
+        savedLabel = localStorage.getItem(`vantage.replay.you_label.${session.id}`);
       } catch {
         saved = null;
+        savedLabel = null;
       }
-      replay.you = replay.data.players.some((p) => p.id === saved) ? saved : null;
+      const byLabel = savedLabel
+        ? replay.data.players.find((p) => p.label.toLowerCase() === savedLabel.toLowerCase())?.id
+        : null;
+      replay.you = replay.data.players.some((p) => p.id === saved) ? saved : byLabel || null;
       $("replay-duration").textContent = clock(replay.data.duration);
       const unit = replay.data.rallies.length ? "rally" : "exchange";
       const name = unit === "rally" ? "Rally" : "Exchange";
