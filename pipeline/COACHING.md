@@ -93,7 +93,9 @@ video. Imported games are labeled as temporary and last only for the current tab
 reload requires importing them again. The video stays in the browser. Use the analyzed, constant-frame-rate video
 so review timestamps align. Browser-attached video must use a supported codec
 (H.264 MP4 is recommended); only server-opened runs receive the playback conversion. Importing
-statistics does not analyze a raw video.
+statistics does not analyze a raw video. Only these imported games offer **+ Add video** / **Change
+video**: a saved game always plays the recording it was analyzed from, and offers Change video
+only if that recording won't play.
 
 ## Your account
 

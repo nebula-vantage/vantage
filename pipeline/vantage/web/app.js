@@ -28,6 +28,8 @@ const state = {
   chatBusy: false,
   videoURL: null,
   hasVideo: false,
+  // The game’s own saved recording wouldn’t play (syncVideoButton).
+  videoFailed: false,
   pendingSeek: null,
   // Where the 3D replay starts when Review opens it for a game without video (replayMoment).
   replayStartAt: null,
@@ -952,7 +954,7 @@ function render() {
   $("sample-note").hidden = !session.is_demo;
   // The sample's footage is synthetic, so no video matches it: its card opens the 3D replay instead.
   const sample = session.id === "demo";
-  $("video-button").hidden = sample;
+  syncVideoButton();
   $("video-attach-trigger").setAttribute(
     "aria-label",
     sample ? "Watch the sample game in the 3D replay" : "Add matching video to review this session",
@@ -1593,6 +1595,16 @@ async function submitQuestion(raw, options) {
   }
 }
 
+// Change video is for a game without a recording of its own: an imported analysis, whose video
+// stays on your computer. A saved game plays the very recording it was analyzed from, so swapping
+// in another file could only put the wrong video under its timestamps. If that recording won't
+// play, the button comes back so a copy can stand in.
+function syncVideoButton() {
+  const session = state.session;
+  $("video-button").hidden =
+    !session || session.id === "demo" || (Boolean(session.video_url) && !state.videoFailed);
+}
+
 function clearVideo() {
   const video = $("session-video");
   video.pause();
@@ -1603,6 +1615,7 @@ function clearVideo() {
   state.videoFile = null;
   state.pendingResume = null;
   state.hasVideo = false;
+  state.videoFailed = false;
   state.pendingSeek = null;
   $("video-status").textContent = "";
   $("video-container").hidden = true;
@@ -1619,6 +1632,7 @@ function setVideo(url, local) {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
   state.videoURL = local ? url : null;
   state.hasVideo = true;
+  state.videoFailed = false;
   // iPhone Safari draws no frame for a video it has only loaded the metadata of, so the game's
   // video showed as an empty dark box until played. Asking for a start a millisecond in (a media
   // fragment, never sent to the server) makes it decode and show the first frame.
@@ -2821,6 +2835,8 @@ $("session-video").addEventListener("loadstart", () => {
 });
 $("session-video").addEventListener("error", () => {
   if (!state.hasVideo) return;
+  state.videoFailed = true;
+  syncVideoButton();
   $("video-status").textContent =
     "This video couldn't be played. Choose Change video to attach the recording you analyzed.";
 });
