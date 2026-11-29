@@ -121,6 +121,10 @@ or to sign out. Changing the password signs out every other browser.
 
 - A Games library with shared video upload, browser court calibration, background analysis,
   progress, and cancellation; coaching lives inside each saved game.
+- Developer mode, for testing: open any page with `?developer=1` (it stays on in that browser
+  until `?developer=0`) to show QA tools players don't need, such as the "This is a
+  synthetic/demo video" label in Mark court, which keeps an animation's results marked as not a
+  recorded match.
 - A session review with coverage, estimated metrics, and concise evidence cards.
 - Three focuses: rally consistency, placement, and video review. Changing focus
   changes the review priorities and practice plan.

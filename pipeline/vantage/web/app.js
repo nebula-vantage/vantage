@@ -3441,7 +3441,10 @@ async function startVideoAnalysis() {
   try {
     const result = await api(
       `/api/analysis/${encodeURIComponent(job.id)}/start`,
-      { corners: analysis.corners, synthetic: $("analysis-synthetic").checked },
+      {
+        corners: analysis.corners,
+        synthetic: !$("analysis-synthetic-field").hidden && $("analysis-synthetic").checked,
+      },
     );
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
@@ -3705,6 +3708,16 @@ $("calibration-frame-time").addEventListener("input", (event) => {
     $("analysis-preview").src = `/api/analysis/${encodeURIComponent(job.id)}/preview${query}`;
   }, 140);
 });
+// Developer mode shows QA tools players don't need, such as labelling an upload as synthetic
+// footage (an animation, not a recorded match). ?developer=1 on any Vantage page turns it on in
+// this browser until ?developer=0; without it the label was a stray checkbox above Run analysis.
+const DEVELOPER_KEY = "vantage.developer";
+function developerMode() {
+  const flag = new URLSearchParams(window.location.search).get("developer");
+  if (flag === "1" || flag === "0") writeStorage(DEVELOPER_KEY, flag === "1" ? "1" : "");
+  return readStorage(DEVELOPER_KEY) === "1";
+}
+$("analysis-synthetic-field").hidden = !developerMode();
 $("analysis-start").addEventListener("click", startVideoAnalysis);
 $("analysis-cancel").addEventListener("click", cancelVideoAnalysis);
 $("analysis-view-results").addEventListener("click", openCompletedAnalysis);

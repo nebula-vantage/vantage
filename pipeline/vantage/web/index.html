@@ -1054,14 +1054,17 @@
             </fieldset>
           </div>
         </details>
-        <label class="analysis-synthetic-label"
-          ><input id="analysis-synthetic" type="checkbox" /> This is a
-          synthetic/demo video</label
-        >
-        <p class="analysis-synthetic-note">
-          Use this for animations or simulated footage so results stay clearly
-          labeled.
-        </p>
+        <!-- A QA tool, shown in developer mode only (?developer=1, see app.js). -->
+        <div id="analysis-synthetic-field" hidden>
+          <label class="analysis-synthetic-label"
+            ><input id="analysis-synthetic" type="checkbox" /> This is a
+            synthetic/demo video</label
+          >
+          <p class="analysis-synthetic-note">
+            Use this for animations or simulated footage so results stay clearly
+            labeled.
+          </p>
+        </div>
         <button
           id="analysis-start"
           class="button button-primary"
