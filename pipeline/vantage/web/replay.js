@@ -542,28 +542,35 @@
   }
 
   // Every label also keeps clear of the player figures in `obstacles`; measurement chips
-  // (priority 2) are dropped rather than drawn over something.
-  function drawLabels(ctx, obstacles = []) {
+  // (priority 2) are dropped rather than drawn over something. Labels near an edge slide
+  // inward so a narrow (phone) stage never cuts one off.
+  function drawLabels(ctx, obstacles = [], stageWidth = Infinity) {
     ctx.font = '500 11px "IBM Plex Mono", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const placed = [...obstacles];
-    const overlaps = (r) => placed.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
+    const placedLabels = [];
+    const hits = (r, list) => list.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
+    const offsets = [0, -21, 21, -42, 42, -63, 63];
     labels.sort((a, b) => a.priority - b.priority);
     for (const label of labels) {
       const width = ctx.measureText(label.text).width + 12;
-      const offset = [0, -21, 21, -42, 42].find((dy) => !overlaps({
-        x1: label.x - width / 2, x2: label.x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10,
-      }));
+      const x = Math.max(width / 2 + 4, Math.min(label.x, stageWidth - width / 2 - 4));
+      const at = (dy) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
+      let offset = offsets.find((dy) => !hits(at(dy), placed));
       if (offset === undefined && label.priority > 1) continue;
-      const y = label.y + (offset ?? 0);
-      placed.push({ x1: label.x - width / 2, x2: label.x + width / 2, y1: y - 10, y2: y + 10 });
+      // Crowded (partners side by side on a small court): over a figure rather than over
+      // another player's label.
+      if (offset === undefined) offset = offsets.find((dy) => !hits(at(dy), placedLabels)) ?? 0;
+      const y = label.y + offset;
+      placed.push(at(offset));
+      placedLabels.push(at(offset));
       ctx.fillStyle = label.background;
       ctx.beginPath();
-      ctx.roundRect(label.x - width / 2, y - 10, width, 20, 3);
+      ctx.roundRect(x - width / 2, y - 10, width, 20, 3);
       ctx.fill();
       ctx.fillStyle = label.color;
-      ctx.fillText(label.text, label.x, y + 0.5);
+      ctx.fillText(label.text, x, y + 0.5);
     }
     labels.length = 0;
   }
@@ -829,7 +836,7 @@
         isYou ? 0 : 1,
       );
     }
-    drawLabels(ctx, boxes.map(({ box }) => box));
+    drawLabels(ctx, boxes.map(({ box }) => box), width);
     replay.hits = boxes;
     drawCrosshairs(ctx, width, height);
     updateOverlays(view, state, t, ball);
