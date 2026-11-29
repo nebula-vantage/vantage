@@ -128,6 +128,11 @@ def _pipeline_config(model: Path):
     config["detection"]["device"] = (
         "0" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     )
+    # The game page shows the statistics itself, and its 3D replay names players by court
+    # position, so the video keeps boxes, the ball's trail and bounce calls, as the iPhone app's
+    # playback does by default: no statistics panel, and no tracker IDs such as "Player 304".
+    config["visual"]["stats_panel"] = False
+    config["visual"]["track_labels"] = False
     return config
 
 

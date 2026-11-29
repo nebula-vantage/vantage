@@ -162,6 +162,8 @@ CONFIG = {
         "line_height": 25,  # Text row spacing in reference pixels.
         "panel_alpha": 0.75,  # Background opacity.
         "trail_min_alpha": 0.15,  # Oldest trail point brightness.
+        "stats_panel": True,  # Rally, shot, speed and coverage panel, top left.
+        "track_labels": True,  # "Player 3" and "Ball 1" tracker IDs above the boxes.
     },
     "runtime": {
         "progress_every_s": 5.0,  # Wall-clock progress reporting interval.
