@@ -387,5 +387,31 @@ class AnalysisJobsTests(unittest.TestCase):
             self.jobs.start("unknown", [])
 
 
+class PipelineConfigTests(unittest.TestCase):
+    def test_higher_detection_resolution_only_with_a_gpu(self):
+        from vantage.coaching_jobs import _pipeline_config
+
+        # A GPU detects 1536 px frames four at a time: eight returned nothing on an Apple GPU.
+        for cuda, mps, expected in (
+            (False, False, ("cpu", 1280, 0.20, 8)),
+            (False, True, ("mps", 1536, 0.25, 4)),
+            (True, False, ("0", 1536, 0.25, 4)),
+        ):
+            with (
+                patch("torch.cuda.is_available", return_value=cuda),
+                patch("torch.backends.mps.is_available", return_value=mps),
+            ):
+                detection = _pipeline_config(Path("model.pt"))["detection"]
+            self.assertEqual(
+                (
+                    detection["device"],
+                    detection["image_size"],
+                    detection["ball_confidence"],
+                    detection["batch_size"],
+                ),
+                expected,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
