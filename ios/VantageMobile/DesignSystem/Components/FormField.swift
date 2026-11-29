@@ -189,7 +189,8 @@ extension View {
     #endif
 
     /// The box around a text field: white with a hairline, as on the web. Focused, the border turns
-    /// ink with a soft teal ring just outside it; with an error, the border is the error colour.
+    /// ink with a soft teal ring just outside it; with an error, the border is the error colour, and
+    /// so is the ring when it's focused (a teal ring around a red border read as both at once).
     /// `onTap` gets the taps the field itself doesn't: above and below its line of text, and in the
     /// padding.
     func fieldBox(invalid: Bool = false, focused: Bool = false, onTap: (() -> Void)? = nil) -> some View {
@@ -213,7 +214,8 @@ extension View {
             .background {
                 if focused {
                     RoundedRectangle(cornerRadius: Theme.Radius.control + ringInset, style: .continuous)
-                        .strokeBorder(Theme.Colors.focusRing, lineWidth: Theme.Size.focusRing)
+                        .strokeBorder(invalid ? Theme.Colors.errorRing : Theme.Colors.focusRing,
+                                      lineWidth: Theme.Size.focusRing)
                         .padding(-ringInset)
                 }
             }

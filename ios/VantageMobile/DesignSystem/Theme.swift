@@ -63,6 +63,8 @@ enum Theme {
         static let positiveOnDark = Color(hex: 0x7EE2C9)
         /// The soft ring around a focused text field, the web's 30% `--focus` outline.
         static let focusRing = Color(light: 0x0F766E, dark: 0x7EE2C9).opacity(0.3)
+        /// The focus ring around a field with an error.
+        static let errorRing = Color(light: 0x9D3027, dark: 0xEE7671).opacity(0.3)
 
         static let courtSurround = Color(light: 0xCFD8DF, dark: 0x1D242B)
         static let courtSurface = Color(light: 0xE7ECEF, dark: 0x283039)
