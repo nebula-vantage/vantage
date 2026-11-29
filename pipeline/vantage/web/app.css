@@ -895,6 +895,7 @@ polyline.calibration-outline { fill: none; }
 .replay-caption { position: absolute; right: 22px; bottom: 18px; display: inline-flex; align-items: center; gap: 10px; margin: 0; padding: 9px 14px; border: 1px solid #61715d; border-radius: 4px; background: #182c23; color: #eaeadd; font-size: 13px; pointer-events: none; }
 .replay-hint { position: absolute; left: 26px; bottom: 18px; margin: 0; color: #a8b5a1; font-size: 11px; pointer-events: none; }
 .replay-stage.is-footage .replay-coordinate, .replay-stage.is-footage .replay-hint { display: none; }
+.replay-touch-hint { display: none; }
 .replay-inset { position: absolute; top: 14px; right: 18px; width: min(30%, 300px); margin: 0; overflow: hidden; border: 1px solid #61715d; border-radius: 8px; background: #182c23; box-shadow: 0 12px 26px -16px #000; cursor: pointer; }
 .replay-inset video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #0f1a15; }
 .replay-inset figcaption { position: absolute; left: 8px; bottom: 7px; padding: 2px 6px; border-radius: 3px; background: #182c23d9; color: #d6dccb; font-family: var(--font-mono); font-size: 9px; letter-spacing: 1px; text-transform: uppercase; }
@@ -974,9 +975,19 @@ polyline.calibration-outline { fill: none; }
 .replay-about li + li { margin-top: 6px; }
 @media (max-width: 1280px) { .perspective-note { display: none; } }
 @media (max-width: 760px) {
+  /* The stage's hint is too long for a phone, so a short one sits under the views instead, where
+     no player label can cover it: the gestures that turn and zoom the court stay discoverable. */
   .replay-hint { display: none; }
+  .replay-touch-hint { display: block; flex-basis: 100%; margin: 0; color: #a8b5a1; font-size: 12px; }
   .replay-heading { padding: 16px 16px 6px 18px; }
-  .replay-coordinate { left: 18px; }
+  /* The five views share the card's width (and scroll sideways if a narrow phone can't fit
+     them) instead of running off its edge. */
+  .replay-views { flex: 1 1 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .replay-views::-webkit-scrollbar { display: none; }
+  .replay-views button { flex: 1 0 auto; padding: 5px 6px; white-space: nowrap; }
+  /* The chosen view button already names the camera, and on a phone the readout would sit on
+     top of the players' labels. */
+  .replay-coordinate { display: none; }
   .replay-inset { width: 40%; }
   .replay-controls { padding: 10px 14px 12px; }
   .replay-playback { gap: 10px; }
