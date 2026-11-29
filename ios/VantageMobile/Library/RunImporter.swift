@@ -20,6 +20,11 @@ final class RunImporter {
         var recordedAt: Date?
         /// Nil while the video is being copied, then 0...1 during analysis.
         var progress: Double?
+        /// When the pace clock for the time-left estimate started, and the progress then: when
+        /// analysis (not the copy from Photos) started, and again each time the app comes back to
+        /// the foreground, since analysis pauses while it's in the background.
+        var analysisStartedAt: Date?
+        var progressAtStart: Double = 0
     }
 
     private(set) var pending: Pending?
@@ -33,6 +38,18 @@ final class RunImporter {
 
     init(store: RunStore) {
         self.store = store
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restartPaceClock() }
+        }
+    }
+
+    /// Back in the foreground: time the pace from now, so the paused minutes don't count.
+    private func restartPaceClock() {
+        guard pending?.analysisStartedAt != nil, let progress = pending?.progress else { return }
+        pending?.analysisStartedAt = .now
+        pending?.progressAtStart = progress
     }
 
     func cancel() { job?.cancel() }
@@ -70,6 +87,8 @@ final class RunImporter {
                 try Task.checkCancellation()
                 await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
                 pending?.progress = 0
+                pending?.analysisStartedAt = .now
+                pending?.progressAtStart = 0
                 let result = try await VideoAnalyzer().analyze(video: video, model: model, destination: detections) { value in
                     await MainActor.run { self.pending?.progress = value }
                 }

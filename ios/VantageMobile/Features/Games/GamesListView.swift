@@ -286,7 +286,8 @@ private struct PendingGameRow: View {
                     .font(Theme.Fonts.title)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }
-            AnalysisProgressView(fraction: pending.progress)
+            AnalysisProgressView(fraction: pending.progress, startedAt: pending.analysisStartedAt,
+                                 startProgress: pending.progressAtStart)
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
                 Text("Keep Vantage open; analysis pauses in the background.")
                     .font(Theme.Fonts.callout)
