@@ -96,6 +96,9 @@ final class RunStore {
     /// Stats the engine wrote after analysis; nil until it has (or if the file is unreadable).
     func stats(for run: AnalysisRun) -> GameStats? { statsByRun[run.id] }
 
+    /// The run as the library has it now (renamed, say), or as given once it's gone.
+    func latest(_ run: AnalysisRun) -> AnalysisRun { runs.first { $0.id == run.id } ?? run }
+
     func add(_ run: AnalysisRun) throws {
         let data = try Self.encoder.encode(run)
         try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)

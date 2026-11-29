@@ -38,6 +38,7 @@ struct GameDetailView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
+        .modifier(GameMenu(run: run, store: store))
         #if DEBUG
         .toolbar {
             // Developer tool: debug builds only, for games with a video.
@@ -64,7 +65,8 @@ struct GameDetailView: View {
         }
     }
 
-    private var title: String { run?.title ?? SampleGame.title }
+    /// The name as the library has it now, so a rename from the More menu shows at once.
+    private var title: String { run.map { store.latest($0).title } ?? SampleGame.title }
 
     /// An analysis made on this iPhone finds the players and the ball (the video card shows its
     /// length and the share of frames with the ball tracked), not rallies, speeds or bounces:

@@ -201,8 +201,9 @@ A game is named from its video's file name, the same way in both apps
 - Names are at most 120 characters. The web applies the same reading to games saved before this
   rule, so their camera file names read well too.
 - **Rename** gives a game a name of your own: on the web, the Rename button beside a saved game's
-  title edits it in place (Save, or Escape to cancel); on iPhone, Rename in a game's menu on
-  Games (touch and hold) asks in an alert. An empty name goes back to the automatic one. The web
+  title edits it in place (Save, or Escape to cancel); on iPhone, Rename asks in an alert, from
+  the game screen's More menu (•••, beside Delete) or a game's menu on Games (touch and hold).
+  An empty name goes back to the automatic one. The web
   keeps the name in `name.json` beside the analysis (`POST /api/sessions/:id/name`), never in
   `stats.json`, whose contents the AI coach's evidence and reviews are tied to; the iPhone keeps it
   in `run.json`. The sample game and browser imports can't be renamed.
