@@ -24,6 +24,7 @@ from vantage.coaching import build_report, validate_stats
 from vantage.coaching_ai import answer_question, configuration
 from vantage.coaching_jobs import AnalysisJobs
 from vantage.coaching_video import PlaybackCache
+from vantage.game_names import readable_name
 from vantage.replay import ReplayUnavailable, build_replay, demo_replay
 from vantage.video_coach import CoachService, SessionUnavailable
 
@@ -108,7 +109,7 @@ class SessionLibrary:
                 sessions.append(
                     {
                         "id": session_id,
-                        "name": stats.get("session_name") or directory.name,
+                        "name": _game_name(stats, directory, stats_path),
                         "is_demo": stats.get("synthetic", False),
                         "duration_s": stats["video"]["duration_s"],
                         # This is the analysis file's timestamp, not when the match was played.
@@ -158,12 +159,19 @@ class SessionLibrary:
         stats = read_stats(directory / "stats.json")
         return {
             "id": session_id,
-            "name": stats.get("session_name") or directory.name,
+            "name": _game_name(stats, directory, directory / "stats.json"),
             "is_demo": stats.get("synthetic", False),
             "stats": stats,
             "video_url": f"/media/{session_id}/{video}" if video else None,
             "heatmap_url": f"/media/{session_id}/landing_heatmap.png" if heatmap else None,
         }
+
+
+def _game_name(stats, directory: Path, stats_path: Path) -> str:
+    """The name a saved game shows: its stored name (or its folder's, without the upload ID),
+    read the way new uploads are named, so camera file names from before read well too."""
+    stored = stats.get("session_name") or re.sub(r"-[0-9a-f]{8}$", "", directory.name)
+    return readable_name(stored, datetime.fromtimestamp(stats_path.stat().st_mtime))
 
 
 class ReplayCache:
