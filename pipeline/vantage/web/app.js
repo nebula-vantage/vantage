@@ -1517,7 +1517,16 @@ function exportReport() {
   const url = URL.createObjectURL(blob);
   const anchor = element("a");
   anchor.href = url;
-  anchor.download = `vantage-coaching-${state.focus}.${format === "json" ? "json" : "txt"}`;
+  // Named for the game, so reports from different games don't all save as the same file.
+  const slug =
+    state.session.name
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "game";
+  anchor.download = `vantage-report-${slug}.${format === "json" ? "json" : "txt"}`;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
