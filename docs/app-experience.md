@@ -218,5 +218,31 @@ A game is named from its video's file name, the same way in both apps
 | Upload tile | "Bring your game into focus." / "Upload a match video. Review the play. Find your next practice focus." / action "Analyze a video" |
 | List heading | Your games, with the count ("2 games") |
 | Empty state | "Your next game starts here." / "Uploaded games and their analysis stay together in this library." followed by three short filming setup tips on web and iPhone (steady baseline mount, four outer corners visible, 1080p 60 fps or club camera clip). |
-| Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration at the bottom right, each on a dark badge; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows the share of frames with the ball tracked (adding "limited evidence" under 30%, the web's limited-evidence line) and has no coaching yet. |
+| Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration at the bottom right, each on a dark badge; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows rallies and shots once the court is marked ("4 rallies · 46 shots"), then the share of frames with the ball tracked (adding "limited evidence" under 30%, the web's limited-evidence line), and has no coaching yet. |
 | Sample | Named "Sample game" everywhere, with the eyebrow `PICKLEBALL · SYNTHETIC FOOTAGE`. Both apps offer it once: in the empty state when the library is empty ("Just looking around? Explore the sample game."), otherwise next to the game count. It's the same synthetic game in both: the web's `demo-stats.json`, which the iPhone bundles as `sample-game-stats.json` (`test_design_parity.py` keeps them identical). It has no video, so its video card shows the court on the video colour with "Synthetic footage · Not a recorded match." beneath. |
+
+## Game screen
+
+Both apps open a game on its Overview: the video with the detection overlays, then its stats.
+
+| Part | Text |
+| --- | --- |
+| Game tiles | `GAME · BOTH SIDES`: "Estimated rallies" (Grouped by ball loss or inactivity), "Net crossings" (Supported projected crossings), "Ball observed" as a share of frames (Share of frames with ball evidence) and "Projected speed" in km/h (Court-plane estimate). The iPhone adds "Avg rally" and "Longest rally" in shots. |
+| Landing spots | "Landing spots", "Both sides". Filters All, Inside, Outside and Close calls with their counts; a close call (within the line tolerance either way) is only under Close calls, so the other three add up to All. Only marks within 0.8 m of the lines are drawn, with "3 of 7 estimated landings shown" under the court. Selecting a mark shows when and how it was called ("0:32 · Close call (projected OUT)") and where it landed ("Outside boundary · 0.1 m from line"), with a button to play it from a second before ("Watch at 0:31", the web adding ↗, or "Inspect in 3D ↗" without video). A filter that hides the selected mark selects its first one. Then the legend and "Estimated locations, not verified line calls." |
+| Where players stood (iPhone) | "Where players stood", "Both sides": a heat map of everyone's feet on the court, ten times a second, beside each side's share of time at the kitchen line (the coach's positioning zones: within the kitchen plus 0.9 m, transition, or 5.2 m or more from the net at the baseline), the transition and baseline shares, and with two on a side, "Both at the line 28% of the time". Footnote: "Feet of everyone on the court, ten times a second. Estimates: nobody is identified, and anyone standing on the court counts." |
+| Rallies (iPhone) | Each rally's shots, when it ran and the share of it with the ball seen; tapping one plays it from its start. |
+| Estimates | "About these estimates", folded, labelled with the evidence ("Estimated observations", "Limited evidence" or "Insufficient evidence"): what that means for reading the numbers, "41% of video frames have an observed ball. Coverage describes visibility, not the accuracy of a shot or bounce call.", the analysis's caveats, and that the estimates don't identify anyone, diagnose technique or establish official points. With insufficient evidence the iPhone also says so under the tiles, which all read "—". |
+
+**Court marking.** Stats need the court's four outer corners, marked near-left, near-right,
+far-right, far-left, where "near" is the end closest to the camera. The web asks for them before
+analysis. The iPhone asks as soon as a video is imported, while it's analyzed. Both show the next
+corner on a mini court, place a corner where it's touched or clicked, move it by dragging with a
+magnifier, offer a frame picker for a clearer view, and refuse corners that cross or share a spot.
+The iPhone's Skip analyzes without the court; the game screen then explains what marking it adds,
+with "Mark the court" (and "Adjust the court" in its More menu) to mark it later. The iPhone keeps
+the corners in `calibration.json` beside the detections and measures the game from them on the
+device (VantageKit's `GameStats.compute`, the desktop pipeline's court, trajectory, bounce and
+stats code ported with parity fixtures), writing `stats.json` as the desktop does, and where
+players stood (`positions.json`, VantageKit's `CourtPositions`, sampled as the desktop coach's
+positioning evidence). With the court marked, the video boxes only people on or beside the court,
+as on the web.
