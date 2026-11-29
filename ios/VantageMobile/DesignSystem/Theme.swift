@@ -57,6 +57,8 @@ enum Theme {
         /// Badges drawn over video: dark enough that their text keeps 4.5:1 even over a white wall
         /// or bright court (the web's `#080b0eeb`).
         static let scrim = Color(hex: 0x080B0E).opacity(0.92)
+        /// Tints the glass of controls over video, so white text stays legible on a bright court.
+        static let videoGlass = Color(hex: 0x080B0E).opacity(0.42)
         /// Positive text on a scrim ("94% of frames tracked").
         static let positiveOnDark = Color(hex: 0x7EE2C9)
         /// The soft ring around a focused text field, the web's 30% `--focus` outline.
@@ -215,6 +217,8 @@ enum Theme {
         static let positionsCourtWidth: CGFloat = 132
         /// Height of a side's zone bar (kitchen line, transition, baseline).
         static let zoneBar: CGFloat = 8
+        /// Height of a filter chip (Landing spots).
+        static let chip: CGFloat = 36
         /// The initials button in the Games header, and the Account screen's header, as on the web
         /// at phone width (44px and 64px).
         static let avatar: CGFloat = 44

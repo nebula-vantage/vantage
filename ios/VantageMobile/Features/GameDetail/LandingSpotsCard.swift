@@ -86,30 +86,38 @@ struct LandingSpotsCard: View {
         }
     }
 
+    /// The filters as glass chips (iOS 26), the chosen one tinted ink, as the web's pressed filter.
     private var filters: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Theme.Spacing.s) {
-                ForEach(Filter.allCases, id: \.self) { option in
-                    let count = bounces.filter(option.includes).count
-                    if option == .all || count > 0 {
-                        Button {
-                            filter = option
-                        } label: {
-                            HStack(spacing: Theme.Spacing.xs) {
-                                Text(option.title).font(Theme.Fonts.fieldLabel)
-                                Text("\(count)").font(Theme.Fonts.label).monospacedDigit().opacity(0.75)
+            GlassGroup(spacing: Theme.Spacing.s) {
+                HStack(spacing: Theme.Spacing.s) {
+                    ForEach(Filter.allCases, id: \.self) { option in
+                        let count = bounces.filter(option.includes).count
+                        if option == .all || count > 0 {
+                            let chosen = filter == option
+                            Button {
+                                withAnimation(.snappy) { filter = option }
+                            } label: {
+                                HStack(spacing: Theme.Spacing.xs) {
+                                    Text(option.title).font(Theme.Fonts.fieldLabel)
+                                    Text("\(count)").font(Theme.Fonts.label).monospacedDigit().opacity(0.75)
+                                }
+                                .padding(.horizontal, Theme.Spacing.m)
+                                .frame(minHeight: Theme.Size.chip)
+                                .foregroundStyle(chosen ? Theme.Colors.background : Theme.Colors.ink)
+                                .contentShape(.capsule)
                             }
-                            .padding(.horizontal, Theme.Spacing.m)
-                            .frame(minHeight: 36)
-                            .foregroundStyle(filter == option ? Theme.Colors.background : Theme.Colors.inkSecondary)
-                            .background(filter == option ? Theme.Colors.ink : Theme.Colors.background, in: .capsule)
-                            .overlay { Capsule().strokeBorder(filter == option ? .clear : Theme.Colors.hairline) }
+                            .buttonStyle(.plain)
+                            .glass(in: .capsule, tint: chosen ? Theme.Colors.ink : nil, interactive: true,
+                                   fallback: chosen ? Theme.Colors.ink : Theme.Colors.background,
+                                   fallbackStroke: chosen ? nil : Theme.Colors.hairline)
+                            .accessibilityLabel("\(option.title), \(count)")
+                            .accessibilityAddTraits(chosen ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("\(option.title), \(count)")
-                        .accessibilityAddTraits(filter == option ? .isSelected : [])
                     }
                 }
+                // Room for the glass's shadow, which the scroll view would otherwise clip.
+                .padding(.vertical, Theme.Spacing.xs)
             }
         }
     }
@@ -136,24 +144,22 @@ struct LandingSpotsCard: View {
     }
 
     @ViewBuilder
+    /// The selected mark: when, how it was called and where, with Watch beside it, or under it
+    /// when they don't fit on one line.
     private var inspector: some View {
-        HStack(spacing: Theme.Spacing.m) {
+        Group {
             if let selected, bounces.indices.contains(selected) {
                 let bounce = bounces[selected]
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text("\(Format.duration(bounce.timeS)) · \(callText(bounce))")
-                        .font(Theme.Fonts.headline)
-                        .foregroundStyle(Theme.Colors.ink)
-                    Text(Self.zone(of: bounce))
-                        .font(Theme.Fonts.footnote)
-                        .foregroundStyle(Theme.Colors.inkSecondary)
-                }
-                Spacer(minLength: 0)
-                if let watch {
-                    let start = max(0, bounce.timeS - 1)
-                    Button("Watch at \(Format.duration(start))") { watch(start) }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.m) {
+                        details(bounce, oneLine: true)
+                        Spacer(minLength: 0)
+                        watchButton(bounce)
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                        details(bounce, oneLine: false)
+                        watchButton(bounce)
+                    }
                 }
             } else {
                 Text("Select a mark to see when it landed\(watch == nil ? "." : " and watch it.")")
@@ -165,6 +171,30 @@ struct LandingSpotsCard: View {
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.s)
         .background(Theme.Colors.background, in: .rect(cornerRadius: Theme.Radius.control, style: .continuous))
+    }
+
+    private func details(_ bounce: Bounce, oneLine: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+            Text("\(Format.duration(bounce.timeS)) · \(callText(bounce))")
+                .font(Theme.Fonts.headline)
+                .foregroundStyle(Theme.Colors.ink)
+                .fixedSize(horizontal: oneLine, vertical: !oneLine)
+            Text(Self.zone(of: bounce))
+                .font(Theme.Fonts.footnote)
+                .foregroundStyle(Theme.Colors.inkSecondary)
+                .fixedSize(horizontal: oneLine, vertical: !oneLine)
+        }
+    }
+
+    @ViewBuilder
+    private func watchButton(_ bounce: Bounce) -> some View {
+        if let watch {
+            let start = max(0, bounce.timeS - 1)
+            Button("Watch at \(Format.duration(start))", systemImage: "play.fill") { watch(start) }
+                .font(Theme.Fonts.button)
+                .glassButton()
+                .fixedSize()
+        }
     }
 
     private var legend: some View {

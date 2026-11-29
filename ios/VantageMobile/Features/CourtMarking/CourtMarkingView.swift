@@ -71,7 +71,7 @@ struct CourtMarkingView: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) { saveBar }
+            .modifier(BottomBar { saveBar })
         }
         .task { await loadDuration() }
         .task(id: frameTime) { await loadFrame(at: frameTime) }
@@ -247,26 +247,35 @@ struct CourtMarkingView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            Button("Undo") { if !corners.isEmpty { corners.removeLast() } }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(corners.isEmpty)
-            Button("Reset") { corners.removeAll() }
-                .buttonStyle(SecondaryButtonStyle())
-                .disabled(corners.isEmpty)
+        GlassGroup(spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Spacing.m) {
+                Button("Undo", systemImage: "arrow.uturn.backward") { if !corners.isEmpty { corners.removeLast() } }
+                    .font(Theme.Fonts.button)
+                    .glassButton()
+                    .disabled(corners.isEmpty)
+                Button("Reset", systemImage: "arrow.counterclockwise") { corners.removeAll() }
+                    .font(Theme.Fonts.button)
+                    .glassButton()
+                    .disabled(corners.isEmpty)
+            }
         }
     }
 
+    /// The one action, floating over the frame in prominent glass on iOS 26 (on a bar before).
     private var saveBar: some View {
-        Button(initial == nil ? "Measure the game" : "Save corners") {
+        Button {
             onSave(calibration)
             dismiss()
+        } label: {
+            Text(initial == nil ? "Measure the game" : "Save corners")
+                .font(Theme.Fonts.button)
+                .frame(maxWidth: .infinity, minHeight: Theme.Size.primaryButton - 2 * Theme.Spacing.s)
         }
-        .buttonStyle(PrimaryButtonStyle())
+        .glassButton(prominent: true)
+        .controlSize(.large)
         .disabled(corners.count < 4 || issue != nil || frame == nil)
         .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.m)
-        .background(.bar)
+        .padding(.vertical, Theme.Spacing.s)
     }
 
     // MARK: - Loading
@@ -313,8 +322,9 @@ private struct CornerMark: View {
     }
 }
 
-/// The frame at 3x around the finger, drawn above it (below it near the top edge), with a
-/// crosshair on the exact point, so a corner can be placed on the line rather than near it.
+/// The frame at 3x around the finger, with a crosshair on the exact point, so a corner can be
+/// placed on the line rather than near it. Drawn above the finger, else below it, else beside it
+/// on the roomier side: always inside the frame, which clips what's outside it.
 private struct Loupe: View {
     let image: CGImage
     let point: CGPoint
@@ -322,14 +332,12 @@ private struct Loupe: View {
     let bounds: CGSize
 
     private let zoom: CGFloat = 3
-    private let size: CGFloat = 112
+    private let size: CGFloat = 96
 
     var body: some View {
         let width = CGFloat(image.width) * scale * zoom
         let height = CGFloat(image.height) * scale * zoom
-        let above = point.y - size * 0.85 - size / 2 > 0
-        let center = CGPoint(x: min(max(point.x, size / 2), bounds.width - size / 2),
-                             y: above ? point.y - size * 0.85 : point.y + size * 0.85)
+        let center = Self.center(for: point, size: size, in: bounds)
         ZStack {
             Image(decorative: image, scale: 1)
                 .resizable()
@@ -341,10 +349,25 @@ private struct Loupe: View {
         }
         .frame(width: size, height: size)
         .clipShape(.circle)
-        .overlay { Circle().strokeBorder(Theme.Colors.headingOnDark, lineWidth: 2) }
-        .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
+        // A rim of glass around the lens (iOS 26), as the system's own magnifier; a white ring before.
+        .padding(Theme.Spacing.xs + Theme.Spacing.xxs)
+        .glass(in: .circle, fallback: Theme.Colors.headingOnDark)
+        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
         .position(center)
         .allowsHitTesting(false)
+    }
+
+    /// Where the lens goes for a finger at `point`: clear of the finger (its centre at least
+    /// 0.85 lens away), inside `bounds`.
+    static func center(for point: CGPoint, size: CGFloat, in bounds: CGSize) -> CGPoint {
+        let reach = size * 0.85, half = size / 2
+        func clampX(_ x: CGFloat) -> CGFloat { min(max(x, half), max(half, bounds.width - half)) }
+        func clampY(_ y: CGFloat) -> CGFloat { min(max(y, half), max(half, bounds.height - half)) }
+        if point.y - reach - half >= 0 { return CGPoint(x: clampX(point.x), y: point.y - reach) }
+        if point.y + reach + half <= bounds.height { return CGPoint(x: clampX(point.x), y: point.y + reach) }
+        let toLeft = point.x > bounds.width / 2
+        return CGPoint(x: clampX(toLeft ? point.x - reach - half / 2 : point.x + reach + half / 2), y: clampY(point.y))
     }
 }
 
@@ -385,6 +408,20 @@ struct MiniCourt: View {
                     .foregroundStyle(state == .pending ? Theme.Colors.headingOnDark : Theme.Colors.videoBackground),
                              at: point)
             }
+        }
+    }
+}
+
+/// The bottom action: in the scroll view's glass edge (`safeAreaBar`, iOS 26), so the content
+/// blurs softly under it; on a material bar before.
+private struct BottomBar<Bar: View>: ViewModifier {
+    @ViewBuilder var bar: Bar
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.safeAreaBar(edge: .bottom) { bar }
+        } else {
+            content.safeAreaInset(edge: .bottom) { bar.background(.bar) }
         }
     }
 }
