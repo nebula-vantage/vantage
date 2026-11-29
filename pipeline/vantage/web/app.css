@@ -349,6 +349,9 @@ a.text-button { display: inline-flex; align-items: center; text-decoration: none
 .evidence-section { border-top: 1px solid var(--line); }
 .evidence-section summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 15px 0; color: var(--muted); font-size: 13px; font-weight: 500; cursor: pointer; list-style: none; }
 .evidence-section summary::-webkit-details-marker { display: none; }
+/* The + turns into a × while the estimates are open, so it shows what a click does next. */
+.evidence-section summary > span:last-child { display: inline-block; line-height: 1; transition: transform .2s ease; }
+.evidence-section details[open] summary > span:last-child { transform: rotate(45deg); }
 .evidence-section summary > span:first-child { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .evidence-icon { display: inline-flex; align-items: center; }
 .evidence-icon svg { width: 17px; height: 17px; }
