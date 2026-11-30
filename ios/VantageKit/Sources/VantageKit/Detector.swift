@@ -105,10 +105,10 @@ public final class Detector {
         return detections
     }
 
-    /// Calls `body` with each row of a [1, N, 6] output as six Doubles, in row order. Float32 and
-    /// Float64 arrays are read straight from their memory, following the array's strides (the
-    /// Neural Engine can pad rows); any other type through `MLMultiArray`'s subscript. Either way a
-    /// value is the exact Double of what the model wrote, as `NSNumber.doubleValue` gives.
+    /// Calls `body` with each row of a [1, N, 6] output as six Doubles, in row order. Float32,
+    /// Float16 and Float64 arrays are read straight from their memory, following the array's
+    /// strides (the Neural Engine can pad rows); any other type through `MLMultiArray`'s subscript.
+    /// Either way a value is the exact Double of what the model wrote, as `NSNumber.doubleValue` gives.
     static func forEachRow(of output: MLMultiArray, _ body: ([Double]) -> Void) {
         let rows = output.shape[1].intValue
         let strides = output.strides.map(\.intValue)
@@ -127,6 +127,10 @@ public final class Detector {
         }
         switch output.dataType {
         case .float32 where read(Float.self, { Double($0) }): return
+        #if !((os(macOS) || targetEnvironment(macCatalyst)) && arch(x86_64))
+        // Half-precision outputs, as a model exported in float16 gives. (No Float16 on Intel Macs.)
+        case .float16 where read(Float16.self, { Double($0) }): return
+        #endif
         case .double where read(Double.self, { $0 }): return
         default:
             for row in 0..<rows {
