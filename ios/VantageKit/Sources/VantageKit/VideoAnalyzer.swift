@@ -34,9 +34,12 @@ public actor VideoAnalyzer {
         }
     }
 
-    /// Writes one `FrameDetections` JSON line per decoded frame to `destination`.
-    /// The file is removed if analysis fails or is cancelled.
-    public func analyze(video: URL, model: URL, destination: URL,
+    /// Writes one `FrameDetections` JSON line per decoded frame to `destination` and, given
+    /// `playbackDestination`, the game's playback track there once every frame is in, from this
+    /// analysis's own ball tracking (`PlaybackTrackBuilder`), so it needn't be made again from the
+    /// detections. Both files are removed if analysis fails or is cancelled. A track that can't be
+    /// saved (frames out of time order, a full disk) is left out: opening the game makes it then.
+    public func analyze(video: URL, model: URL, destination: URL, playbackDestination: URL? = nil,
                         computeUnits: MLComputeUnits = Detector.defaultComputeUnits,
                         progress: @Sendable (Double) async -> Void) async throws -> AnalysisResult {
         let detector = try Detector(url: model, computeUnits: computeUnits)
@@ -61,7 +64,8 @@ public actor VideoAnalyzer {
         let file = try FileHandle(forWritingTo: destination)
         defer { try? file.close(); reader.cancelReading() }
         var frames = 0, ballFrames = 0, trackedBallFrames = 0
-        var tracker: BallTracker?
+        // Tracks the ball for `trackedBallFrames` and keeps what the playback track needs.
+        var playback = PlaybackTrackBuilder(keepsFrames: playbackDestination != nil)
         var totalMilliseconds = 0.0
         var size = CGSize.zero
         let encoder = JSONEncoder()
@@ -82,17 +86,18 @@ public actor VideoAnalyzer {
                 try file.write(contentsOf: encoder.encode(record))
                 try file.write(contentsOf: Data([10]))
                 frames += 1
-                let balls = record.balls
-                ballFrames += balls.isEmpty ? 0 : 1
-                if tracker == nil { tracker = BallTracker(width: record.width, height: record.height) }
+                ballFrames += record.balls.isEmpty ? 0 : 1
                 // Non-increasing timestamps only skip tracking for that frame.
-                let selected: TrackedBall? = (try? tracker!.select(balls, at: time)) ?? nil
-                trackedBallFrames += selected == nil ? 0 : 1
+                trackedBallFrames += playback.add(record) == nil ? 0 : 1
                 totalMilliseconds += record.inferenceMilliseconds
                 if frames % 10 == 0 { await progress(duration > 0 ? min(1, max(0, time/duration)) : 0) }
             }
             guard reader.status == .completed else { throw reader.error ?? AnalysisError.message(Self.damaged) }
             guard frames > 0 else { throw AnalysisError.message(Self.damaged) }
+            if let playbackDestination, let timeline = playback.timeline() {
+                try Task.checkCancellation()
+                _ = try? PlaybackTrack.save(timeline, to: playbackDestination)
+            }
             await progress(1)
             return AnalysisResult(frames: frames, ballFrames: ballFrames, trackedBallFrames: trackedBallFrames,
                                   averageMilliseconds: totalMilliseconds/Double(frames),
@@ -100,6 +105,7 @@ public actor VideoAnalyzer {
         } catch {
             // Never present a truncated run as a completed export.
             try? FileManager.default.removeItem(at: destination)
+            if let playbackDestination { try? FileManager.default.removeItem(at: playbackDestination) }
             throw error
         }
     }

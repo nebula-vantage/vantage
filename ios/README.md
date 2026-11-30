@@ -96,10 +96,10 @@ as leaves), and two-observation acquisition, all in capture-time seconds.
 track (not its display-only smoothing or coasting). Interpolated positions are
 never counted as detections.
 
-When the analysis finishes, the ball is tracked from the saved raw detections and what the
-game screen's video draws is saved as `playback.bin` (VantageKit's `PlaybackTrack`): each
-frame's time, the player and paddle boxes, the tracked ball and its gap-filled positions, in
-binary at Float32 precision. Opening a game reads that instead of decoding all of
+The analysis tracks the ball as it goes (`PlaybackTrackBuilder`) and, when it finishes, saves
+what the game screen's video draws as `playback.bin` (VantageKit's `PlaybackTrack`) from those
+same frames, without reading `detections.jsonl` back: each frame's time, the player and paddle
+boxes, the tracked ball and its gap-filled positions, in binary at Float32 precision. Opening a game reads that instead of decoding all of
 `detections.jsonl` and tracking again. It's a cache: a game analyzed before it existed, or one
 whose file is damaged or was made with other `BallTrackerConfig` values (the file carries a
 fingerprint of them), is tracked from its raw detections when opened and the file is written

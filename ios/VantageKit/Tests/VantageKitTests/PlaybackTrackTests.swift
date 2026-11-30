@@ -184,6 +184,41 @@ final class PlaybackTrackTests: XCTestCase {
         XCTAssertThrowsError(try PlaybackTrack.timeline(detections: detections, saved: saved))
     }
 
+    /// The analyzer builds the track frame by frame from its own tracking; that must save exactly
+    /// what building it from the detections afterwards would, and track the same ball on each frame.
+    func testTrackBuiltDuringAnalysisMatchesTheDetections() throws {
+        var runs: [(String, [FrameDetections])] = try timelines().map { ($0.name, $0.frames) }
+        for fixture in try BallTrackerParityTests.fixtures() {
+            runs.append((fixture.name, fixture.frames.map { frame in
+                FrameDetections(timeSeconds: frame.t, width: fixture.width, height: fixture.height,
+                                inferenceMilliseconds: 0, detections: frame.candidates.map {
+                                    Detection(classID: DetectionClass.ball, confidence: $0[4], box: Array($0[0..<4]))
+                                })
+            }))
+        }
+        for (name, frames) in runs {
+            var builder = PlaybackTrackBuilder()
+            let selected = frames.map { builder.add($0) }
+            XCTAssertEqual(selected, BallTrajectory.track(frames), name)
+            let built = try XCTUnwrap(builder.timeline(), name)
+            XCTAssertEqual(PlaybackTrack.encode(built), PlaybackTrack.encode(DetectionTimeline(frames: frames)), name)
+
+            // Tracking alone, as the Mac tool asks for, keeps no frames.
+            var trackingOnly = PlaybackTrackBuilder(keepsFrames: false)
+            XCTAssertEqual(frames.map { trackingOnly.add($0) }, selected, name)
+            XCTAssertNil(trackingOnly.timeline())
+        }
+    }
+
+    func testFramesOutOfTimeOrderAreLeftToTheDetections() throws {
+        let frames = try XCTUnwrap(timelines().first).frames
+        var builder = PlaybackTrackBuilder()
+        for frame in frames.prefix(10) { builder.add(frame) }
+        builder.add(frames[3])
+        XCTAssertNil(builder.timeline())
+        XCTAssertNil(PlaybackTrackBuilder().timeline())
+    }
+
     func testKeepingDetectionsLeavesTheBallAlone() throws {
         let timeline = try XCTUnwrap(timelines().first).timeline
         let withoutPlayers = timeline.keepingDetections { $0.classID != DetectionClass.player }
