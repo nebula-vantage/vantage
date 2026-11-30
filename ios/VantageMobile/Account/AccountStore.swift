@@ -39,6 +39,9 @@ final class AccountStore {
     private(set) var isSignedIn = false
     /// Set while `account.json` exists but can't be read; `reloadIfUnavailable()` tries again.
     private(set) var isUnavailable = false
+    /// What the last reset couldn't do, for Create account to say until an account is made: games
+    /// that couldn't be deleted with it (Forgot password's "Reset and delete games…").
+    var resetNotice: String?
 
     var status: Status {
         if isUnavailable { return .unavailable }
@@ -145,6 +148,7 @@ final class AccountStore {
         markSignedIn()
         self.profile = profile
         isSignedIn = true
+        resetNotice = nil
     }
 
     /// Throws `AccountError.wrongCredentials`, or `.tooManyAttempts` while sign-in is locked.

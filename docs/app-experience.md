@@ -161,9 +161,11 @@ iPhone you can delete the games too, for a phone a club or team shares.
   before anything goes: "Delete 3 games too?", counting every game on the iPhone that would go,
   "Their videos and analyses are removed from this iPhone with the account. This can't be undone."
   (with "The analysis still running stops." while one runs), with "Delete games and reset"
-  (destructive) and Cancel. That deletes every game on the iPhone (stopping an
-  analysis still running), then the account; if a game can't be deleted, the account stays and the
-  form says "Your games couldn't all be deleted. Try again."
+  (destructive) and Cancel. That resets the account first, then stops an analysis still running
+  and deletes every game on the iPhone. If the account can't be reset, nothing is deleted and the
+  form says "Your account couldn't be reset. Try again."; if a game can't be deleted, Create
+  account says "Your games couldn't all be deleted. Delete any left on Games: touch and hold a
+  game.", as Games then does too.
 
 **Validation and errors.** Both apps show these exact strings under the field or form:
 
@@ -175,7 +177,7 @@ iPhone you can delete the games too, for a phone a club or team shares.
 | Wrong email or password | That email and password don't match. |
 | Five wrong passwords within five minutes (at sign-in or as the current password when changing it) lock both for 60 seconds | Too many attempts. Wait a minute and try again. |
 | Current password is wrong when changing it | Your current password isn't right. |
-| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. / Your games couldn't all be deleted. Try again. |
+| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. / Your games couldn't all be deleted. Delete any left on Games: touch and hold a game. |
 | Web: the runs directory is read-only | Vantage can't save your account in this library folder. Start Vantage with a --runs-dir you can write to. |
 | Web: Vantage isn't running or can't say whether an account exists | Eyebrow VANTAGE, title "Vantage can't open your account", the error ("Couldn't reach Vantage. Check that it's running, then try again." or the account-file recovery message) and a Try again button instead of the form |
 

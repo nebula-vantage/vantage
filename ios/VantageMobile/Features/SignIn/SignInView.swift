@@ -179,20 +179,29 @@ struct SignInView: View {
         }
     }
 
-    /// For a shared iPhone: stops any import, deletes every game, then resets the account. If a game
-    /// can't be deleted the account stays, so trying again does both.
+    /// For a shared iPhone: resets the account first, so a reset that fails deletes nothing and says
+    /// so here. Then, with Create account showing, stops any import and deletes every game; one that
+    /// can't be deleted is said on Create account and on Games, where a game still listed can be
+    /// deleted by itself (one left half-deleted, without its run.json, goes at the next launch).
     private func resetAndDeleteGames() {
         resetting = true
         Task {
             defer { resetting = false }
-            await importer.stop()
-            guard await store.deleteAll() else {
-                showFormError("Your games couldn't all be deleted. Try again.")
+            do {
+                try accounts.resetAccount()
+            } catch {
+                showFormError(error.localizedDescription)
                 return
             }
-            resetAccount()
+            await importer.stop()
+            if await !store.deleteAll() {
+                accounts.resetNotice = Self.gamesLeftMessage
+                store.notice = Self.gamesLeftMessage
+            }
         }
     }
+
+    static let gamesLeftMessage = "Your games couldn't all be deleted. Delete any left on Games: touch and hold a game."
 
     private func showFormError(_ message: String) {
         formError = message
