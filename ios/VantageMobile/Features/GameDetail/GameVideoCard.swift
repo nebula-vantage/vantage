@@ -262,13 +262,17 @@ struct GameVideoCard: View {
         let start = ContinuousClock.now
         #endif
         // Without detections the video still plays, just without overlays.
-        timeline = try? await Task.detached(priority: .userInitiated) {
+        let loaded = try? await Task.detached(priority: .userInitiated) {
             let timeline = try PlaybackTrack.timeline(detections: detections, saved: saved)
             guard let court, let homography = try? CourtHomography(calibration: court) else { return timeline }
             return timeline.keepingDetections {
                 $0.classID != DetectionClass.player || homography.standsNearCourt(box: $0.box)
             }
         }.value
+        // The court changed while this loaded, so a newer load (`.task(id: court)`) took over: this
+        // one, filtered by the old court, mustn't land after it.
+        guard !Task.isCancelled else { return }
+        timeline = loaded
         #if DEBUG
         let elapsed = (ContinuousClock.now - start).components
         let milliseconds = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
