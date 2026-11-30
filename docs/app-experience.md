@@ -155,11 +155,13 @@ iPhone you can delete the games too, for a phone a club or team shares.
   you start Vantage, then reload this page. Your games stay in your library."
 - **iPhone:** a confirmation titled "Reset your account?" with the message "This removes the
   account from this iPhone so you can create a new one. Your games stay on this iPhone." and a
-  destructive "Reset account" button, which keeps the games. With games on the iPhone the message
-  adds "On a shared iPhone, you can delete them too." and a second destructive button, "Reset and
-  delete games…", asks again before anything goes: "Delete 3 games too?", "Their videos and
-  analyses are removed from this iPhone with the account. This can't be undone.", with "Delete
-  games and reset" (destructive) and Cancel. That deletes every game on the iPhone (stopping an
+  destructive "Reset account" button, which keeps the games. With anything to delete (a game, even
+  one that couldn't be read, or a video still being analyzed) the message adds "On a shared iPhone,
+  you can delete them too." and a second destructive button, "Reset and delete games…", asks again
+  before anything goes: "Delete 3 games too?", counting every game on the iPhone that would go,
+  "Their videos and analyses are removed from this iPhone with the account. This can't be undone."
+  (with "The analysis still running stops." while one runs), with "Delete games and reset"
+  (destructive) and Cancel. That deletes every game on the iPhone (stopping an
   analysis still running), then the account; if a game can't be deleted, the account stays and the
   form says "Your games couldn't all be deleted. Try again."
 

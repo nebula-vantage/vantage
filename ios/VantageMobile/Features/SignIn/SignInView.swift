@@ -26,6 +26,9 @@ struct SignInView: View {
     @State private var confirmingDeleteGames = false
     /// The games are being deleted: nothing else on the screen until the account is reset.
     @State private var resetting = false
+    /// How many games "Reset and delete games…" would delete, counted when Forgot password opens:
+    /// every game folder on this iPhone, readable or not, and an import still under way.
+    @State private var gamesToDelete = 0
     @FocusState private var focus: Field?
     /// Scrolled to the top, so its message stays above the keyboard, as on Create account.
     @State private var reveal: Anchor?
@@ -100,25 +103,26 @@ struct SignInView: View {
                         .submitLabel(.go)
                         .onSubmit(submit)
                 } accessory: {
-                    Button("Forgot password?") { confirmingReset = true }
+                    Button("Forgot password?", action: openReset)
                         .buttonStyle(.text)
                         // A local account can't be recovered, so this resets it and keeps the games,
                         // unless, on a shared iPhone, they're deleted too, after a second confirmation.
                         .confirmationDialog("Reset your account?", isPresented: $confirmingReset,
                                             titleVisibility: .visible) {
                             Button("Reset account", role: .destructive, action: resetAccount)
-                            if !store.runs.isEmpty {
+                            if gamesToDelete > 0 {
                                 Button("Reset and delete games…", role: .destructive) { confirmingDeleteGames = true }
                             }
                         } message: {
-                            Text(store.runs.isEmpty ? Self.resetMessage : Self.resetMessage + " " + Self.sharedMessage)
+                            Text(gamesToDelete == 0 ? Self.resetMessage : Self.resetMessage + " " + Self.sharedMessage)
                         }
-                        .alert("Delete \(Format.count(store.runs.count, "game", "games")) too?",
+                        .alert("Delete \(Format.count(gamesToDelete, "game", "games")) too?",
                                isPresented: $confirmingDeleteGames) {
                             Button("Delete games and reset", role: .destructive, action: resetAndDeleteGames)
                             Button("Cancel", role: .cancel) {}
                         } message: {
                             Text("Their videos and analyses are removed from this iPhone with the account. "
+                                 + (importer.isRunning ? "The analysis still running stops. " : "")
                                  + "This can't be undone.")
                         }
                 }
@@ -155,6 +159,12 @@ struct SignInView: View {
                 FormFeedback.announce(formError)
             }
         }
+    }
+
+    /// Opens Reset your account?, counting first what deleting the games would remove.
+    private func openReset() {
+        gamesToDelete = store.gameCount(includingImport: importer.pending?.id)
+        confirmingReset = true
     }
 
     private static let resetMessage = "This removes the account from this iPhone so you can create a new one. "
@@ -197,7 +207,7 @@ struct SignInView: View {
     private func submitForUICheck() {
         if let value = LaunchHooks.takeValue(after: "-password") { password = value }
         if LaunchHooks.take("-submitForm") { submit() }
-        if LaunchHooks.take("-forgotPassword") { confirmingReset = true }
+        if LaunchHooks.take("-forgotPassword") { openReset() }
     }
     #endif
 }

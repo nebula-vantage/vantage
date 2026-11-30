@@ -246,6 +246,20 @@ final class RunStore {
         positionsByRun[run.id] = nil
     }
 
+    /// How many games `deleteAll` would delete: every game folder on this iPhone, listed or not (one
+    /// that couldn't be read, the import being analyzed), and the import under way (`pending`) when
+    /// its video isn't in its folder yet.
+    func gameCount(includingImport pending: UUID?) -> Int {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        let ids = Set(folders.compactMap { folder -> UUID? in
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
+            return UUID(uuidString: folder.lastPathComponent)
+        })
+        let importing = pending.map { ids.contains($0) ? 0 : 1 } ?? 0
+        return max(ids.count, runs.count) + importing
+    }
+
     /// Deletes every game on this iPhone, as Forgot password's "Reset and delete games" asks before a
     /// new account takes over a shared iPhone: each game's folder with its video and analysis, and
     /// anything else in the library folder. Returns whether everything went; a game that couldn't
