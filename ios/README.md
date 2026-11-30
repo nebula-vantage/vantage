@@ -104,7 +104,10 @@ binary at Float32 precision. Opening a game reads that instead of decoding all o
 whose file is damaged or was made with other `BallTrackerConfig` values (the file carries a
 fingerprint of them), is tracked from its raw detections when opened and the file is written
 then, so runs analyzed before tracking existed are tracked too and tuning the tracker needs no
-re-analysis. Debug playback and the statistics read `detections.jsonl` itself. The analyzer
+re-analysis. A change to what a track holds that its settings don't show (the tracker's or the
+gap filling's code, the boxes kept, the layout) needs a new `PlaybackTrack.version`, so saved
+tracks are rebuilt rather than shown beside stats measured with the new code: a test hashes the
+tracks the parity fixtures give and fails, naming the new checksum, until the version goes up. Debug playback and the statistics read `detections.jsonl` itself. The analyzer
 also tracks inline to store the tracked-frame count (`trackedBallFrames` in `run.json`; absent
 on older runs, which show "ball seen").
 

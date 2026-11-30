@@ -74,6 +74,40 @@ final class PlaybackTrackTests: XCTestCase {
         }
     }
 
+    /// The tracks the parity fixtures give, saved: the tracker's on their raw ball candidates, and
+    /// the stats fixtures' whole frames (players and paddles too).
+    private func fixtureTracks() throws -> Data {
+        var bytes = Data()
+        for fixture in try BallTrackerParityTests.fixtures() {
+            let frames = fixture.frames.map { frame in
+                FrameDetections(timeSeconds: frame.t, width: fixture.width, height: fixture.height,
+                                inferenceMilliseconds: 0, detections: frame.candidates.map {
+                                    Detection(classID: DetectionClass.ball, confidence: $0[4], box: Array($0[0..<4]))
+                                })
+            }
+            bytes.append(try XCTUnwrap(PlaybackTrack.encode(DetectionTimeline(frames: frames)), fixture.name))
+        }
+        for fixture in try StatsEngineParityTests.fixtures() {
+            bytes.append(try XCTUnwrap(PlaybackTrack.encode(DetectionTimeline(frames: fixture.frameDetections)),
+                                       fixture.name))
+        }
+        return bytes
+    }
+
+    /// Saved tracks are rebuilt only when their version or the tracker's settings change, so a
+    /// change to the tracker's code, its gap filling, the boxes kept or the layout has to bump
+    /// `PlaybackTrack.version`. This fails until it does, naming the checksum to add for it.
+    func testSavedTracksChangeOnlyWithTheirVersion() throws {
+        XCTAssertEqual(PlaybackTrack.fixtureChecksums.keys.max(), PlaybackTrack.version,
+                       "Each PlaybackTrack.version needs its fixture checksum, the newest being the current version.")
+        let checksum = PlaybackTrack.checksum(try fixtureTracks())
+        XCTAssertEqual(checksum, PlaybackTrack.fixtureChecksums[PlaybackTrack.version], """
+            What a saved playback track holds has changed (the ball tracker, its gap filling, the boxes \
+            kept or the layout), so tracks saved before would no longer match the stats. Bump \
+            PlaybackTrack.version and add its checksum to fixtureChecksums: 0x\(String(checksum, radix: 16)).
+            """)
+    }
+
     func testStaleOrDamagedTracksDontOpen() throws {
         let timeline = try XCTUnwrap(timelines().first).timeline
         let data = try XCTUnwrap(PlaybackTrack.encode(timeline))

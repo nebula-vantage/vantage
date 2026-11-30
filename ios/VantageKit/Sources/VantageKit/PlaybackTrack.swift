@@ -21,6 +21,13 @@ public enum PlaybackTrack {
     public static let fileName = "playback.bin"
     static let magic: UInt32 = 0x4B52_5456  // "VTRK"
     static let version: UInt16 = 1
+    /// What the parity fixtures' tracks hash to with each version (PlaybackTrackTests): add one
+    /// for each new version, never edit one. A saved track is only rebuilt when its version or the
+    /// tracker's settings change, so anything else that changes what a track holds (the ball
+    /// tracker or its gap filling, the boxes kept, the layout) must come with a new version, or
+    /// games would keep showing old tracks beside stats measured with the new code. That test fails
+    /// until it does.
+    static let fixtureChecksums: [UInt16: UInt64] = [1: 0xe159_c94a_331a_256e]
 
     public enum Failure: Error, Equatable {
         /// Not a playback track, a newer or older format, or made with other tracker settings.
@@ -185,8 +192,12 @@ public enum PlaybackTrack {
     static func fingerprint(of config: BallTrackerConfig) -> UInt64 {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let bytes = (try? encoder.encode(config)) ?? Data()
-        return bytes.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
+        return checksum((try? encoder.encode(config)) ?? Data())
+    }
+
+    /// FNV-1a, 64 bits.
+    static func checksum(_ bytes: Data) -> UInt64 {
+        bytes.reduce(0xcbf2_9ce4_8422_2325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100_0000_01b3 }
     }
 
     private struct Writer {
