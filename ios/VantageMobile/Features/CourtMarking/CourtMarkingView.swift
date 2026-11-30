@@ -5,8 +5,10 @@ import VantageKit
 /// Marking the court's four outer corners on a frame of the game's video, as the web's guided
 /// court marking does: a mini court and the next step say which corner comes next, a touch places
 /// it, dragging any mark moves it with a magnifier over the lines, and the outline turns red with
-/// a reason when the marks can't be the court. With the corners, the game's saved detections are
-/// measured on this iPhone: rallies, shots, ball speed and where the ball landed.
+/// a reason when the marks can't be the court. A dark border around the frame, 12% of its shorter
+/// side wide (`CourtHomography.cornerMargin`), takes a corner a steep or fence mount cuts off just
+/// past the edge. With the corners, the game's saved detections are measured on this iPhone:
+/// rallies, shots, ball speed and where the ball landed.
 ///
 /// `onSkip` (while a new video is analyzing) leaves the game without the court; it can be marked
 /// later from the game screen.
@@ -29,6 +31,12 @@ struct CourtMarkingView: View {
     @State private var duration: Double = 0
 
     private var pixelSize: CGSize { frame.map { CGSize(width: $0.width, height: $0.height) } ?? .zero }
+    /// How far outside the frame a corner can go, in the frame's pixels: the border around it.
+    private var margin: CGFloat { CourtHomography.cornerMargin(width: pixelSize.width, height: pixelSize.height) }
+    /// The frame with its border, in the frame's pixels: what the marking area shows.
+    private var canvasSize: CGSize {
+        CGSize(width: pixelSize.width + 2 * margin, height: pixelSize.height + 2 * margin)
+    }
     private var next: Int? { corners.count < 4 ? corners.count : nil }
 
     /// Why these four marks can't be the court, from the marking rules, then the court maths.
@@ -53,7 +61,13 @@ struct CourtMarkingView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     intro
                     guide
-                    frameView
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                        frameView
+                        Text("A corner just out of view? Mark it in the dark border, where its two lines would meet.")
+                            .font(Theme.Fonts.footnote)
+                            .foregroundStyle(Theme.Colors.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     framePicker
                     actions
                 }
@@ -140,14 +154,20 @@ struct CourtMarkingView: View {
     // MARK: - The frame
 
     private var frameView: some View {
-        let aspect = pixelSize.width > 0 ? pixelSize.width / pixelSize.height : 16 / 9
+        let aspect = canvasSize.width > 0 ? canvasSize.width / canvasSize.height : 16 / 9
         return GeometryReader { proxy in
-            let scale = pixelSize.width > 0 ? proxy.size.width / pixelSize.width : 1
+            let scale = canvasSize.width > 0 ? proxy.size.width / canvasSize.width : 1
+            // Where the frame starts inside its border, in points.
+            let inset = margin * scale
             ZStack(alignment: .topLeading) {
                 if let frame {
+                    // The border is the card's own video colour, so it reads as outside the picture.
+                    Theme.Colors.videoBackground
                     Image(decorative: frame, scale: 1)
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
+                        .frame(width: pixelSize.width * scale, height: pixelSize.height * scale)
+                        .overlay { FrameEdge() }
+                        .offset(x: inset, y: inset)
                 } else {
                     Theme.Colors.videoBackground
                     if let frameError {
@@ -157,14 +177,15 @@ struct CourtMarkingView: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
-                outline(scale: scale)
+                outline(scale: scale, inset: inset)
                 if let touch, let frame {
-                    Loupe(image: frame, point: touch, scale: scale, bounds: proxy.size)
+                    Loupe(image: frame, point: touch, origin: CGPoint(x: inset, y: inset), scale: scale,
+                          bounds: proxy.size)
                 }
             }
             .contentShape(.rect)
             // Ahead of the sheet's scrolling, which otherwise moves the frame under the finger.
-            .highPriorityGesture(drag(scale: scale, bounds: proxy.size))
+            .highPriorityGesture(drag(scale: scale, inset: inset, bounds: proxy.size))
         }
         .aspectRatio(aspect, contentMode: .fit)
         .clipShape(.rect(cornerRadius: Theme.Radius.card, style: .continuous))
@@ -179,8 +200,8 @@ struct CourtMarkingView: View {
     }
 
     /// The outline between the marks and the numbered marks themselves.
-    private func outline(scale: CGFloat) -> some View {
-        let points = corners.map { CGPoint(x: $0.x * scale, y: $0.y * scale) }
+    private func outline(scale: CGFloat, inset: CGFloat) -> some View {
+        let points = corners.map { CGPoint(x: $0.x * scale + inset, y: $0.y * scale + inset) }
         let color = issue == nil ? Theme.Colors.positiveOnDark : Theme.Colors.error
         return ZStack(alignment: .topLeading) {
             if points.count > 1 {
@@ -204,25 +225,27 @@ struct CourtMarkingView: View {
     }
 
     /// A touch on a mark moves it; elsewhere it places the next corner, which the same drag then
-    /// fine-tunes.
-    private func drag(scale: CGFloat, bounds: CGSize) -> some Gesture {
+    /// fine-tunes. Marks stay within the frame and its border.
+    private func drag(scale: CGFloat, inset: CGFloat, bounds: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 guard frame != nil, scale > 0 else { return }
                 let point = CGPoint(x: min(max(value.location.x, 0), bounds.width - 0.5),
                                     y: min(max(value.location.y, 0), bounds.height - 0.5))
+                // In the frame's pixels: negative, or past its size, in the border.
+                let pixel = PixelPoint(x: (point.x - inset) / scale, y: (point.y - inset) / scale)
                 if active == nil {
-                    if let index = nearestMark(to: value.startLocation, scale: scale) {
+                    if let index = nearestMark(to: value.startLocation, scale: scale, inset: inset) {
                         active = index
                     } else if corners.count < 4 {
-                        corners.append(PixelPoint(x: point.x / scale, y: point.y / scale))
+                        corners.append(pixel)
                         active = corners.count - 1
                     } else {
                         return
                     }
                 }
                 if let active {
-                    corners[active] = PixelPoint(x: point.x / scale, y: point.y / scale)
+                    corners[active] = pixel
                 }
                 touch = point
             }
@@ -232,10 +255,10 @@ struct CourtMarkingView: View {
             }
     }
 
-    private func nearestMark(to location: CGPoint, scale: CGFloat) -> Int? {
+    private func nearestMark(to location: CGPoint, scale: CGFloat, inset: CGFloat) -> Int? {
         let reach = Theme.Size.minTouch * 0.75
         return corners.indices
-            .map { ($0, hypot(corners[$0].x * scale - location.x, corners[$0].y * scale - location.y)) }
+            .map { ($0, hypot(corners[$0].x * scale + inset - location.x, corners[$0].y * scale + inset - location.y)) }
             .filter { $0.1 <= reach }
             .min { $0.1 < $1.1 }?.0
     }
@@ -340,11 +363,14 @@ private struct CornerMark: View {
 }
 
 /// The frame at 3x around the finger, with a crosshair on the exact point, so a corner can be
-/// placed on the line rather than near it. Drawn above the finger, else below it, else beside it
-/// on the roomier side: always inside the frame, which clips what's outside it.
+/// placed on the line rather than near it; in the border around the frame, the border and the
+/// frame's dashed edge. Drawn above the finger, else below it, else beside it on the roomier side:
+/// always inside the marking area, which clips what's outside it.
 private struct Loupe: View {
     let image: CGImage
     let point: CGPoint
+    /// Where the frame starts in the marking area (the border's width), in points.
+    let origin: CGPoint
     let scale: CGFloat
     let bounds: CGSize
 
@@ -356,10 +382,12 @@ private struct Loupe: View {
         let height = CGFloat(image.height) * scale * zoom
         let center = Self.center(for: point, size: size, in: bounds)
         ZStack {
+            Theme.Colors.videoBackground
             Image(decorative: image, scale: 1)
                 .resizable()
                 .frame(width: width, height: height)
-                .offset(x: width / 2 - point.x * zoom, y: height / 2 - point.y * zoom)
+                .overlay { FrameEdge() }
+                .offset(x: width / 2 - (point.x - origin.x) * zoom, y: height / 2 - (point.y - origin.y) * zoom)
                 .frame(width: size, height: size)
             Rectangle().fill(Theme.Colors.positiveOnDark).frame(width: 1.5, height: 22)
             Rectangle().fill(Theme.Colors.positiveOnDark).frame(width: 22, height: 1.5)
@@ -385,6 +413,16 @@ private struct Loupe: View {
         if point.y + reach + half <= bounds.height { return CGPoint(x: clampX(point.x), y: point.y + reach) }
         let toLeft = point.x > bounds.width / 2
         return CGPoint(x: clampX(toLeft ? point.x - reach - half / 2 : point.x + reach + half / 2), y: clampY(point.y))
+    }
+}
+
+/// The edge of the video inside the marking area's border, dashed as on the web, so a corner
+/// marked past it is plainly outside the picture.
+private struct FrameEdge: View {
+    var body: some View {
+        Rectangle()
+            .strokeBorder(Theme.Colors.headingOnDark.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+            .allowsHitTesting(false)
     }
 }
 

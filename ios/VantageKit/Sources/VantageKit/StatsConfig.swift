@@ -16,6 +16,9 @@ public struct StatsConfig: Codable, Sendable, Equatable {
     public var courtLengthM = 13.41
     /// Smallest marked court accepted, as a fraction of the frame's area.
     public var minCourtAreaFraction = 0.005
+    /// A corner may lie this share of the frame's shorter side outside the frame: a fence or
+    /// corner mount often cuts one off just past the edge.
+    public var cornerMarginFraction = 0.12
     /// Bounce calls this close to a line are flagged "near_boundary".
     public var lineToleranceM = 0.10
     /// Points this close to the homography's horizon have no court position.

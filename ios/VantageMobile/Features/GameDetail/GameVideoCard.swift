@@ -1,16 +1,21 @@
+import os
 import SwiftUI
 import VantageKit
 
 /// The game's video with the detection overlays, in a rounded card: tap it to play or pause. Its
-/// controls (play, a scrubber, the time and the speed, to slow it down for a closer look) float
-/// over the bottom of the picture in Liquid Glass and fade out three seconds into playback, so
-/// the boxes stay in view; a tap brings them back, and pausing, scrubbing or VoiceOver keeps them.
+/// controls (play, a scrubber, the time, the speed, to slow it down for a closer look, and a switch
+/// for the boxes and the ball's trail, to see footwork and contact clean) float over the bottom of
+/// the picture in Liquid Glass and fade out three seconds into playback, so the boxes stay in
+/// view; a tap brings them back, and pausing, scrubbing or VoiceOver keeps them.
 /// The ball-tracked trust signal is a badge on the video. With the court marked, only people on
 /// or beside the court are boxed, as on the web: spectators and line judges aren't players.
 struct GameVideoCard: View {
     let run: AnalysisRun
     let videoURL: URL
     let detectionsURL: URL
+    /// The overlay saved when the analysis finished (`PlaybackTrack`), made from the detections
+    /// the first time an older game is opened.
+    let playbackURL: URL
     let trackedFraction: Double?
     var court: CourtCalibration? = nil
     /// Set by the screen to play from a moment (a rally, a landing spot).
@@ -29,6 +34,9 @@ struct GameVideoCard: View {
     /// Whether most of the video is on screen: scrolled partly under the toolbar, its floating
     /// controls would pile up under the toolbar's own glass buttons, so they step aside.
     @State private var mostlyOnScreen = true
+    /// Whether the boxes and the ball's trail are drawn over the video. Remembered from game to
+    /// game and across launches.
+    @AppStorage("showsVideoOverlay") private var showsOverlay = true
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,9 +83,8 @@ struct GameVideoCard: View {
     }
 
     private func video(_ controller: PlaybackController) -> some View {
-        // Labels off: confidence numbers and "est." are for judging the detector (Debug playback),
-        // not for watching a game. The overlay keeps drawing while scrubbing and until a seek lands.
-        OverlayVideo(player: controller.player, timeline: timeline, options: OverlayOptions(ballLabels: false),
+        // The overlay keeps drawing while scrubbing and until a seek lands.
+        OverlayVideo(player: controller.player, timeline: timeline, options: overlayOptions,
                      aspectRatio: run.videoAspectRatio,
                      paused: !controller.isPlaying && scrubTime == nil && !controller.isSeeking)
             .overlay {
@@ -188,6 +195,7 @@ struct GameVideoCard: View {
             }
             .accessibilityLabel("Playback speed")
             .accessibilityValue(rateLabel(controller.rate))
+            overlayToggle
         }
         .padding(.leading, Theme.Spacing.m)
         .frame(minHeight: Theme.Size.minTouch)
@@ -195,6 +203,31 @@ struct GameVideoCard: View {
         // A touch between the scrubber and the speed shouldn't reach the video under it.
         .contentShape(.capsule)
         .onTapGesture { touches += 1 }
+    }
+
+    /// Labels off: confidence numbers and "est." are for judging the detector (Debug playback),
+    /// not for watching a game. Without the overlay, nothing is drawn but the picture.
+    private var overlayOptions: OverlayOptions {
+        OverlayOptions(players: showsOverlay, ball: showsOverlay, trail: showsOverlay, paddles: showsOverlay,
+                       ballLabels: false)
+    }
+
+    /// Shows or hides the boxes and the ball's trail, beside the speed. Filled while they're
+    /// drawn, as the system's captions button is while captions are on.
+    private var overlayToggle: some View {
+        Button {
+            showsOverlay.toggle()
+            touches += 1
+        } label: {
+            Image(systemName: showsOverlay ? "person.crop.rectangle.fill" : "person.crop.rectangle")
+                .contentTransition(.symbolEffect(.replace))
+                .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Boxes and ball trail")
+        .accessibilityValue(showsOverlay ? "Shown" : "Hidden")
+        .accessibilityAddTraits(.isToggle)
     }
 
     /// Hides the controls three seconds into playback, unless they're in use or VoiceOver is on.
@@ -223,23 +256,37 @@ struct GameVideoCard: View {
     }
 
     private func loadTimeline() async {
-        let url = detectionsURL
+        let detections = detectionsURL, saved = playbackURL
         let court = court
+        #if DEBUG
+        let start = ContinuousClock.now
+        #endif
         // Without detections the video still plays, just without overlays.
-        timeline = try? await Task.detached(priority: .userInitiated) {
-            var frames = try DetectionTimeline.load(url)
-            if let court, let homography = try? CourtHomography(calibration: court) {
-                frames = frames.map { frame in
-                    FrameDetections(timeSeconds: frame.timeSeconds, width: frame.width, height: frame.height,
-                                    inferenceMilliseconds: frame.inferenceMilliseconds,
-                                    detections: frame.detections.filter {
-                                        $0.classID != DetectionClass.player || homography.standsNearCourt(box: $0.box)
-                                    })
-                }
+        let loaded = try? await Task.detached(priority: .userInitiated) {
+            let timeline = try PlaybackTrack.timeline(detections: detections, saved: saved)
+            guard let court, let homography = try? CourtHomography(calibration: court) else { return timeline }
+            return timeline.keepingDetections {
+                $0.classID != DetectionClass.player || homography.standsNearCourt(box: $0.box)
             }
-            return DetectionTimeline(frames: frames)
         }.value
+        // The court changed while this loaded, so a newer load (`.task(id: court)`) took over: this
+        // one, filtered by the old court, mustn't land after it.
+        guard !Task.isCancelled else { return }
+        timeline = loaded
+        #if DEBUG
+        let elapsed = (ContinuousClock.now - start).components
+        let milliseconds = Double(elapsed.seconds) * 1000 + Double(elapsed.attoseconds) / 1e15
+        Self.log.notice("""
+            Overlay of \(run.id.uuidString, privacy: .public) ready in \(milliseconds, format: .fixed(precision: 1), privacy: .public) ms
+            """)
+        #endif
     }
+
+    #if DEBUG
+    /// How long a game's overlay takes to open: `log show --predicate 'subsystem == "Vantage" AND
+    /// category == "Playback"'` on the Simulator.
+    private static let log = Logger(subsystem: "Vantage", category: "Playback")
+    #endif
 }
 
 /// A request to play the video from a moment; a new one each time, so the same moment can be

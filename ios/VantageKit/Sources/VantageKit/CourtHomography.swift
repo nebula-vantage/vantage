@@ -10,9 +10,9 @@ public struct CourtHomography: Sendable {
     let config: StatsConfig
 
     /// Validates like `compute_homography`: exactly four finite corners (near-left, near-right,
-    /// far-right, far-left) inside the frame, convex, covering at least `minCourtAreaFraction`
-    /// of the frame, with a non-singular result. Throws `AnalysisError.message` with a short
-    /// reason to show the user.
+    /// far-right, far-left) inside the frame or at most `cornerMarginFraction` of its shorter side
+    /// outside it, convex, covering at least `minCourtAreaFraction` of the frame, with a
+    /// non-singular result. Throws `AnalysisError.message` with a short reason to show the user.
     public init(calibration: CourtCalibration, config: StatsConfig = StatsConfig()) throws {
         // Like the desktop (np.float32 corners for OpenCV), everything below works on float32 corners.
         let corners = calibration.corners.map { FloatPoint(x: Float($0.x), y: Float($0.y)) }
@@ -20,8 +20,12 @@ public struct CourtHomography: Sendable {
             throw AnalysisError.message("Mark exactly four court corners.")
         }
         let width = Double(calibration.width), height = Double(calibration.height)
-        guard corners.allSatisfy({ $0.x >= 0 && $0.y >= 0 && Double($0.x) < width && Double($0.y) < height }) else {
-            throw AnalysisError.message("Court corners must be inside the video frame.")
+        // A corner may sit a little outside the frame, where a steep mount cuts one off. The bounds
+        // are compared in float32, as numpy compares the desktop's float32 corners with them.
+        let margin = Self.cornerMargin(width: width, height: height, config: config)
+        let low = Float(-margin), right = Float(width + margin), bottom = Float(height + margin)
+        guard corners.allSatisfy({ $0.x >= low && $0.y >= low && $0.x < right && $0.y < bottom }) else {
+            throw AnalysisError.message("Court corners must be inside the video frame or just outside it.")
         }
         guard Self.isConvex(corners), Self.area(corners) >= width * height * config.minCourtAreaFraction else {
             throw AnalysisError.message("Corners must form a non-crossing court with a visible area.")
@@ -33,6 +37,12 @@ public struct CourtHomography: Sendable {
             throw AnalysisError.message("Calibration is singular; mark the court corners again.")
         }
         self.init(matrix: matrix, config: config)
+    }
+
+    /// How far outside a frame of this size, in pixels, a court corner may lie: the dark border
+    /// court marking draws around the frame.
+    public static func cornerMargin(width: Double, height: Double, config: StatsConfig = StatsConfig()) -> Double {
+        config.cornerMarginFraction * min(width, height)
     }
 
     /// A homography from a known matrix (row-major, 9 values), without validation.

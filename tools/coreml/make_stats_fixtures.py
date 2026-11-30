@@ -68,6 +68,7 @@ def swift_config(config):
         "courtWidthM": c["width_m"],
         "courtLengthM": c["length_m"],
         "minCourtAreaFraction": c["min_area_fraction"],
+        "cornerMarginFraction": c["corner_margin_fraction"],
         "lineToleranceM": c["line_tolerance_m"],
         "projectionEpsilon": c["projection_epsilon"],
         "boundaryEpsilonM": c["boundary_epsilon_m"],

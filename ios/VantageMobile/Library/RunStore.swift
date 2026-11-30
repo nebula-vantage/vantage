@@ -24,6 +24,8 @@ final class RunStore {
     private(set) var measuring: Set<UUID> = []
     /// Games whose corners changed while they were being measured: measured again after.
     private var measureAgain: Set<UUID> = []
+    /// The measurements writing into game folders right now, so deleting a game can stop them first.
+    @ObservationIgnored private var statsWriters: [UUID: Task<(GameStats, CourtPositions), Error>] = [:]
     let root: URL
 
     private static let log = Logger(subsystem: "Vantage", category: "RunStore")
@@ -112,6 +114,11 @@ final class RunStore {
     func thumbnailURL(for run: AnalysisRun) -> URL {
         folder(for: run.id).appending(path: AnalysisRun.thumbnailFileName)
     }
+    /// The video's overlay, saved when the analysis finished (`PlaybackTrack`); games analyzed
+    /// before that get it the first time they're opened.
+    func playbackURL(for run: AnalysisRun) -> URL {
+        folder(for: run.id).appending(path: PlaybackTrack.fileName)
+    }
 
     /// Stats the engine wrote after analysis; nil until it has (or if the file is unreadable).
     func stats(for run: AnalysisRun) -> GameStats? { statsByRun[run.id] }
@@ -153,14 +160,17 @@ final class RunStore {
             if measureAgain.remove(id) != nil { Task { await measure(id) } }
         }
         let folder = folder(for: id)
+        let writer = Task.detached(priority: .userInitiated) { try Self.writeStats(in: folder, court: court) }
+        statsWriters[id] = writer
+        defer { statsWriters[id] = nil }
         do {
-            let (stats, positions) = try await Task.detached(priority: .userInitiated) {
-                try Self.writeStats(in: folder, court: court)
-            }.value
+            let (stats, positions) = try await writer.value
             // Deleted while it was being measured.
             guard runs.contains(where: { $0.id == id }) else { return }
             statsByRun[id] = stats
             positionsByRun[id] = positions
+        } catch is CancellationError {
+            // Stopped because the game is being deleted (`stopWriting(into:)`).
         } catch {
             guard runs.contains(where: { $0.id == id }) else { return }
             notice = "This game couldn't be measured. \(error.localizedDescription)"
@@ -169,13 +179,16 @@ final class RunStore {
     }
 
     /// Computes a game's stats and where its players stood on this iPhone, from its detections and
-    /// court, and saves them. Synchronous; call off the main actor.
+    /// court, and saves them. Synchronous; call off the main actor. Run in a task that's cancelled
+    /// (an import cancelled while its game is measured), it stops between its steps, writing nothing.
     @discardableResult
     nonisolated static func writeStats(in folder: URL, court: CourtCalibration) throws -> (GameStats, CourtPositions) {
         let frames = try DetectionTimeline.load(folder.appending(path: AnalysisRun.detectionsFileName))
+        try Task.checkCancellation()
         let stats = try GameStats.compute(frames: frames, calibration: court)
         let homography = try CourtHomography(calibration: court)
         let positions = CourtPositions.measure(frames: frames) { homography.project($0) }
+        try Task.checkCancellation()
         try CourtPositions.encoder.encode(positions)
             .write(to: folder.appending(path: CourtPositions.fileName), options: .atomic)
         try GameStats.encoder.encode(stats).write(to: folder.appending(path: GameStats.fileName), options: .atomic)
@@ -219,11 +232,9 @@ final class RunStore {
     func delete(_ run: AnalysisRun) async {
         // Nothing more may be written into the folder once it's going. If deleting fails, its cover
         // just isn't remade this launch.
-        await Self.thumbnails.forget(run.id)
+        await stopWriting(into: run.id)
         do {
-            try FileManager.default.removeItem(at: folder(for: run.id))
-        } catch CocoaError.fileNoSuchFile {
-            // Already absent on disk: removing the stale list entry is safe.
+            try await Self.removeFolder(folder(for: run.id))
         } catch {
             notice = "This game could not be deleted. Please try again."
             Self.log.error("Could not delete run: \(String(describing: error), privacy: .public)")
@@ -233,6 +244,73 @@ final class RunStore {
         statsByRun[run.id] = nil
         courtByRun[run.id] = nil
         positionsByRun[run.id] = nil
+    }
+
+    /// How many games `deleteAll` would delete: every game folder on this iPhone, listed or not (one
+    /// that couldn't be read, the import being analyzed), and the import under way (`pending`) when
+    /// its video isn't in its folder yet.
+    func gameCount(includingImport pending: UUID?) -> Int {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        let ids = Set(folders.compactMap { folder -> UUID? in
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
+            return UUID(uuidString: folder.lastPathComponent)
+        })
+        let importing = pending.map { ids.contains($0) ? 0 : 1 } ?? 0
+        return max(ids.count, runs.count) + importing
+    }
+
+    /// Deletes every game on this iPhone, as Forgot password's "Reset and delete games" asks before a
+    /// new account takes over a shared iPhone: each game's folder with its video and analysis, and
+    /// anything else in the library folder. Returns whether everything went; a game that couldn't
+    /// be deleted stays listed.
+    func deleteAll() async -> Bool {
+        let folders: [URL]
+        do {
+            folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        } catch {
+            Self.log.error("Could not list runs to delete: \(String(describing: error), privacy: .public)")
+            return false
+        }
+        var deletedAll = true
+        for folder in folders {
+            // Nothing more may be written into a folder once it's going, as in `delete(_:)`.
+            if let id = UUID(uuidString: folder.lastPathComponent) { await stopWriting(into: id) }
+            do {
+                try await Self.removeFolder(folder)
+            } catch {
+                deletedAll = false
+                Self.log.error("Could not delete \(folder.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+            }
+        }
+        reload()
+        return deletedAll
+    }
+
+    /// Stops what would still write into a game's folder: its cover being remade, and its stats
+    /// being measured (cancelled, then waited for, so its files are in before the folder goes).
+    private func stopWriting(into id: UUID) async {
+        await Self.thumbnails.forget(id)
+        if let writer = statsWriters[id] {
+            writer.cancel()
+            _ = await writer.result
+        }
+    }
+
+    /// Removes a game's folder; one that's already gone is fine. A writer nothing here knows of
+    /// (the game screen saving the playback track it just made) can put a file in between the
+    /// listing and the removal, failing it with "directory not empty": one more try a moment
+    /// later, once that file is in, takes it too.
+    nonisolated static func removeFolder(_ folder: URL) async throws {
+        do {
+            try FileManager.default.removeItem(at: folder)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            try? await Task.sleep(for: .milliseconds(250))
+            do {
+                try FileManager.default.removeItem(at: folder)
+            } catch CocoaError.fileNoSuchFile {}
+        }
     }
 
     /// Decodes a run's stats.json once, so screens don't read disk on every render. A file that

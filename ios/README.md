@@ -49,7 +49,7 @@ is the shared spec. Current features:
 - A local account, one per iPhone: Create account on first launch, then Sign in. The profile is
   stored in Application Support (left out of backups) and the PBKDF2-SHA256 password hash
   (600,000 iterations) in the Keychain (this device only). "Forgot password?" resets the account
-  and keeps the games.
+  and keeps the games, or, on a shared iPhone and after a second confirmation, deletes them too.
 - Account (your initials in the Games header) edits your name and email, changes your password,
   and signs out, back to Sign in with your email filled in.
 - Five wrong passwords within five minutes, at sign-in or as the current password when changing
@@ -64,12 +64,17 @@ is the shared spec. Current features:
 - Import a video from Photos (the upload tile on Games) and run the detector on every frame
   on-device, with progress and cancel. The screen stays awake during analysis; keep the app open.
 - Each analysis is saved as a run (`Documents/Runs/<id>/`: the copied video,
-  `detections.jsonl`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine writes it).
+  `detections.jsonl`, `playback.bin`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine
+  writes it).
   Games are listed on the Games screen, each with a cover from its video. Touch and hold a game
   for Delete (with a confirmation) and, in debug builds, Debug playback. Interrupted analyses are
   discarded on next launch.
 - Tap a game to open its Game screen: the video with the detection overlays (tap to play or
-  pause), then its stats, which read "—" until the engine has measured them.
+  pause), then its stats, which read "—" until the engine has measured them. A button beside the
+  playback speed hides or shows the boxes and the ball's trail, remembered across launches
+  (`showsVideoOverlay` in the app's defaults).
+- The sample game (Sample game on Games) shows the web's synthetic game and ends with the upload
+  tile, which opens the same import from Photos as on Games.
 - Debug playback (debug builds only: the ladybug button on a Game screen, or Debug playback in a
   game's menu) shows players (green), the tracked ball (yellow ring with track ID and confidence;
   orange dashed when interpolated), a 0.5 s trail of that one track, and paddles (cyan). Raw ball
@@ -91,10 +96,20 @@ as leaves), and two-observation acquisition, all in capture-time seconds.
 track (not its display-only smoothing or coasting). Interpolated positions are
 never counted as detections.
 
-Tracking runs from the saved raw detections when a run is opened, so runs analyzed
-before tracking existed are tracked too, and tuning `BallTrackerConfig` needs no
-re-analysis. The analyzer also tracks inline to store the tracked-frame count
-(`trackedBallFrames` in `run.json`; absent on older runs, which show "ball seen").
+The analysis tracks the ball as it goes (`PlaybackTrackBuilder`) and, when it finishes, saves
+what the game screen's video draws as `playback.bin` (VantageKit's `PlaybackTrack`) from those
+same frames, without reading `detections.jsonl` back: each frame's time, the player and paddle
+boxes, the tracked ball and its gap-filled positions, in binary at Float32 precision. Opening a game reads that instead of decoding all of
+`detections.jsonl` and tracking again. It's a cache: a game analyzed before it existed, or one
+whose file is damaged or was made with other `BallTrackerConfig` values (the file carries a
+fingerprint of them), is tracked from its raw detections when opened and the file is written
+then, so runs analyzed before tracking existed are tracked too and tuning the tracker needs no
+re-analysis. A change to what a track holds that its settings don't show (the tracker's or the
+gap filling's code, the boxes kept, the layout) needs a new `PlaybackTrack.version`, so saved
+tracks are rebuilt rather than shown beside stats measured with the new code: a test hashes the
+tracks the parity fixtures give and fails, naming the new checksum, until the version goes up. Debug playback and the statistics read `detections.jsonl` itself. The analyzer
+also tracks inline to store the tracked-frame count (`trackedBallFrames` in `run.json`; absent
+on older runs, which show "ball seen").
 
 **Parity with the desktop:** `tools/coreml/make_tracker_fixtures.py` feeds the raw ball
 candidates of real on-device runs through the Python tracker and records each
@@ -130,6 +145,15 @@ local polynomial smoothing, coasting, bounces, line calls) and `stats.py` (speed
 rallies, aggregate), with `config.py`'s values in `StatsConfig`. Players are the people at or
 above the player confidence standing on or near the court; phone detections carry no player
 identities, so there are no per-player tracks or distances.
+
+A steep corner or fence mount often cuts one outer corner off just past the edge of the video.
+Court marking (`CourtMarkingView`) therefore draws the frame inside a dark border, 12% of its
+shorter side wide, with the video's edge dashed and the line "A corner just out of view? Mark it
+in the dark border, where its two lines would meet." under it: a corner can be placed, dragged
+and magnified there. `CourtHomography` accepts corners up to that far outside the frame
+(`StatsConfig.cornerMarginFraction`, config.py's `court.corner_margin_fraction`, 0.12 of the
+shorter side), comparing them in float32 as the desktop's `compute_homography` does, so a court
+the phone accepts is one the desktop accepts too.
 
 The port reproduces the desktop's arithmetic: OpenCV's `getPerspectiveTransform` (float32
 corners, fused multiply-adds in its LU) and convexity check, numpy's projection order, pairwise
@@ -210,7 +234,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-Core ML runs on CPU in the simulator, so timings there are not representative.
+Core ML runs on CPU in the simulator, so timings there are not representative: a 1080p frame
+takes several times as long as on a Mac's Neural Engine. Requesting `.all` doesn't bring in the
+Mac's GPU there; the Simulator's Core ML has no GPU engine, and `.all` falls back to a slower CPU
+path, three times slower again (209 ms a frame against 67 ms on a 10 s clip), so the app asks for
+`.cpuAndNeuralEngine` everywhere.
 Debug builds accept launch arguments for screenshot checks without UI interaction. Each fires at
 most once per launch, so signing out and back in during a check doesn't trigger it again, and
 none of them exist in Release builds:
@@ -228,6 +256,7 @@ none of them exist in Release builds:
 | `-scrollToBottom` | Open the sign-in screens, Games and Account scrolled to the end, each the first time it's shown |
 | `-openLatestGame` / `-openLatestRun` | Open the newest game / its debug playback |
 | `-seek <seconds>` | Start debug playback at a time |
+| `-holdAfterAnalysis` | Hold the next import at 100% for 4 s after its analysis, ignoring Cancel as slow work would, to check that Cancel then still discards the game |
 
 For example: `xcrun simctl launch <sim> <your bundle ID> -seedSignedIn -openLatestRun -seek 3.06`.
 
@@ -251,6 +280,11 @@ cd ios/VantageKit
 swift run -c release --scratch-path ~/Library/Caches/VantageKit-build vantage-analyze \
   ../../artifacts/yolo26n-1280/VantageDetector.mlpackage ../../assets/sideview.MOV /tmp/sideview.jsonl
 ```
+
+`--compute-units all` (or `cpuAndGPU`, `cpuOnly`) before the model runs it where else Core ML may;
+the default is the app's `.cpuAndNeuralEngine`. On an M-series Mac, `all` gives identical
+detections at the same speed (it places the model on the Neural Engine too); `cpuAndGPU` changes
+them, as GPU arithmetic differs.
 
 Regenerate tracker parity fixtures after changing either tracker (from the repository root):
 
@@ -284,10 +318,21 @@ COCO model and a fine-tuned player/ball/paddle model (see [`ml/README.md`](../ml
 the same detections.jsonl IDs. A model without a ball class is rejected.
 
 The detector explicitly letterboxes with 114-valued padding, then calls Vision
-with an already-square input to avoid an additional crop. It requests CPU and
+with an already-square input to avoid an additional crop. Each frame is rendered
+into a recycled IOSurface-backed pixel buffer in the model's own BGRA format (a
+`CVPixelBufferPool`, sRGB as before, so the pixels and detections are unchanged),
+and the output tensor is read straight from memory, following its strides, rather
+than one boxed number at a time. It requests CPU and
 Neural Engine execution; actual operation placement remains Core ML's decision.
 Video processing runs on a separate actor, writes JSONL incrementally, and does
 not drop source frames to keep up with playback.
+
+On a 10 s 1080p clip (medians of three runs) this cut the Mac's peak resident memory from
+1.2 GB (0.4 to 1.7 GB from run to run) to 110 MB, its peak footprint from 124 to 96 MB and the
+time per frame from 9.8 to 6.3 ms; in the Simulator a frame takes 56 to 60 ms instead of 66.5.
+Detections are identical (every box and confidence, on three clips and in the Simulator). A
+`.workingColorSpace: NSNull()` context would resample in gamma space instead and
+change the detections (337 of 600 frames), for no gain.
 
 Exported records contain source presentation timestamps, oriented image
 dimensions, detector latency, class IDs, confidence, and boxes in

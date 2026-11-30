@@ -58,7 +58,12 @@ struct CreateAccountView: View {
             FormHeader(eyebrow: "Get started", title: "Create your account",
                        message: "Your games, replays and coaching, in one place.")
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                if let formError { FormErrorBanner(formError).id(Anchor.banner) }
+                if let formError {
+                    FormErrorBanner(formError).id(Anchor.banner)
+                } else if let notice = accounts.resetNotice {
+                    // The account was reset, but some of its games couldn't be deleted with it.
+                    FormErrorBanner(notice)
+                }
                 FormField("Name", error: errors[.name], focus: $focus, equals: .name) {
                     TextField("Name", text: $name, prompt: .prompt("Your name"))
                         .accessibilityLabel("Name")

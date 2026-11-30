@@ -30,7 +30,6 @@ struct GamesListView: View {
     /// Sign out ends the session on disk from the Account sheet, then waits for the sheet to close
     /// before the app returns to Sign in.
     @State private var signingOut = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -54,7 +53,9 @@ struct GamesListView: View {
                 case .detail(let run):
                     GameDetailView(run: run, store: store)
                 case .sample:
-                    GameDetailView(run: nil, store: store)
+                    // It ends on the upload tile, the next step after looking around.
+                    GameDetailView(run: nil, store: store, analyzeVideo: { picking = true },
+                                   importing: importer.isRunning)
                 case .debugPlayback(let run):
                     PlayerView(run: run, videoURL: store.videoURL(for: run),
                                detectionsURL: store.detectionsURL(for: run))
@@ -67,6 +68,8 @@ struct GamesListView: View {
                 guard let item else { return }
                 importer.start(item)
                 picked = nil
+                // Picked from the sample game: back to Games, where the import shows its progress.
+                path.removeAll()
             }
             .confirmationDialog("Delete this game?", isPresented: isDeleting, titleVisibility: .visible,
                                 presenting: deleting) { run in
@@ -167,42 +170,8 @@ struct GamesListView: View {
     }
 
     private var uploadTile: some View {
-        // The icon sits beside the text, as on the web at phone width; at accessibility sizes it
-        // moves above so the text keeps the tile's width.
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.l))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Spacing.l))
-        return Button { picking = true } label: {
-            layout {
-                // A fixed square, as on the web, so the arrow stops growing before it outgrows it.
-                Image(systemName: "arrow.up")
-                    .font(Theme.Fonts.title)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .foregroundStyle(Theme.Colors.surface)
-                    .frame(width: Theme.Size.tileIcon, height: Theme.Size.tileIcon)
-                    .background(Theme.Colors.ink, in: .rect(cornerRadius: Theme.Radius.tileIcon, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                        Text("Bring your game into focus.")
-                            .font(Theme.Fonts.tileTitle)
-                            .tracking(Theme.Fonts.tileTitleTracking)
-                        Text("Upload a match video. Review the play. Find your next practice focus.")
-                            .font(Theme.Fonts.footnote)
-                            .foregroundStyle(Theme.Colors.inkSecondary)
-                    }
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Text("Analyze a video")
-                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
-                    }
-                    .font(Theme.Fonts.headline)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .multilineTextAlignment(.leading)
-        }
-        .buttonStyle(.card)
-        .disabled(importer.isRunning)
+        UploadTile { picking = true }
+            .disabled(importer.isRunning)
     }
 
     /// Lazy, so a game card (and its cover) is only built as it scrolls into view.

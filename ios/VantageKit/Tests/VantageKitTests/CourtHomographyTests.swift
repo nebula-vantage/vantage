@@ -64,13 +64,52 @@ final class CourtHomographyTests: XCTestCase {
     }
 
     func testCornersOutsideTheFrameAreRejected() {
-        let outside = "Court corners must be inside the video frame."
+        // Past the border court marking allows: 12% of the shorter side, 28.8 px on this 320×240 frame.
+        let outside = "Court corners must be inside the video frame or just outside it."
         XCTAssertEqual(rejection(calibration([(0, 0), (999, 0), (30, 30), (0, 30)])), outside)  // test_court.py
-        XCTAssertEqual(rejection(calibration([(20, 220), (320, 220), (280, 20), (40, 20)])), outside)  // x == width
-        XCTAssertEqual(rejection(calibration([(20, 240), (300, 220), (280, 20), (40, 20)])), outside)  // y == height
-        XCTAssertEqual(rejection(calibration([(20, 220), (300, 220), (280, -0.5), (40, 20)])), outside)
-        // Corners are float32 like the desktop's: 319.99999 rounds to 320, outside a 320-wide frame.
-        XCTAssertEqual(rejection(calibration([(20, 220), (319.99999, 220), (280, 20), (40, 20)])), outside)
+        XCTAssertEqual(rejection(calibration([(20, 220), (348.8, 220), (280, 20), (40, 20)])), outside)  // width + border
+        XCTAssertEqual(rejection(calibration([(20, 268.8), (300, 220), (280, 20), (40, 20)])), outside)  // height + border
+        XCTAssertEqual(rejection(calibration([(20, 220), (300, 220), (280, -28.9), (40, 20)])), outside)
+        // Compared in float32, as numpy compares the desktop's float32 corners with its Python-float
+        // bounds: 348.79999 rounds to the bound and is out, though it's below 348.8 as a Double.
+        XCTAssertEqual(rejection(calibration([(20, 220), (348.79999, 220), (280, 20), (40, 20)])), outside)
+        XCTAssertNoThrow(try CourtHomography(calibration: calibration([(20, 220), (348.7999, 220), (280, 20), (40, 20)])))
+        XCTAssertEqual(rejection(calibration([(-28.80001, 220), (300, 220), (280, 20), (40, 20)])), outside)
+        XCTAssertNoThrow(try CourtHomography(calibration: calibration([(-28.8, 220), (300, 220), (280, 20), (40, 20)])))
+        XCTAssertEqual(rejection(calibration([(20, 220), (300, 220), (280, 268.79999), (40, 20)])), outside)
+    }
+
+    /// test_court.py's test_corners_may_sit_just_outside_the_frame: a steep or fence mount can cut a
+    /// corner off, so one may be marked up to 12% of the frame's shorter side past an edge.
+    func testCornersMaySitJustOutsideTheFrame() throws {
+        XCTAssertEqual(StatsConfig().cornerMarginFraction, 0.12)
+        XCTAssertEqual(CourtHomography.cornerMargin(width: 320, height: 240), 0.12 * 240)
+        XCTAssertEqual(CourtHomography.cornerMargin(width: 1080, height: 1920), 0.12 * 1080)
+        let cropped: [(Double, Double)] = [(-28, 220), (300, 267), (280, 20), (40, -28)]
+        let homography = try CourtHomography(calibration: calibration(cropped))
+        let nearLeft = try XCTUnwrap(homography.project(PixelPoint(x: -28, y: 220)))
+        XCTAssertEqual(nearLeft.x, 0, accuracy: 1e-5)
+        XCTAssertEqual(nearLeft.y, 0, accuracy: 1e-5)
+        for (corner, index) in [((-29.0, 220.0), 0), ((349.0, 220.0), 1), ((280.0, 268.9), 2), ((40.0, -28.9), 3)] {
+            var corners = cropped
+            corners[index] = corner
+            XCTAssertEqual(rejection(calibration(corners)), "Court corners must be inside the video frame or just outside it.")
+        }
+    }
+
+    /// A game marked with a corner in the border is measured like any other.
+    func testStatsAcceptACornerJustOutsideTheFrame() throws {
+        let fixture = try XCTUnwrap(StatsEngineParityTests.fixtures().first)
+        var corners = fixture.calibration.corners
+        let margin = CourtHomography.cornerMargin(width: Double(fixture.width), height: Double(fixture.height))
+        corners[0] = PixelPoint(x: -margin / 2, y: corners[0].y)
+        let calibration = CourtCalibration(width: fixture.width, height: fixture.height, corners: corners)
+        let stats = try GameStats.compute(frames: fixture.frameDetections, calibration: calibration)
+        XCTAssertEqual(stats.video.width, fixture.width)
+        XCTAssertGreaterThan(stats.quality.observedFrames, 0)
+        let homography = try CourtHomography(calibration: calibration)
+        let positions = CourtPositions.measure(frames: fixture.frameDetections) { homography.project($0) }
+        XCTAssertGreaterThan(positions.samples, 0)
     }
 
     func testFourFiniteCornersAreRequired() {

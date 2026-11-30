@@ -6,10 +6,15 @@ import VantageKit
 /// iPhone analysis gets its stats once the court's corners are marked (`CourtMarkingView`, when
 /// the video is imported or later from here): they're measured on this iPhone from the saved
 /// detections. Until then the screen says what marking the court adds, rather than tiles of "—".
-/// Without a run it shows the sample game (`SampleGame`): its stats, and no video.
+/// Without a run it shows the sample game (`SampleGame`): its stats, and no video, then the upload
+/// tile, so someone who has looked around can go on to their own game.
 struct GameDetailView: View {
     let run: AnalysisRun?
     let store: RunStore
+    /// Opens the import from Photos, as the upload tile on Games does: the sample game ends with it.
+    var analyzeVideo: (() -> Void)? = nil
+    /// An import is already running; the tile waits for it, as on Games.
+    var importing = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var markingCourt = false
@@ -29,6 +34,7 @@ struct GameDetailView: View {
                     if let run {
                         GameVideoCard(run: run, videoURL: store.videoURL(for: run),
                                       detectionsURL: store.detectionsURL(for: run),
+                                      playbackURL: store.playbackURL(for: run),
                                       trackedFraction: run.ballTrackedFraction(with: stats),
                                       court: store.court(for: run), seek: seek)
                             .id(Self.videoID)
@@ -52,6 +58,10 @@ struct GameDetailView: View {
                         estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
                     } else {
                         markCourtCard
+                    }
+                    if run == nil, let analyzeVideo {
+                        UploadTile(action: analyzeVideo)
+                            .disabled(importing)
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.l)
@@ -110,13 +120,14 @@ struct GameDetailView: View {
     /// The web's four game tiles, with its captions, then the rally lengths.
     private func gameSection(_ stats: GameStats) -> some View {
         let measured = stats.measured
+        let limited = stats.quality.status == .limitedEvidence
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Game · both sides").monoLabel()
             grid([
-                StatTile(label: "Estimated rallies", value: Format.count(measured?.rallyCount),
-                         caption: "Grouped by ball loss or inactivity"),
-                StatTile(label: "Net crossings", value: Format.count(measured?.shotCount),
-                         caption: "Supported projected crossings"),
+                countTile("Estimated rallies", measured?.rallyCount, caption: "Grouped by ball loss or inactivity",
+                          limited: limited),
+                countTile("Net crossings", measured?.shotCount, caption: "Supported projected crossings",
+                          limited: limited),
                 StatTile(label: "Ball observed",
                          value: Format.percent(run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage),
                          caption: "Share of frames with ball evidence"),
@@ -125,7 +136,7 @@ struct GameDetailView: View {
             ], columns: 2)
             grid([
                 StatTile(label: "Avg rally", value: Format.decimal(measured?.averageShotsPerRally), unit: "shots"),
-                StatTile(label: "Longest rally", value: Format.count(measured?.longestRally), unit: "shots"),
+                countTile("Longest rally", measured?.longestRally, unit: "shots", limited: limited),
             ], columns: 2)
             if measured == nil {
                 // Every tile reads "—": say why where it's seen, not only under About these estimates.
@@ -135,6 +146,17 @@ struct GameDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// A count's tile. With limited evidence (the ball seen in under 30% of frames) a count of zero
+    /// would only mean the ball was missed, so it reads "—" with why in place of its caption, as on
+    /// the web, and so does a count there's no evidence for at all (nil); a count above zero shows.
+    private func countTile(_ label: String, _ count: Int?, caption: String? = nil, unit: String? = nil,
+                           limited: Bool) -> StatTile {
+        guard let count, !(limited && count == 0) else {
+            return StatTile(label: label, value: Format.missing, unit: unit, caption: "Too little ball tracking to count")
+        }
+        return StatTile(label: label, value: Format.count(count), unit: unit, caption: caption)
     }
 
     /// What marking the court adds, before it's marked.

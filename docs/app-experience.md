@@ -148,13 +148,24 @@ the Password label row.
 | Link | Forgot password? |
 | Empty fields | An empty email or password is never sent, so it can't count toward the lockout. The iPhone disables Sign in until both have text; the web keeps it enabled (browsers hide autofilled passwords from scripts until you interact) and focuses the empty field. |
 
-**Forgot password.** You can't recover a local account, so this resets it and keeps the games.
+**Forgot password.** You can't recover a local account, so this resets it and keeps the games. On
+iPhone you can delete the games too, for a phone a club or team shares.
 
 - **Web:** shows inline help: "Run `uv run vantage-app --reset-account` in the terminal where
   you start Vantage, then reload this page. Your games stay in your library."
 - **iPhone:** a confirmation titled "Reset your account?" with the message "This removes the
   account from this iPhone so you can create a new one. Your games stay on this iPhone." and a
-  destructive "Reset account" button.
+  destructive "Reset account" button, which keeps the games. With anything to delete (a game, even
+  one that couldn't be read, or a video still being analyzed) the message adds "On a shared iPhone,
+  you can delete them too." and a second destructive button, "Reset and delete games…", asks again
+  before anything goes: "Delete 3 games too?", counting every game on the iPhone that would go,
+  "Their videos and analyses are removed from this iPhone with the account. This can't be undone."
+  (with "The analysis still running stops." while one runs), with "Delete games and reset"
+  (destructive) and Cancel. That resets the account first, then stops an analysis still running
+  and deletes every game on the iPhone. If the account can't be reset, nothing is deleted and the
+  form says "Your account couldn't be reset. Try again."; if a game can't be deleted, Create
+  account says "Your games couldn't all be deleted. Delete any left on Games: touch and hold a
+  game.", as Games then does too.
 
 **Validation and errors.** Both apps show these exact strings under the field or form:
 
@@ -166,7 +177,7 @@ the Password label row.
 | Wrong email or password | That email and password don't match. |
 | Five wrong passwords within five minutes (at sign-in or as the current password when changing it) lock both for 60 seconds | Too many attempts. Wait a minute and try again. |
 | Current password is wrong when changing it | Your current password isn't right. |
-| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. |
+| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. / Your games couldn't all be deleted. Delete any left on Games: touch and hold a game. |
 | Web: the runs directory is read-only | Vantage can't save your account in this library folder. Start Vantage with a --runs-dir you can write to. |
 | Web: Vantage isn't running or can't say whether an account exists | Eyebrow VANTAGE, title "Vantage can't open your account", the error ("Couldn't reach Vantage. Check that it's running, then try again." or the account-file recovery message) and a Try again button instead of the form |
 
@@ -228,7 +239,7 @@ A game is named from its video's file name, the same way in both apps
 | List heading | Your games, with the count ("2 games") |
 | Empty state | "Your next game starts here." / "Uploaded games and their analysis stay together in this library." followed by three short filming setup tips on web and iPhone (steady baseline mount, four outer corners visible, 1080p 60 fps or club camera clip). |
 | Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration at the bottom right, each on a dark badge; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows rallies and shots once the court is marked ("4 rallies · 46 shots"), then the share of frames with the ball tracked (adding "limited evidence" under 30%, the web's limited-evidence line), and has no coaching yet. |
-| Sample | Named "Sample game" everywhere, with the eyebrow `PICKLEBALL · SYNTHETIC FOOTAGE`. Both apps offer it once: in the empty state when the library is empty ("Just looking around? Explore the sample game."), otherwise next to the game count. It's the same synthetic game in both: the web's `demo-stats.json`, which the iPhone bundles as `sample-game-stats.json` (`test_design_parity.py` keeps them identical). It has no video, so its video card shows the court on the video colour with "Synthetic footage · Not a recorded match." beneath. |
+| Sample | Named "Sample game" everywhere, with the eyebrow `PICKLEBALL · SYNTHETIC FOOTAGE`. Both apps offer it once: in the empty state when the library is empty ("Just looking around? Explore the sample game."), otherwise next to the game count. It's the same synthetic game in both: the web's `demo-stats.json`, which the iPhone bundles as `sample-game-stats.json` (`test_design_parity.py` keeps them identical). It has no video, so its video card shows the court on the video colour with "Synthetic footage · Not a recorded match." beneath. On iPhone it ends with Games' upload tile ("Bring your game into focus." … "Analyze a video"), which opens the same import from Photos and goes back to Games, where the import shows its progress. |
 
 ## Game screen
 
@@ -243,6 +254,7 @@ after a seek; its full-screen button (the video's top left) takes the overlays a
 | Landing spots | "Landing spots", "Both sides". Filters All, Inside, Outside and Close calls with their counts; a close call (within the line tolerance either way) is only under Close calls, so the other three add up to All. Only marks within 0.8 m of the lines are drawn, with "3 of 7 estimated landings shown" under the court. Selecting a mark shows when and how it was called ("0:32 · Close call (projected OUT)") and where it landed ("Outside boundary · 0.1 m from line"), with a button to play it from a second before ("Watch at 0:31", the web adding ↗, or "Inspect in 3D ↗" without video). A filter that hides the selected mark selects its first one. Then the legend and "Estimated locations, not verified line calls." |
 | Where players stood (iPhone) | "Where players stood", "Both sides": a heat map of everyone's feet on the court, ten times a second, beside each side's share of time at the kitchen line (the coach's positioning zones: within the kitchen plus 0.9 m, transition, or 5.2 m or more from the net at the baseline), the transition and baseline shares, and with two on a side, "Both at the line 28% of the time". Footnote: "Feet of everyone on the court, ten times a second. Estimates: nobody is identified, and anyone standing on the court counts." |
 | Rallies (iPhone) | Each rally's shots, when it ran and the share of it with the ball seen; tapping one plays it from its start. |
+| Video (iPhone) | The video with its boxes and the ball's trail. Its controls float over the bottom of the picture in glass and fade three seconds into playback: Play, the scrubber, the time, the speed (1×, 0.5×, 0.25×) and, beside the speed, a switch for the boxes and the ball's trail, to see footwork and contact clean (filled while they're drawn; VoiceOver reads "Boxes and ball trail", Shown or Hidden). The choice holds from game to game and across launches. |
 | Estimates | "About these estimates", folded, labelled with the evidence ("Estimated observations", "Limited evidence" or "Insufficient evidence"): what that means for reading the numbers, "41% of video frames have an observed ball. Coverage describes visibility, not the accuracy of a shot or bounce call.", the analysis's caveats, and that the estimates don't identify anyone, diagnose technique or establish official points. With insufficient evidence the iPhone also says so under the tiles, which all read "—". |
 
 **Court marking.** Stats need the court's four outer corners, marked near-left, near-right,
