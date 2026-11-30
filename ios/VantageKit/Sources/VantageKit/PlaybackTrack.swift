@@ -42,32 +42,43 @@ public enum PlaybackTrack {
         writer.append(UInt32(frames.count))
         writer.append(width)
         writer.append(height)
+        /// A frame's ball record: none, the tracked ball (its box is the frame's detection at
+        /// `index`), or a gap-filled position.
+        enum Ball {
+            case none
+            case tracked(trackID: Int, index: Int)
+            case filled(trackID: Int, center: CGPoint)
+        }
         for (index, frame) in frames.enumerated() {
-            let sample = timeline.ballSamples[index]
             var kept = frame.detections.filter { $0.classID == DetectionClass.player || $0.classID == DetectionClass.paddle }
-            var ballIndex: Int?
-            if let sample, sample.source == .observed {
+            let ball: Ball
+            switch timeline.ballSamples[index] {
+            case nil:
+                ball = .none
+            case let sample? where sample.source == .observed:
                 // The tracked ball's own box, for the size of its ring.
-                guard let ball = frame.balls.first(where: { $0.center == sample.center }) else { return nil }
-                ballIndex = kept.count
-                kept.append(ball)
+                guard let box = frame.balls.first(where: { $0.center == sample.center }) else { return nil }
+                ball = .tracked(trackID: sample.trackID, index: kept.count)
+                kept.append(box)
+            case let sample?:
+                ball = .filled(trackID: sample.trackID, center: sample.center)
             }
             guard kept.count <= Int(UInt16.max), kept.allSatisfy({ (0...255).contains($0.classID) && $0.box.count == 4 })
             else { return nil }
             writer.append(frame.timeSeconds)
             writer.append(UInt16(kept.count))
-            switch sample?.source {
-            case nil:
+            switch ball {
+            case .none:
                 writer.append(UInt8(0))
-            case .observed:
+            case let .tracked(trackID, index):
                 writer.append(UInt8(1))
-                writer.append(Int32(clamping: sample!.trackID))
-                writer.append(UInt16(ballIndex!))
-            case .interpolated:
+                writer.append(Int32(clamping: trackID))
+                writer.append(UInt16(index))
+            case let .filled(trackID, center):
                 writer.append(UInt8(2))
-                writer.append(Int32(clamping: sample!.trackID))
-                writer.append(Double(sample!.center.x))
-                writer.append(Double(sample!.center.y))
+                writer.append(Int32(clamping: trackID))
+                writer.append(Double(center.x))
+                writer.append(Double(center.y))
             }
             for detection in kept {
                 writer.append(UInt8(detection.classID))
