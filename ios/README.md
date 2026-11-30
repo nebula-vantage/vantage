@@ -256,6 +256,7 @@ none of them exist in Release builds:
 | `-scrollToBottom` | Open the sign-in screens, Games and Account scrolled to the end, each the first time it's shown |
 | `-openLatestGame` / `-openLatestRun` | Open the newest game / its debug playback |
 | `-seek <seconds>` | Start debug playback at a time |
+| `-holdAfterAnalysis` | Hold the next import at 100% for 4 s after its analysis, ignoring Cancel as slow work would, to check that Cancel then still discards the game |
 
 For example: `xcrun simctl launch <sim> <your bundle ID> -seedSignedIn -openLatestRun -seek 3.06`.
 

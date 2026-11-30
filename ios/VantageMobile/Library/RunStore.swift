@@ -174,13 +174,16 @@ final class RunStore {
     }
 
     /// Computes a game's stats and where its players stood on this iPhone, from its detections and
-    /// court, and saves them. Synchronous; call off the main actor.
+    /// court, and saves them. Synchronous; call off the main actor. Run in a task that's cancelled
+    /// (an import cancelled while its game is measured), it stops between its steps, writing nothing.
     @discardableResult
     nonisolated static func writeStats(in folder: URL, court: CourtCalibration) throws -> (GameStats, CourtPositions) {
         let frames = try DetectionTimeline.load(folder.appending(path: AnalysisRun.detectionsFileName))
+        try Task.checkCancellation()
         let stats = try GameStats.compute(frames: frames, calibration: court)
         let homography = try CourtHomography(calibration: court)
         let positions = CourtPositions.measure(frames: frames) { homography.project($0) }
+        try Task.checkCancellation()
         try CourtPositions.encoder.encode(positions)
             .write(to: folder.appending(path: CourtPositions.fileName), options: .atomic)
         try GameStats.encoder.encode(stats).write(to: folder.appending(path: GameStats.fileName), options: .atomic)

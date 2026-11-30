@@ -111,6 +111,12 @@ final class RunImporter {
                 ) { value in
                     await MainActor.run { self.pending?.progress = value }
                 }
+                #if DEBUG
+                // UI check hook: `-holdAfterAnalysis` keeps the import at 100% for four seconds,
+                // ignoring Cancel as slow work there would, so Cancel at 100% can be checked.
+                if LaunchHooks.take("-holdAfterAnalysis") { try? await Task.sleep(for: .seconds(4)) }
+                #endif
+                try Task.checkCancellation()
                 let run = AnalysisRun(
                     id: id, createdAt: .now, sourceName: source.lastPathComponent,
                     videoFileName: video.lastPathComponent, frames: result.frames, ballFrames: result.ballFrames,
@@ -118,12 +124,16 @@ final class RunImporter {
                     averageMilliseconds: result.averageMilliseconds, width: result.width, height: result.height,
                     durationSeconds: result.durationSeconds, recordedAt: recordedAt)
                 // Corners marked during the analysis: measure the game before it appears, so it
-                // opens with its stats. Marked later, `RunStore.saveCourt` measures it then.
+                // opens with its stats. Marked later, `RunStore.saveCourt` measures it then. Off the
+                // main actor, and cancelled with the import, which then stops waiting for it.
                 if let court = RunStore.loadCourt(in: folder) {
-                    _ = try? await Task.detached(priority: .userInitiated) {
+                    let measuring = Task.detached(priority: .userInitiated) {
                         try RunStore.writeStats(in: folder, court: court)
-                    }.value
+                    }
+                    _ = try? await withTaskCancellationHandler { try await measuring.value } onCancel: { measuring.cancel() }
                 }
+                // Cancelled at 100%, while the game was being measured or saved: it doesn't appear.
+                try Task.checkCancellation()
                 try store.add(run)
                 if store.court(for: run) != nil, store.stats(for: run) == nil { await store.measure(run.id) }
             } catch is CancellationError {
