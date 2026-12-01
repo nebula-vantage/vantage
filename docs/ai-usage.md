@@ -21,3 +21,7 @@ For this capstone documentation PR, OpenAI Codex drafted the requirements, archi
 - Keep local inference and external coaching explicit in UI copy. A player can analyze footage offline on iPhone. Asking the desktop video coach to review a game sends images to its provider.
 
 The [SE 490 outline](https://outline.uwaterloo.ca/viewer/view/nv8bsm) asks teams to document where and how they used generative AI, share lessons and be able to explain the submitted work. This disclosure covers uses evidenced in this repository and the preparation of these documents. Contributors can add other tool-assisted work with a link to the relevant change.
+
+For repository evaluation preparation, OpenAI Codex updated the setup and
+contributor guides, GitHub templates, and CI configuration. The pull request
+records the checks run against these changes.
