@@ -73,7 +73,10 @@ struct RalliesCard: View {
         .contentShape(.rect)
 
         if let watch {
-            Button { watch(max(0, rally.startS - 0.5)) } label: { content }
+            Button {
+                UsageReporter.shared.track("rally_watched")
+                watch(max(0, rally.startS - 0.5))
+            } label: { content }
                 .buttonStyle(.plain)
                 .accessibilityHint("Plays this rally")
         } else {

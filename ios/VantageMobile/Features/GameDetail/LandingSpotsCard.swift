@@ -80,7 +80,8 @@ struct LandingSpotsCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
-        .onChange(of: filter) { _, _ in
+        .onChange(of: filter) { _, value in
+            UsageReporter.shared.track("landing_filter_changed", props: ["filter": "\(value)"])
             // As on the web: a mark the filter hides gives way to the first one it shows.
             if let selected, !visible.contains(selected) { self.selected = visible.first }
         }
@@ -130,6 +131,7 @@ struct LandingSpotsCard: View {
             ForEach(visible, id: \.self) { index in
                 let bounce = bounces[index]
                 Button {
+                    if selected != index { UsageReporter.shared.track("landing_spot_selected") }
                     selected = selected == index ? nil : index
                 } label: {
                     LandingMark(call: bounce.call, uncertain: bounce.nearBoundary, selected: selected == index)
@@ -193,7 +195,10 @@ struct LandingSpotsCard: View {
     private func watchButton(_ bounce: Bounce) -> some View {
         if let watch {
             let start = max(0, bounce.timeS - 1)
-            Button("Watch at \(Format.duration(start))", systemImage: "play.fill") { watch(start) }
+            Button("Watch at \(Format.duration(start))", systemImage: "play.fill") {
+                UsageReporter.shared.track("landing_spot_watched")
+                watch(start)
+            }
                 .font(Theme.Fonts.button)
                 .glassButton()
                 .fixedSize()

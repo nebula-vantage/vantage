@@ -83,6 +83,7 @@ struct CourtMarkingView: View {
         .background(Color(white: 0.07).ignoresSafeArea())
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
+        .onAppear { UsageReporter.shared.track("court_marking_opened") }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .task { await loadClip() }
         .task(id: requested) { await loadRequestedFrame() }
@@ -94,7 +95,11 @@ struct CourtMarkingView: View {
         ZStack {
             Text("Mark court").font(.headline).accessibilityAddTraits(.isHeader)
             HStack {
-                Button(onSkip == nil ? "Cancel" : "Skip") { onSkip?(); dismiss() }
+                Button(onSkip == nil ? "Cancel" : "Skip") {
+                    UsageReporter.shared.track("court_marking_skipped")
+                    onSkip?()
+                    dismiss()
+                }
                     .frame(minHeight: 44)
                 Spacer()
                 Text("PAUSED").font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)

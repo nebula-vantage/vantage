@@ -163,6 +163,7 @@ struct SignInView: View {
 
     /// Opens Reset your account?, counting first what deleting the games would remove.
     private func openReset() {
+        UsageReporter.shared.track("forgot_password_opened")
         gamesToDelete = store.gameCount(includingImport: importer.pending?.id)
         confirmingReset = true
     }

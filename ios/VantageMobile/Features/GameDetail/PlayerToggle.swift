@@ -21,7 +21,10 @@ struct PlayerToggle: View {
             : AnyLayout(HStackLayout(spacing: Theme.Spacing.xs))
         layout {
             ForEach(PlayerSide.allCases) { side in
-                Button { selection = side } label: { segment(side) }
+                Button {
+                    if selection != side { UsageReporter.shared.track("player_switched", props: ["side": "\(side)"]) }
+                    selection = side
+                } label: { segment(side) }
                     .buttonStyle(.plain)
             }
         }

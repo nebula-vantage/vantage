@@ -67,6 +67,7 @@ https://github.com/user-attachments/assets/172193ca-42d6-488d-ad7e-fb9f65463d10
 | [Core ML tools](tools/coreml/README.md) | Convert the trained weights into an iOS model under `artifacts/` and generate parity fixtures from the Python tracker and statistics engine. |
 | [iPhone app](ios/README.md) | The `VantageMobile` SwiftUI app uses the `VantageKit` Swift package for on-device analysis. Tests compare Swift output with the Python fixtures. |
 | [Public site](site/README.md) | Standalone static landing page and signup link, hosted separately from the local analysis app. |
+| [Rollout dashboard](dashboard/README.md) | Takes the iPhone app's anonymous usage events and shows the TestFlight rollout by week: installs, active people, retention and feature use. Runs on Fly as `vantage-rollout`. |
 
 The web and iPhone apps share a [screen and interaction guide](docs/app-experience.md).
 Single-camera positions, heights and bounce calls are estimates. At the threshold chosen
@@ -103,5 +104,9 @@ landing page container serves its HTML, scripts and assets. See
   `vantage-landing` can publish `site/` from the repository root with
   `fly deploy ./site --remote-only --ha=false`. For preview and deployment checks,
   see the [site guide](site/README.md#publish).
+- **Rollout dashboard.** Maintainers signed in to the Fly.io account that owns
+  `vantage-rollout` can publish `dashboard/` from the repository root with
+  `fly deploy ./dashboard --remote-only --ha=false`. Its secrets and removing a test
+  phone are in the [dashboard guide](dashboard/README.md#deploy).
 - **Desktop analysis.** Run `vantage-app` on the computer holding the recordings.
   The default library is `output/`. Use `--runs-dir` to open a different library.

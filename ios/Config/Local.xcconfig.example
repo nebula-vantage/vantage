@@ -7,3 +7,7 @@ DEVELOPMENT_TEAM = ABCDE12345
 // suffix such as .yourname. Leave it empty only on the team that already registered
 // com.vantage.detectorprototype; that keeps your installed app and its saved runs.
 VANTAGE_BUNDLE_ID_SUFFIX = .yourname
+
+// Only on the Mac that builds for TestFlight: the rollout dashboard's ingest key, which Peter
+// shares privately (ios/README.md, Usage reporting). Leave it out everywhere else.
+// VANTAGE_USAGE_KEY = <ingest key>

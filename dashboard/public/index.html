@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Vantage rollout</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="page">
+      <header class="top">
+        <div class="brand"><span class="wordmark">vantage<b>.</b></span><h1>Rollout</h1></div>
+        <div class="controls">
+          <div class="segmented" id="weeks" role="group" aria-label="How many weeks"></div>
+          <form method="post" action="/logout"><button class="link-button" type="submit">Sign out</button></form>
+        </div>
+      </header>
+      <p class="updated" id="updated"></p>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Views"></nav>
+      <div id="content"></div>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

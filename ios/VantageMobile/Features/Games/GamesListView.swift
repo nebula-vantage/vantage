@@ -66,6 +66,9 @@ struct GamesListView: View {
             // `.current` hands over the video as stored, skipping a slow transcode.
             .photosPicker(isPresented: $picking, selection: $picked, matching: .videos,
                           preferredItemEncoding: .current)
+            .onChange(of: picking) { _, open in
+                if open { UsageReporter.shared.track("import_opened") }
+            }
             .onChange(of: picked) { _, item in
                 guard let item else { return }
                 importer.start(item)

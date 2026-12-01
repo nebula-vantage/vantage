@@ -9,6 +9,7 @@ struct VantageMobileApp: App {
 
     init() {
         Theme.Fonts.register()
+        UsageReporter.shared.start()
         let accounts = AccountStore()
         #if DEBUG
         accounts.applyLaunchArguments()
@@ -35,6 +36,10 @@ struct VantageMobileApp: App {
                 }
             }
             .animation(.default, value: accounts.status)
+            // Each session says whether it opened signed in (UsageReporter).
+            .onChange(of: accounts.status, initial: true) { _, status in
+                UsageReporter.shared.signedIn = status == .signedIn
+            }
             .tint(Theme.Colors.ink)
             // A launch before the first unlock after a restart can't read the account or the games yet.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
