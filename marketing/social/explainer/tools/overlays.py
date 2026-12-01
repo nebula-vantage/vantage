@@ -1,4 +1,5 @@
 """Draw brand title overlays (transparent PNG) and the end card for the explainer."""
+
 import sys
 from pathlib import Path
 
@@ -14,9 +15,18 @@ PAPER = (247, 247, 242)
 ORANGE = (232, 89, 12)
 MUTED = (98, 104, 95)
 
-disp = lambda s: ImageFont.truetype(str(F / "bricolage-800.ttf"), s)
-mono = lambda s: ImageFont.truetype(str(F / "plexmono.ttf"), s)
-sans = lambda s: ImageFont.truetype(str(F / "plexsans.ttf"), s)
+
+def disp(size):
+    return ImageFont.truetype(str(F / "bricolage-800.ttf"), size)
+
+
+def mono(size):
+    return ImageFont.truetype(str(F / "plexmono.ttf"), size)
+
+
+def sans(size):
+    return ImageFont.truetype(str(F / "plexsans.ttf"), size)
+
 
 SCENES = [
     ("", "Why did you lose that point?"),
@@ -73,7 +83,13 @@ def end_card():
     x0 = (W - ww - dw) / 2
     d.text((x0, 520), word, font=big, fill=INK, anchor="ls")
     d.text((x0 + ww, 520), ".", font=big, fill=ORANGE, anchor="ls")
-    d.text((W / 2, 615), "Pickleball film review for iPhone and Mac.", font=sans(46), fill=INK, anchor="ms")
+    d.text(
+        (W / 2, 615),
+        "Pickleball film review for iPhone and Mac.",
+        font=sans(46),
+        fill=INK,
+        anchor="ms",
+    )
     # button
     label = "Get early access"
     bf = disp(44)
@@ -81,12 +97,17 @@ def end_card():
     bx, by = (W - bw) / 2, 690
     d.rounded_rectangle((bx, by, bx + bw, by + 96), radius=14, fill=INK)
     d.text((W / 2, by + 63), label, font=bf, fill=PAPER, anchor="ms")
-    d.text((W / 2, 900), "3D REPLAY AND AI COACHING ON MAC TODAY · TRACKING ON IPHONE AND MAC",
-           font=mono(24), fill=MUTED, anchor="ms")
+    d.text(
+        (W / 2, 900),
+        "3D REPLAY AND AI COACHING ON MAC TODAY · TRACKING ON IPHONE AND MAC",
+        font=mono(24),
+        fill=MUTED,
+        anchor="ms",
+    )
     img.save(OUT / "end.png")
 
 
-for i, (e, l) in enumerate(SCENES, 1):
-    scene_overlay(i, e, l)
+for i, (eyebrow, line) in enumerate(SCENES, 1):
+    scene_overlay(i, eyebrow, line)
 end_card()
 print(sorted(p.name for p in OUT.iterdir()))
