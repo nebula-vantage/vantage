@@ -8,6 +8,7 @@ flowchart TD
     weights --> export["Export FP16 Core ML model"]
     export --> ios["iPhone detector and ball tracker"]
     photo["Video selected from Photos"] --> ios
+    camera["Rear camera with optional live detections"] --> take["Review and keep the take"] --> ios
     ios --> run["Local video, detections and run metadata"]
     run --> overlay["Timestamped playback overlay"]
     run --> court["Player marks four court corners on iPhone"]
@@ -25,7 +26,7 @@ flowchart TD
 
 ## On-device analysis
 
-1. The SwiftUI importer copies one movie from Photos into a new run. AVFoundation decodes each frame and supplies its orientation and presentation timestamp. Vision passes a square, letterboxed frame to the bundled Core ML model, configured for CPU and Neural Engine. Class metadata maps the model outputs to player, ball and paddle boxes in source-image coordinates. [Importer](../ios/VantageMobile/Library/RunImporter.swift) · [Analyzer](../ios/VantageKit/Sources/VantageKit/VideoAnalyzer.swift) · [Detector](../ios/VantageKit/Sources/VantageKit/Detector.swift)
+1. The player can import from Photos or keep a take recorded in the rear-camera view. Both paths pass a local movie to the importer for post-game analysis. [Capture and take review](../ios/VantageMobile/Features/Camera/CameraView.swift) AVFoundation decodes each frame and supplies its orientation and presentation timestamp. Vision passes a square, letterboxed frame to the bundled Core ML model, configured for CPU and Neural Engine. Class metadata maps the model outputs to player, ball and paddle boxes in source-image coordinates. [Importer](../ios/VantageMobile/Library/RunImporter.swift) · [Analyzer](../ios/VantageKit/Sources/VantageKit/VideoAnalyzer.swift) · [Detector](../ios/VantageKit/Sources/VantageKit/Detector.swift)
 2. The analyzer writes one raw detection record per frame to `detections.jsonl`. The ball tracker uses recent motion to choose among candidates and rejects stationary clutter. The app saves a timestamped playback track alongside the raw detections and rebuilds it when the cache is missing or incompatible. It can interpolate short gaps within one track for display. Only frames with an observed, selected ball count toward tracked coverage. [Detection timeline](../ios/VantageKit/Sources/VantageKit/DetectionTimeline.swift) · [Tracker parity fixtures and tests](../ios/VantageKit/Tests/VantageKitTests/BallTrackerParityTests.swift)
 3. The app writes `run.json` on completion. A saved run in `Documents/Runs/<id>/` holds the copied video, detections, metadata and a thumbnail when available. Cancellation discards unfinished work. An imported game shows tracking coverage and playback. Once the player marks the court, the phone computes rallies, net crossings, projected speed, bounce candidates and court positions from the saved detections. These estimates can be reopened offline. [Run store](../ios/VantageMobile/Library/RunStore.swift) · [Game detail](../ios/VantageMobile/Features/GameDetail/GameDetailView.swift)
 

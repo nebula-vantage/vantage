@@ -1,6 +1,7 @@
 ## Change
 
-<!-- What problem does this solve? Link the related issue if there is one. -->
+<!-- Describe the change. Link the GitHub or Linear issue. Use Closes #123
+only when merging satisfies the issue. Use Refs #123 for partial progress. -->
 
 ## Verification
 

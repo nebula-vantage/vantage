@@ -25,3 +25,6 @@ The [SE 490 outline](https://outline.uwaterloo.ca/viewer/view/nv8bsm) asks teams
 For repository evaluation preparation, OpenAI Codex updated the setup and
 contributor guides, GitHub templates, and CI configuration. The pull request
 records the checks run against these changes.
+
+OpenAI Codex compiled the [fall work timeline](fall-work.md) from Git, pull
+requests and the Mid 2 materials. It drafted the December QA schedule, capstone evidence index, issue forms and final presentation. The slide notes identify survey, model and rollout sources and distinguish measurements from proposed pilots.
