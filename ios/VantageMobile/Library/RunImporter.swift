@@ -68,17 +68,35 @@ final class RunImporter {
     }
 
     func start(_ item: PhotosPickerItem) {
-        guard job == nil else { return }
+        start(recording: nil) {
+            // Videos only in iCloud download here, which can take a while.
+            guard let picked = try await item.loadTransferable(type: PickedVideo.self) else {
+                throw AnalysisError.message("This video can't be read from Photos.")
+            }
+            return picked.url
+        }
+    }
+
+    @discardableResult
+    func start(_ take: CameraTake) -> Bool {
+        start(recording: take) { take.url }
+    }
+
+    @discardableResult
+    private func start(recording: CameraTake?, sourceURL: @escaping () async throws -> URL) -> Bool {
+        guard job == nil else { return false }
         guard let model = Bundle.main.url(forResource: "VantageDetector", withExtension: "mlmodelc") else {
             notice = "Missing model. Add the exported VantageDetector.mlpackage to the app target."
-            return
+            return false
         }
         let id = UUID()
         let folder = store.folder(for: id)
         let detections = folder.appending(path: AnalysisRun.detectionsFileName)
         notice = nil
-        pending = Pending(id: id, sourceName: nil, progress: nil)
-        UsageReporter.shared.track("game_import_started", props: ["source": "photos"])
+        pending = Pending(id: id, sourceName: recording?.url.lastPathComponent, recordedAt: recording?.startedAt, progress: nil)
+        if recording == nil {
+            UsageReporter.shared.track("game_import_started", props: ["source": "photos"])
+        }
         UIApplication.shared.isIdleTimerDisabled = true
         job = Task {
             defer {
@@ -87,17 +105,23 @@ final class RunImporter {
                 UIApplication.shared.isIdleTimerDisabled = false
             }
             do {
-                // Videos only in iCloud download here, which can take a while.
-                guard let picked = try await item.loadTransferable(type: PickedVideo.self) else {
-                    throw AnalysisError.message("This video can't be read from Photos.")
+                let source = try await sourceURL()
+                if recording != nil {
+                    let duration = try? await AVURLAsset(url: source).load(.duration).seconds
+                    UsageReporter.shared.track("recording_saved", duration: duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil })
                 }
-                defer { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
+                defer {
+                    if recording == nil { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+                }
                 try Task.checkCancellation()
-                let source = picked.url
-                let recordedAt = await Self.recordingDate(of: source)
+                let recordedAt: Date?
+                if let recording { recordedAt = recording.startedAt }
+                else { recordedAt = await Self.recordingDate(of: source) }
                 pending?.recordedAt = recordedAt
                 pending?.sourceName = source.lastPathComponent
-                let video = try await Task.detached { try RunStore.moveVideo(from: source, into: folder) }.value
+                let video = try await Task.detached {
+                    try RunStore.stageVideo(from: source, into: folder, keepOriginal: recording != nil)
+                }.value
                 try Task.checkCancellation()
                 await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
                 pending?.video = video
@@ -137,6 +161,7 @@ final class RunImporter {
                 // Cancelled at 100%, while the game was being measured or saved: it doesn't appear.
                 try Task.checkCancellation()
                 try store.add(run)
+                if let recording { try? FileManager.default.removeItem(at: recording.url) }
                 UsageReporter.shared.track(
                     "analysis_completed", duration: Date.now.timeIntervalSince(analysisStarted),
                     props: ["video_seconds": String(Int(result.durationSeconds.rounded())),
@@ -144,14 +169,19 @@ final class RunImporter {
                 if store.court(for: run) != nil, store.stats(for: run) == nil { await store.measure(run.id) }
             } catch is CancellationError {
                 store.discard(id)
-                notice = "Analysis cancelled."
+                notice = "Analysis cancelled." + Self.recoveryMessage(for: recording)
                 UsageReporter.shared.track("analysis_cancelled")
             } catch {
                 store.discard(id)
-                notice = Self.message(for: error)
+                notice = Self.message(for: error) + Self.recoveryMessage(for: recording)
                 UsageReporter.shared.track("analysis_failed", props: ["reason": Self.failureKind(error)])
             }
         }
+        return true
+    }
+
+    private static func recoveryMessage(for recording: CameraTake?) -> String {
+        recording == nil ? "" : " Your original is in Files → On My iPhone → Vantage → Recordings."
     }
 
     /// What kind of failure it was, for the usage report: never the message itself, which can

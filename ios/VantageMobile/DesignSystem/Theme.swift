@@ -223,11 +223,6 @@ enum Theme {
         static let zoneBar: CGFloat = 8
         /// Height of a filter chip (Landing spots).
         static let chip: CGFloat = 36
-        /// The tallest the court marking frame gets (portrait videos), so it stays above the
-        /// floating Measure button.
-        static let markingFrame: CGFloat = 430
-        /// The same held sideways (compact height), where the screen is about 400 pt tall.
-        static let markingFrameCompact: CGFloat = 240
         /// The tallest a game's video gets on the game screen (portrait videos), so the title and
         /// its controls stay on the first screen.
         static let videoMaxHeight: CGFloat = 520

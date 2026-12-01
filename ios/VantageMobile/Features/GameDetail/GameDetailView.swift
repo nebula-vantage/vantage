@@ -3,9 +3,8 @@ import VantageKit
 
 /// One analyzed game, as the web's Overview: the video with overlays, then the game's stats
 /// (`stats.json`), where the ball landed, its rallies and what the estimates can't say. An
-/// iPhone analysis gets its stats once the court's corners are marked (`CourtMarkingView`, when
-/// the video is imported or later from here): they're measured on this iPhone from the saved
-/// detections. Until then the screen says what marking the court adds, rather than tiles of "—".
+/// iPhone analysis always shows clip stats. Marking the court adds event counts, projected
+/// speed and player positions measured on this iPhone from the saved detections.
 /// Without a run it shows the sample game (`SampleGame`): its stats, and no video, then the upload
 /// tile, so someone who has looked around can go on to their own game.
 struct GameDetailView: View {
@@ -25,7 +24,7 @@ struct GameDetailView: View {
     @State private var titleInToolbar = false
 
     var body: some View {
-        let stats = run.map { store.stats(for: $0) } ?? SampleGame.stats
+        let stats = if let run { store.stats(for: run) } else { SampleGame.stats }
         ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
@@ -41,6 +40,9 @@ struct GameDetailView: View {
                     } else {
                         SampleVideoCard(stats: stats)
                     }
+                    if run != nil || stats != nil {
+                        clipSection(stats)
+                    }
                     if let run, store.measuring.contains(run.id) {
                         measuring
                     } else if let stats {
@@ -49,12 +51,11 @@ struct GameDetailView: View {
                             withAnimation { scroller.scrollTo(Self.videoID, anchor: .top) }
                         }
                         gameSection(stats)
-                        LandingSpotsCard(bounces: stats.measured?.inOutCalls ?? [], watch: watch)
+                        LandingSpotsCard(bounces: stats.inOutCalls, watch: watch)
                         if let positions = run.map({ store.positions(for: $0) }) ?? CourtPositions.sample {
                             PositionsCard(positions: positions)
                         }
-                        RalliesCard(rallies: stats.measured?.rallies ?? [], measured: stats.measured != nil,
-                                    watch: watch)
+                        RalliesCard(rallies: stats.rallies, watch: watch)
                         estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
                     } else {
                         markCourtCard
@@ -80,7 +81,7 @@ struct GameDetailView: View {
         // The big title above the video stands in for the bar's own until it scrolls away.
         .toolbar(removing: titleInToolbar ? nil : .title)
         .modifier(GameMenu(run: run, store: store, markCourt: run == nil ? nil : { markingCourt = true }))
-        .sheet(isPresented: $markingCourt) {
+        .fullScreenCover(isPresented: $markingCourt) {
             if let run {
                 CourtMarkingView(video: store.videoURL(for: run), initial: store.court(for: run)) { court in
                     Task { await store.saveCourt(court, for: run.id) }
@@ -118,46 +119,54 @@ struct GameDetailView: View {
     /// The name as the library has it now, so a rename from the More menu shows at once.
     private var title: String { run.map { store.latest($0).title } ?? SampleGame.title }
 
-    /// The web's four game tiles, with its captions, then the rally lengths.
-    private func gameSection(_ stats: GameStats) -> some View {
-        let measured = stats.measured
-        let limited = stats.quality.status == .limitedEvidence
+    /// Available for every analyzed clip, including saved games without marked corners.
+    private func clipSection(_ stats: GameStats?) -> some View {
+        let tracked = stats?.quality.observedFrames ?? run?.trackedBallFrames
+        let scanned = stats?.video.frameCount ?? run?.frames
+        let coverage = stats?.quality.ballDetectionCoverage ?? run?.trackedBallFraction
+        let duration = run?.durationSeconds ?? stats?.video.durationS
+        var tiles = [
+            StatTile(label: "Video length", value: duration.map(Format.clipDuration) ?? Format.missing),
+            StatTile(label: "Frames analyzed", value: Format.count(run?.frames ?? scanned)),
+            StatTile(label: "Ball tracked", value: Format.percent(coverage),
+                     caption: tracked.map { "\(Format.count($0)) of \(Format.count(scanned)) frames" }
+                         ?? "Not saved for this clip"),
+        ]
+        if let run {
+            tiles.append(StatTile(label: "Ball candidates", value: Format.count(run.ballFrames),
+                                  caption: "Frames with a possible ball"))
+        }
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Game · both sides").monoLabel()
-            grid([
-                countTile("Estimated rallies", measured?.rallyCount, caption: "Grouped by ball loss or inactivity",
-                          limited: limited),
-                countTile("Net crossings", measured?.shotCount, caption: "Supported projected crossings",
-                          limited: limited),
-                StatTile(label: "Ball observed",
-                         value: Format.percent(run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage),
-                         caption: "Share of frames with ball evidence"),
-                StatTile(label: "Projected speed", value: Format.speed(measured?.avgBallSpeedKmh), unit: Format.kmh,
-                         caption: "Court-plane estimate"),
-            ], columns: 2)
-            grid([
-                StatTile(label: "Avg rally", value: Format.decimal(measured?.averageShotsPerRally), unit: "shots"),
-                countTile("Longest rally", measured?.longestRally, unit: "shots", limited: limited),
-            ], columns: 2)
-            if measured == nil {
-                // Every tile reads "—": say why where it's seen, not only under About these estimates.
-                Text(stats.quality.status.note)
-                    .font(Theme.Fonts.callout)
-                    .foregroundStyle(Theme.Colors.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text("Clip stats").monoLabel()
+            grid(tiles, columns: 2)
         }
     }
 
-    /// A count's tile. With limited evidence (the ball seen in under 30% of frames) a count of zero
-    /// would only mean the ball was missed, so it reads "—" with why in place of its caption, as on
-    /// the web, and so does a count there's no evidence for at all (nil); a count above zero shows.
-    private func countTile(_ label: String, _ count: Int?, caption: String? = nil, unit: String? = nil,
-                           limited: Bool) -> StatTile {
-        guard let count, !(limited && count == 0) else {
-            return StatTile(label: label, value: Format.missing, unit: unit, caption: "Too little ball tracking to count")
+    /// Counts report what Vantage found, even at zero. Averages still require usable observations.
+    private func gameSection(_ stats: GameStats) -> some View {
+        let hasRallies = stats.rallyCount > 0
+        let hasSpeed = stats.avgBallSpeedKmh != nil
+        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Text("Court stats · both sides").monoLabel()
+            if stats.quality.status != .heuristic {
+                StatusNote(stats.quality.status.note, warning: true)
+            }
+            grid([
+                StatTile(label: "Rallies detected", value: Format.count(stats.rallyCount),
+                         caption: "Based on tracked net crossings"),
+                StatTile(label: "Net crossings detected", value: Format.count(stats.shotCount),
+                         caption: "From the tracked ball path"),
+                StatTile(label: "Bounces detected", value: Format.count(stats.bounceCandidateCount),
+                         caption: "From the tracked ball path"),
+                StatTile(label: "Projected speed", value: Format.speed(stats.avgBallSpeedKmh),
+                         unit: hasSpeed ? Format.kmh : nil,
+                         caption: hasSpeed ? "Court-plane estimate" : "Needs consecutive ball observations"),
+                StatTile(label: "Avg rally", value: Format.decimal(stats.averageShotsPerRally),
+                         unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
+                StatTile(label: "Longest rally", value: Format.count(hasRallies ? stats.longestRally : nil),
+                         unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
+            ], columns: 2)
         }
-        return StatTile(label: label, value: Format.count(count), unit: unit, caption: caption)
     }
 
     /// What marking the court adds, before it's marked.

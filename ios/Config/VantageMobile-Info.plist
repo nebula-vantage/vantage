@@ -6,6 +6,16 @@
      (Assets.xcassets/LaunchBackground), so a cold launch doesn't flash white; and where anonymous
      usage goes (UsageReporter), from the VANTAGE_USAGE_HOST and VANTAGE_USAGE_KEY build settings. -->
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Use the rear camera to record your pickleball match.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Include court sound in your match recordings.</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
 	<key>VantageUsageURL</key>
 	<string>https://$(VANTAGE_USAGE_HOST)/api/ingest</string>
 	<key>VantageUsageKey</key>

@@ -14,7 +14,7 @@ ios/
 │   ├── App/                  App entry point: signed out → Create account / Sign in, signed in → Games
 │   ├── Account/              The local account (profile JSON + Keychain password hash)
 │   ├── DesignSystem/         Theme tokens, formatting, shared components (wordmark, buttons, fields)
-│   ├── Features/             Sign-in screens, Account, Games, Game detail
+│   ├── Features/             Sign-in, Account, Games, Camera, Court marking, Game detail
 │   ├── Library/              Saved runs on disk (Documents/Runs/<id>/)
 │   ├── Playback/             Video player with detection/track overlay
 │   └── Resources/Fonts/      Bricolage Grotesque, IBM Plex Sans/Mono (the web app's WOFF2 files)
@@ -61,8 +61,15 @@ is the shared spec. Current features:
 - iOS can launch the app after a restart, before the first unlock, when the account file and the
   games can't be read yet. The app then shows its wordmark and a spinner instead of Create account,
   and reads them again once the iPhone is unlocked or the app becomes active.
-- Import a video from Photos (the upload tile on Games) and run the detector on every frame
-  on-device, with progress and cancel. The screen stays awake during analysis; keep the app open.
+- **Record a match** opens the rear camera. The full frame stays visible while the grid and live
+  player/ball detections can be toggled independently. In landscape the shutter moves to the side;
+  the video keeps the orientation it had when recording started. Review, share, retake or use the
+  video for analysis. Unused takes and originals from cancelled or failed analyses are in
+  Files → On My iPhone → Vantage → Recordings.
+- Import from Photos or analyze a camera take on-device with progress and cancel. Keep Vantage open
+  during analysis. **Mark court** lets you scrub to a clear frame or step to a neighboring one,
+  then tap and drag the four outer corners, with zoom, pan and a magnifier. The app saves one
+  calibration for a fixed camera angle and reopens the editor on the frame you used.
 - Each analysis is saved as a run (`Documents/Runs/<id>/`: the copied video,
   `detections.jsonl`, `playback.bin`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine
   writes it).
@@ -206,6 +213,8 @@ After the first install, on the iPhone open Settings → General →
 **VPN & Device Management** → *Apple Development: your email* → **Trust**, then run
 the script again.
 
+For beta distribution from the paid team, see [TestFlight from GitHub Actions](TestFlight.md).
+
 Free-team limitations: the install expires after **7 days** (rerun the script),
 at most 3 sideloaded apps per device, and no TestFlight/push/iCloud capabilities.
 Core ML, AVFoundation, and file import all work.
@@ -287,6 +296,9 @@ Features tab, so a new event shows up there by itself.
 | `account_opened` / `profile_updated` / `password_changed` | The Account sheet opens / a name, email or password change is saved |
 | `import_opened` | Photos opens to add a game (from Games or the sample game) |
 | `game_import_started` | A video is picked |
+| `recording_opened` / `recording_started` | The Camera screen opens / the camera starts capturing a take |
+| `recording_saved` / `recording_discarded` | Use Video adds a take for analysis (with its duration when available) / Delete and retake deletes it |
+| `live_overlay_toggled` | Live tracking is turned on or off (`shown`) |
 | `analysis_completed` / `analysis_failed` / `analysis_cancelled` | An import ends: with the analysis time, the video's length and whether the court was marked, or the kind of failure |
 | `court_marking_opened` / `court_marked` / `court_marking_skipped` | Court marking opens / its corners are saved / Skip or Cancel |
 | `game_opened` / `sample_game_opened` | A game's screen opens |
@@ -297,14 +309,12 @@ Features tab, so a new event shows up there by itself.
 | `landing_filter_changed` / `landing_spot_selected` / `landing_spot_watched` | A landing-spot filter (`filter`), a spot, or its Watch button |
 | `game_renamed` / `game_deleted` | A game is renamed or deleted (from Games or the game's menu) |
 
-Share video isn't counted: the system share link in the game's menu says nothing about being
-used. The live recording screens aren't on `main` yet; add these where they happen in that code:
-`recording_opened`, `recording_started`, `recording_saved` (with `duration`; it counts as adding
-a game), `recording_discarded` and `live_overlay_toggled` (`shown`).
+The dashboard counts a photo import or a saved recording as adding one game. Share video isn't
+counted because the system share link doesn't report whether it was used.
 
 Release builds send to `VANTAGE_USAGE_HOST` (set to the dashboard in `Config/Signing.xcconfig`)
-with `VANTAGE_USAGE_KEY`, which only the Mac that builds for TestFlight puts in its
-`Local.xcconfig`; without the key, a build reports nothing. Debug builds never report there, and
+with `VANTAGE_USAGE_KEY` from the build Mac's `Local.xcconfig` or the GitHub
+`testflight` environment secret. Without the key, a build reports nothing. Debug builds never report there, and
 the dashboard drops any `debug` or `simulator` event that arrives anyway. On a phone, reporting
 stops once Share anonymous usage is turned off in Account. Events wait in
 `Application Support/usage-queue.json` and go in batches of up to 50: at launch, every minute

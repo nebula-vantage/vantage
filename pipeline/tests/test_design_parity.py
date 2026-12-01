@@ -50,18 +50,24 @@ SCREEN_COPY = (
     "Bring your game into focus.",
     "Your next game starts here.",
     # The game screen's stats (docs/app-experience.md, Game screen).
-    "Estimated rallies",
-    "Grouped by ball loss or inactivity",
-    "Net crossings",
-    "Supported projected crossings",
-    "Ball observed",
-    "Share of frames with ball evidence",
     "Projected speed",
     "Court-plane estimate",
     "Landing spots",
     "Close calls",
     "About these estimates",
 )
+
+# iOS reports clip coverage and detected events separately. The web keeps its own labels.
+PLATFORM_STATS_COPY = {
+    "web": ("Estimated rallies", "Net crossings", "Ball observed"),
+    "ios": (
+        "Clip stats",
+        "Frames analyzed",
+        "Ball tracked",
+        "Rallies detected",
+        "Net crossings detected",
+    ),
+}
 
 
 def _code(text, comment):
@@ -137,6 +143,12 @@ class DesignParityTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertShipped(text, web, "the web app")
                 self.assertShipped(text, ios, "the iPhone app")
+
+    def test_platform_stats_copy(self):
+        for platform, source in (("web", web_sources()), ("ios", swift_sources())):
+            for text in PLATFORM_STATS_COPY[platform]:
+                with self.subTest(platform=platform, text=text):
+                    self.assertShipped(text, source, platform)
 
 
 if __name__ == "__main__":

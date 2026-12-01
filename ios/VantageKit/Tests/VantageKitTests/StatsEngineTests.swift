@@ -101,6 +101,19 @@ final class StatsEngineTests: XCTestCase {
         ])
     }
 
+    func testLowClipCoverageDoesNotEraseSupportedEventsOrSpeed() throws {
+        let tracked: [TrajectorySample?] = (0..<40).map { Self.sample($0, y: 5 + Double($0) / 10) }
+        let short = Self.aggregate(tracked)
+        let sparse = Self.aggregate(tracked + Array(repeating: nil, count: 300))
+        XCTAssertEqual(short.quality.status, .heuristic)
+        XCTAssertEqual(sparse.quality.status, .limitedEvidence)
+        XCTAssertEqual(sparse.quality.observedFrames, 40)
+        XCTAssertEqual(sparse.shotCount, 1)
+        XCTAssertEqual(sparse.rallyCount, 1)
+        XCTAssertEqual(sparse.rallies, short.rallies)
+        XCTAssertEqual(try XCTUnwrap(sparse.avgBallSpeedKmh), try XCTUnwrap(short.avgBallSpeedKmh), accuracy: 1e-12)
+    }
+
     func testRallyEvidenceAndQuality() {
         let samples: [TrajectorySample?] = (0..<40).map { Self.sample($0, y: 5 + Double($0) / 10) }
         let bounce = Bounce(frameIndex: 5, timeS: 5.0 / 30, pixel: PixelPoint(x: 100, y: 100),
@@ -230,8 +243,15 @@ final class StatsEngineTests: XCTestCase {
         let stats = try GameStats.compute(frames: [Self.bouncingBall()[0]], calibration: Self.calibration)
         XCTAssertEqual(stats.video.fps, 30)
         XCTAssertEqual(stats.video.frameCount, 1)
+        XCTAssertEqual(stats.video.durationS, 1.0 / 30, accuracy: 1e-12)
         XCTAssertEqual(stats.quality.status, .insufficientEvidence)
+        XCTAssertEqual(stats.quality.observedFrames, 0)
+        XCTAssertEqual(stats.rallyCount, 0)
+        XCTAssertEqual(stats.shotCount, 0)
+        XCTAssertEqual(stats.bounceCandidateCount, 0)
+        XCTAssertEqual(stats.trackingSummary.framesWithPlayers, 1)
         XCTAssertNil(stats.avgBallSpeedKmh)
+        XCTAssertNil(stats.averageShotsPerRally)
     }
 
     func testFrameRateComesFromTheTimestamps() {
