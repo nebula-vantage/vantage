@@ -19,12 +19,12 @@ The TA reported **12 minutes to compress a 10-minute video**. Repeat on the same
 
 ## Regression and manual checks
 
-On every PR, [CI](../.github/workflows/ci.yml) runs [the test script](../scripts/test.sh) for Python lint and formatting, pipeline/ML/Core ML unit tests, JavaScript transport tests and syntax, the signing configuration check and VantageKit Swift tests. The tracker fixtures compare Swift selections with the Python reference. CI restores or exports the Core ML package and builds the unsigned iOS app. Physical-device timing and labeled court accuracy require separate runs.
+On every PR, [CI](../.github/workflows/ci.yml) runs [the test script](../scripts/test.sh) for Python lint and formatting, pipeline/ML/Core ML unit tests, JavaScript transport tests and syntax, the signing configuration check and VantageKit Swift tests. The tracker and statistics fixtures compare Swift ball selections, court projections and match estimates with the Python reference. CI restores or exports the Core ML package and builds the unsigned iOS app. A separate job builds the landing-site container and checks its served files. Physical-device timing and labeled court accuracy require separate runs.
 
 | Manual case | Expected result |
 | --- | --- |
 | Field recording or team reuse | Record only after the required participant and venue permissions are in place. With local review permission alone, exclude footage from team retention, training, and external coaching. |
-| iPhone Photos import and recovery | Complete an offline import of a clip already on the phone. Scrub to known timestamps and check overlay alignment. Cancel a second import and relaunch. Only completed runs appear. |
+| iPhone Photos import and recovery | Complete an offline import of a clip already on the phone. Scrub to known timestamps and check overlay alignment. Mark the four court corners, reopen the game and check a measured rally or landing against the recording. Cancel a second import and relaunch. Only completed runs appear. |
 | Local web upload and calibration | Upload a fixed-camera game, mark its four outer corners, analyze and reopen the saved game. Compare replay positions and a rally timestamp to the source. Cancel a separate job and confirm the library remains usable. |
 | Sparse or misleading footage | Use a clip with an occluded ball, a bright shirt or an adjacent court. Inspect false tracks and check the review screen explains limited evidence. Verify unavailable metrics display as unavailable. |
 | Background compression | Switch apps and lock the phone during the compression experiment above. Record progress, resume behavior, output integrity and interruption recovery for each case. |

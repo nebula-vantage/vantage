@@ -1,0 +1,22 @@
+name: Bug report
+description: Report unexpected behavior and how to reproduce it.
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+      description: Identify the affected component and describe what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the command or screen sequence. Use synthetic or shareable inputs.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the commit or app version, operating system, and relevant browser or device.

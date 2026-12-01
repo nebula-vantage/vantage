@@ -132,8 +132,9 @@ input yields more ball candidates than the desktop's rectangular input, and the
 remaining fragmentation (missed frames) reflects the generic COCO detector, not
 the port. Track IDs are internal; the player shows a single "ball".
 
-Not yet included: player track IDs or heatmaps. Paddle class 38 remains a tennis-racket
-proxy, as in the desktop pipeline.
+After court calibration, **Where players stood** shows a heatmap of detected player
+positions and time in each zone by side. Individual player tracks and distances remain
+future work. The app maps the trained model’s paddle class to its internal ID 38.
 
 ### Post-game statistics
 
@@ -342,11 +343,8 @@ represent physical speed.
 
 ## Next steps
 
-1. Player tracking (ByteTrack port or per-court-quadrant identity), with fixture
-   comparisons against Python like the ball tracker.
-2. Port calibration and analytics (shots, bounces, rallies), then heatmaps.
-3. Fine-tune the detector on pickleball (ball/paddle/player) and re-export.
-4. Benchmark sustained processing, memory, and thermals on iPhone 17 Pro;
+1. Add individual player tracking, with fixture comparisons against Python like the ball tracker.
+2. Benchmark sustained processing, memory, and thermals on iPhone 17 Pro;
    evaluate smaller inputs, crop-assisted detection, and live capture.
 
 References: [Apple Vision requests](https://developer.apple.com/documentation/vision/vncoremlrequest),
