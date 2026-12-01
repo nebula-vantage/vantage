@@ -28,6 +28,7 @@ struct CameraView: View {
         .background(Color.black.ignoresSafeArea())
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
+        .onAppear { UsageReporter.shared.track("recording_opened") }
         .task { await camera.open() }
         .onDisappear { camera.leave() }
         .onChange(of: scenePhase, initial: true) { _, phase in

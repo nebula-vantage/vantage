@@ -18,6 +18,7 @@ The [CI workflow](../.github/workflows/ci.yml) runs tests, builds the iOS app an
 | Secret | `IOS_DISTRIBUTION_P12_BASE64` | Base64-encoded distribution `.p12` |
 | Secret | `IOS_DISTRIBUTION_P12_PASSWORD` | Password used when exporting the `.p12` |
 | Secret | `IOS_APPSTORE_PROFILE_BASE64` | Base64-encoded App Store Connect `.mobileprovision` |
+| Optional secret | `VANTAGE_USAGE_KEY` | Rollout dashboard ingest key embedded in the Release build. Leave empty to disable anonymous usage reporting. |
 
 From a trusted Mac, these commands load the files directly into GitHub without printing their contents. Set the password in GitHub's UI or use the interactive `gh secret set` prompt.
 

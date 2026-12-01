@@ -154,4 +154,5 @@ jobs:
           IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
           IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
           IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+          CI_VANTAGE_USAGE_KEY: ${{ secrets.VANTAGE_USAGE_KEY }}
         run: bash ios/scripts/upload_testflight.sh "$((100 + GITHUB_RUN_NUMBER))"

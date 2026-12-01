@@ -103,6 +103,7 @@ final class CameraSession {
     func toggleTracking() {
         guard trackingAvailable else { return }
         tracking.toggle()
+        UsageReporter.shared.track("live_overlay_toggled", props: ["shown": tracking ? "yes" : "no"])
         if !tracking { detections.send([]) }
         worker.setTracking(tracking)
     }
@@ -126,8 +127,15 @@ final class CameraSession {
     }
 
     func discardTake() async {
-        if let take { try? FileManager.default.removeItem(at: take.url) }
-        take = nil
+        guard let take else { return }
+        do {
+            try FileManager.default.removeItem(at: take.url)
+        } catch {
+            message = "The recording couldn't be deleted. Try again."
+            return
+        }
+        UsageReporter.shared.track("recording_discarded")
+        self.take = nil
         await open()
     }
 
@@ -150,6 +158,7 @@ final class CameraSession {
             if visible, take == nil { phase = .unavailable; message = reason }
         case .started(let time):
             started = time
+            UsageReporter.shared.track("recording_started")
             if phase == .starting { phase = .recording }
         case .finished(let result, let reason):
             started = nil
@@ -343,8 +352,8 @@ private final class CaptureWorker: NSObject, AVCaptureFileOutputRecordingDelegat
         queue.async {
             guard self.taking?.url == fileURL else { return }
             self.startConfirmed = true
+            self.notify(.started(time))
             if self.stopRequested { self.requestStop() }
-            else { self.notify(.started(time)) }
         }
     }
 

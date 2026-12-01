@@ -71,6 +71,7 @@ archive="$scratch/Vantage.xcarchive"
 xcodebuild -project ios/VantageMobile.xcodeproj -scheme VantageMobile -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$archive" -derivedDataPath "$scratch/DerivedData" \
     "CURRENT_PROJECT_VERSION=$build_number" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" \
+    'VANTAGE_USAGE_KEY=$(CI_VANTAGE_USAGE_KEY)' \
     CODE_SIGN_STYLE=Manual "CODE_SIGN_IDENTITY=$identity" "PROVISIONING_PROFILE_SPECIFIER=$uuid" \
     -quiet archive
 

@@ -96,8 +96,6 @@ final class RunImporter {
         pending = Pending(id: id, sourceName: recording?.url.lastPathComponent, recordedAt: recording?.startedAt, progress: nil)
         if recording == nil {
             UsageReporter.shared.track("game_import_started", props: ["source": "photos"])
-        } else {
-            UsageReporter.shared.track("recording_saved")
         }
         UIApplication.shared.isIdleTimerDisabled = true
         job = Task {
@@ -108,6 +106,10 @@ final class RunImporter {
             }
             do {
                 let source = try await sourceURL()
+                if recording != nil {
+                    let duration = try? await AVURLAsset(url: source).load(.duration).seconds
+                    UsageReporter.shared.track("recording_saved", duration: duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil })
+                }
                 defer {
                     if recording == nil { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
                 }
