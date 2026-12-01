@@ -16,7 +16,8 @@ check a rally or a possible bounce against the video. The desktop app adds an es
 | Jacob Zhou | [zhoujacob](https://github.com/zhoujacob) |
 
 [Requirements](docs/requirements.md) · [Design and architecture](docs/design.md) ·
-[QA plan](docs/qa-plan.md) · [AI usage](docs/ai-usage.md) · [Contributing](CONTRIBUTING.md)
+[QA plan](docs/qa-plan.md) · [Fall work and milestones](docs/fall-work.md) ·
+[AI usage](docs/ai-usage.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try the sample game
 
