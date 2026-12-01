@@ -25,6 +25,8 @@ struct GamesListView: View {
     @State private var renaming: AnalysisRun?
     @State private var newName = ""
     @State private var showingAccount = false
+    @State private var showingCamera = false
+    @State private var cameraTake: CameraTake?
     /// Court marking for the video being imported, offered as soon as it's in its folder.
     @State private var courtRequest: CourtRequest?
     /// Sign out ends the session on disk from the Account sheet, then waits for the sheet to close
@@ -36,7 +38,7 @@ struct GamesListView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     header
-                    uploadTile
+                    captureActions
                     games
                 }
                 .padding(.horizontal, Theme.Spacing.l)
@@ -86,7 +88,18 @@ struct GamesListView: View {
             } message: { _ in
                 Text("Leave it empty to go back to the automatic name.")
             }
-            .sheet(item: $courtRequest) { request in
+            .fullScreenCover(isPresented: $showingCamera, onDismiss: {
+                if let take = cameraTake {
+                    importer.start(take)
+                    cameraTake = nil
+                }
+            }) {
+                CameraView { take in
+                    cameraTake = take
+                    showingCamera = false
+                }
+            }
+            .fullScreenCover(item: $courtRequest) { request in
                 CourtMarkingView(video: request.video, onSkip: {}) { court in
                     Task { await store.saveCourt(court, for: request.id) }
                 }
@@ -169,9 +182,19 @@ struct GamesListView: View {
         }
     }
 
-    private var uploadTile: some View {
-        UploadTile { picking = true }
-            .disabled(importer.isRunning)
+    private var captureActions: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Button {
+                showingCamera = true
+            } label: {
+                Label("Record a match", systemImage: "video")
+                    .font(Theme.Fonts.headline)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.primaryButton, alignment: .leading)
+            }
+            .buttonStyle(.card)
+            UploadTile { picking = true }
+        }
+        .disabled(importer.isRunning)
     }
 
     /// Lazy, so a game card (and its cover) is only built as it scrolls into view.
@@ -235,9 +258,7 @@ struct GamesListView: View {
     }
 }
 
-/// No games yet: a small court, then the title, in a dashed outline on a faint white fill, as the
-/// web's empty library. The upload tile above is the one way to add a game, so there's no second
-/// button here, only the web's quiet link to the sample game for someone just looking around.
+/// No games yet: a small court, shooting tips and a quiet link to the sample game.
 private struct EmptyGames: View {
     private static let tips = [
         (step: "01", title: "Steady behind the baseline", detail: "Fence mount or tripod at chest height or higher."),
@@ -257,7 +278,7 @@ private struct EmptyGames: View {
                         .font(Theme.Fonts.heading)
                         .tracking(Theme.Fonts.headingTracking)
                         .foregroundStyle(Theme.Colors.ink)
-                    Text("Uploaded games and their analysis stay together in this library.")
+                    Text("Your videos and their analysis stay together in this library.")
                         .font(Theme.Fonts.callout)
                         .foregroundStyle(Theme.Colors.inkSecondary)
                 }

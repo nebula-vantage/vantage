@@ -5,6 +5,16 @@
      build setting lives here: the launch screen's colour, the page background in light and dark
      (Assets.xcassets/LaunchBackground), so a cold launch doesn't flash white. -->
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Use the rear camera to record your pickleball match.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Include court sound in your match recordings.</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

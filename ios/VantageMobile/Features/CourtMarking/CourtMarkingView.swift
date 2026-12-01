@@ -1,17 +1,8 @@
-import AVFoundation
 import SwiftUI
 import VantageKit
 
-/// Marking the court's four outer corners on a frame of the game's video, as the web's guided
-/// court marking does: a mini court and the next step say which corner comes next, a touch places
-/// it, dragging any mark moves it with a magnifier over the lines, and the outline turns red with
-/// a reason when the marks can't be the court. A dark border around the frame, 12% of its shorter
-/// side wide (`CourtHomography.cornerMargin`), takes a corner a steep or fence mount cuts off just
-/// past the edge. With the corners, the game's saved detections are measured on this iPhone:
-/// rallies, shots, ball speed and where the ball landed.
-///
-/// `onSkip` (while a new video is analyzing) leaves the game without the court; it can be marked
-/// later from the game screen.
+/// Full-screen editor for choosing a frame and marking its four outer corners. Drafts belong to
+/// decoded frames; only the chosen calibration is saved for use on a fixed-camera clip.
 struct CourtMarkingView: View {
     let video: URL
     var initial: CourtCalibration?
@@ -19,467 +10,418 @@ struct CourtMarkingView: View {
     let onSave: (CourtCalibration) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var frame: CGImage?
-    @State private var frameError: String?
+    @State private var clip: CourtFrameSource.Clip?
+    @State private var thumbnails: [CGImage?] = []
+    @State private var requested: Double?
+    @State private var loadedRequest: Double?
+    @State private var frame: CourtFrameSource.Frame?
+    @State private var error: String?
     @State private var corners: [PixelPoint] = []
-    /// The mark being placed or dragged, and where the finger is (in the frame's points).
-    @State private var active: Int?
-    @State private var touch: CGPoint?
-    /// The frame to mark on, in seconds, and the video's length for the picker.
-    @State private var frameTime: Double = 0
-    @State private var duration: Double = 0
+    @State private var history: [[PixelPoint]] = []
+    @State private var drafts: [Double: Draft] = [:]
+    @State private var initialRequest: Double?
+    @State private var zoom: CGFloat = 1
+    @State private var pan = CGPoint.zero
+    @State private var panning = false
+    @State private var outside = false
+    @State private var drag: CanvasDrag?
+    @GestureState private var gestureInProgress = false
 
-    private var pixelSize: CGSize { frame.map { CGSize(width: $0.width, height: $0.height) } ?? .zero }
-    /// How far outside the frame a corner can go, in the frame's pixels: the border around it.
-    private var margin: CGFloat { CourtHomography.cornerMargin(width: pixelSize.width, height: pixelSize.height) }
-    /// The frame with its border, in the frame's pixels: what the marking area shows.
-    private var canvasSize: CGSize {
-        CGSize(width: pixelSize.width + 2 * margin, height: pixelSize.height + 2 * margin)
+    private struct Draft {
+        var points: [PixelPoint]
+        var history: [[PixelPoint]]
     }
-    private var next: Int? { corners.count < 4 ? corners.count : nil }
 
-    /// Why these four marks can't be the court, from the marking rules, then the court maths.
-    private var issue: String? {
-        guard corners.count == 4 else { return nil }
-        if let issue = CourtMarking.issue(in: corners) { return issue }
-        do {
-            _ = try CourtHomography(calibration: calibration)
+    private enum CanvasDrag {
+        case mark(index: Int, offset: CGPoint)
+        case pan(origin: CGPoint)
+        case ignored
+
+        var index: Int? {
+            if case .mark(let index, _) = self { return index }
             return nil
-        } catch {
-            return error.localizedDescription
         }
     }
 
-    private var calibration: CourtCalibration {
-        CourtCalibration(width: Int(pixelSize.width), height: Int(pixelSize.height), corners: corners)
+    private var source: CourtFrameSource { CourtFrameSource(url: video) }
+    private var current: Bool { frame != nil && requested == loadedRequest && error == nil }
+    private var calibration: CourtCalibration? {
+        guard current, let frame, corners.count == 4 else { return nil }
+        return CourtCalibration(width: frame.image.width, height: frame.image.height, corners: corners, frameTime: frame.time)
+    }
+    private var issue: String? {
+        guard let calibration else { return nil }
+        if let issue = CourtMarking.issue(in: corners) { return issue }
+        do { _ = try CourtHomography(calibration: calibration); return nil }
+        catch { return error.localizedDescription }
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    intro
-                    guide
-                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                        frameView
-                        Text("A corner just out of view? Mark it in the dark border, where its two lines would meet.")
-                            .font(Theme.Fonts.footnote)
-                            .foregroundStyle(Theme.Colors.inkSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+        GeometryReader { geometry in
+            let wide = geometry.size.width > geometry.size.height
+            VStack(spacing: 6) {
+                header
+                let layout = wide ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 8))
+                layout {
+                    VStack(spacing: 5) {
+                        canvas
+                        if let clip, clip.end > clip.start { filmstrip(clip) }
                     }
-                    framePicker
-                    actions
-                }
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.bottom, Theme.Spacing.xl)
-            }
-            .scrollDisabled(active != nil)
-            .background(Theme.Colors.background)
-            .navigationTitle("Mark the court")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(onSkip == nil ? "Cancel" : "Skip") {
-                        onSkip?()
-                        dismiss()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack(alignment: .leading, spacing: 5) {
+                        guide(wide: wide)
+                        if wide { Spacer(minLength: 0) }
+                        tools
+                        actions
                     }
-                }
-                // Held sideways there's no room for a bar over the frame: the action moves up here.
-                if verticalSizeClass == .compact {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(saveTitle, action: save).disabled(!canSave)
-                    }
+                    .frame(width: wide ? min(200, geometry.size.width * 0.31) : nil)
                 }
             }
-            .modifier(BottomBar(shown: verticalSizeClass != .compact) { saveBar })
+            .padding(.horizontal, 10)
+            .padding(.bottom, 4)
         }
-        .task { await loadDuration() }
-        .task(id: frameTime) { await loadFrame(at: frameTime) }
+        .background(Color(white: 0.07).ignoresSafeArea())
+        .foregroundStyle(.white)
+        .preferredColorScheme(.dark)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .task { await loadClip() }
+        .task(id: requested) { await loadRequestedFrame() }
+        .onChange(of: gestureInProgress) { _, active in if !active { drag = nil } }
         .sensoryFeedback(.selection, trigger: corners.count)
     }
 
-    private var intro: some View {
-        Text("Touch the four outer corners of the court, near end first. Drag a mark to fine-tune it; "
-             + "the magnifier shows the line.")
-            .font(Theme.Fonts.callout)
-            .foregroundStyle(Theme.Colors.inkSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// The mini court and the next step, or why the marks can't be the court.
-    private var guide: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.l) {
-            MiniCourt(states: (0..<4).map { index in
-                index < corners.count ? (issue == nil ? .done : .problem) : index == next ? .active : .pending
-            })
-            .frame(width: 96, height: 58)
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text(stepTitle)
-                    .font(Theme.Fonts.headline)
-                    .foregroundStyle(issue == nil ? Theme.Colors.ink : Theme.Colors.error)
-                Text(stepDetail)
-                    .font(Theme.Fonts.footnote)
-                    .foregroundStyle(issue == nil ? Theme.Colors.inkSecondary : Theme.Colors.error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-        }
-        .padding(Theme.Spacing.m)
-        .background(Theme.Colors.surface, in: .rect(cornerRadius: Theme.Radius.card, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .strokeBorder(issue == nil ? Theme.Colors.hairline : Theme.Colors.errorLine, lineWidth: Theme.Size.hairline)
-        }
-    }
-
-    private var stepTitle: String {
-        if issue != nil { return "Check the corners" }
-        if let next { return "Corner \(next + 1): \(CourtMarking.cornerNames[next])" }
-        return "All four corners marked"
-    }
-
-    private var stepDetail: String {
-        if let issue { return issue }
-        if next == 0 { return "The near end is the one closest to the camera." }
-        if let next {
-            let after = CourtMarking.cornerNames[(next + 1)...]
-            return after.isEmpty ? "The last corner." : "Then \(after.joined(separator: ", "))."
-        }
-        return "Check the outline follows the outer lines, then save."
-    }
-
-    // MARK: - The frame
-
-    private var frameView: some View {
-        let aspect = canvasSize.width > 0 ? canvasSize.width / canvasSize.height : 16 / 9
-        return GeometryReader { proxy in
-            let scale = canvasSize.width > 0 ? proxy.size.width / canvasSize.width : 1
-            // Where the frame starts inside its border, in points.
-            let inset = margin * scale
-            ZStack(alignment: .topLeading) {
-                if let frame {
-                    // The border is the card's own video colour, so it reads as outside the picture.
-                    Theme.Colors.videoBackground
-                    Image(decorative: frame, scale: 1)
-                        .resizable()
-                        .frame(width: pixelSize.width * scale, height: pixelSize.height * scale)
-                        .overlay { FrameEdge() }
-                        .offset(x: inset, y: inset)
-                } else {
-                    Theme.Colors.videoBackground
-                    if let frameError {
-                        Text(frameError).font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkOnDark).padding()
-                    } else {
-                        ProgressView().tint(Theme.Colors.headingOnDark)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-                outline(scale: scale, inset: inset)
-                if let touch, let frame {
-                    Loupe(image: frame, point: touch, origin: CGPoint(x: inset, y: inset), scale: scale,
-                          bounds: proxy.size)
-                }
-            }
-            .contentShape(.rect)
-            // Ahead of the sheet's scrolling, which otherwise moves the frame under the finger.
-            .highPriorityGesture(drag(scale: scale, inset: inset, bounds: proxy.size))
-        }
-        .aspectRatio(aspect, contentMode: .fit)
-        .clipShape(.rect(cornerRadius: Theme.Radius.card, style: .continuous))
-        // A portrait video's frame, or any frame held sideways, would run under the floating
-        // Measure button: no taller than fits above it, narrower instead, centred.
-        .frame(maxWidth: (verticalSizeClass == .compact ? Theme.Size.markingFrameCompact : Theme.Size.markingFrame)
-               * aspect)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Video frame for marking the court")
-        .accessibilityValue("\(corners.count) of 4 corners marked")
-    }
-
-    /// The outline between the marks and the numbered marks themselves.
-    private func outline(scale: CGFloat, inset: CGFloat) -> some View {
-        let points = corners.map { CGPoint(x: $0.x * scale + inset, y: $0.y * scale + inset) }
-        let color = issue == nil ? Theme.Colors.positiveOnDark : Theme.Colors.error
-        return ZStack(alignment: .topLeading) {
-            if points.count > 1 {
-                Path { path in
-                    path.addLines(points)
-                    if points.count == 4 { path.closeSubpath() }
-                }
-                .fill(points.count == 4 ? color.opacity(0.14) : .clear)
-                Path { path in
-                    path.addLines(points)
-                    if points.count == 4 { path.closeSubpath() }
-                }
-                .stroke(color, style: StrokeStyle(lineWidth: 2, lineJoin: .round, dash: issue == nil ? [] : [6, 4]))
-            }
-            ForEach(points.indices, id: \.self) { index in
-                CornerMark(number: index + 1, active: index == active)
-                    .position(points[index])
+    private var header: some View {
+        ZStack {
+            Text("Mark court").font(.headline).accessibilityAddTraits(.isHeader)
+            HStack {
+                Button(onSkip == nil ? "Cancel" : "Skip") { onSkip?(); dismiss() }
+                    .frame(minHeight: 44)
+                Spacer()
+                Text("PAUSED").font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
             }
         }
-        .allowsHitTesting(false)
+        .frame(height: 44)
+        .padding(.horizontal, 4)
     }
 
-    /// A touch on a mark moves it; elsewhere it places the next corner, which the same drag then
-    /// fine-tunes. Marks stay within the frame and its border.
-    private func drag(scale: CGFloat, inset: CGFloat, bounds: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                guard frame != nil, scale > 0 else { return }
-                let point = CGPoint(x: min(max(value.location.x, 0), bounds.width - 0.5),
-                                    y: min(max(value.location.y, 0), bounds.height - 0.5))
-                // In the frame's pixels: negative, or past its size, in the border.
-                let pixel = PixelPoint(x: (point.x - inset) / scale, y: (point.y - inset) / scale)
-                if active == nil {
-                    if let index = nearestMark(to: value.startLocation, scale: scale, inset: inset) {
-                        active = index
-                    } else if corners.count < 4 {
-                        corners.append(pixel)
-                        active = corners.count - 1
-                    } else {
-                        return
-                    }
-                }
-                if let active {
-                    corners[active] = pixel
-                }
-                touch = point
+    private func guide(wide: Bool) -> some View {
+        let count = current ? corners.count : 0
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("OUTER CORNERS").font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text("\(count)/4").font(.system(.caption2, design: .monospaced)).foregroundStyle(.orange)
             }
-            .onEnded { _ in
-                active = nil
-                touch = nil
-            }
-    }
-
-    private func nearestMark(to location: CGPoint, scale: CGFloat, inset: CGFloat) -> Int? {
-        let reach = Theme.Size.minTouch * 0.75
-        return corners.indices
-            .map { ($0, hypot(corners[$0].x * scale + inset - location.x, corners[$0].y * scale + inset - location.y)) }
-            .filter { $0.1 <= reach }
-            .min { $0.1 < $1.1 }?.0
-    }
-
-    /// Players can stand on a corner: another moment of the video can show it clearly.
-    @ViewBuilder
-    private var framePicker: some View {
-        if duration > 1 {
-            HStack(spacing: Theme.Spacing.m) {
-                Text("Frame").font(Theme.Fonts.fieldLabel).foregroundStyle(Theme.Colors.ink)
-                Slider(value: $frameTime, in: 0...max(0, duration - 0.1), step: 0.5)
-                    .tint(Theme.Colors.ink)
-                    .accessibilityLabel("Frame to mark on")
-                    .accessibilityValue(Format.duration(frameTime))
-                Text(Format.duration(frameTime))
-                    .font(Theme.Fonts.label)
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.Colors.inkSecondary)
-            }
+            Text(issue == nil ? (count == 4 ? "Review the outline" : "\(count + 1). \(CourtMarking.cornerNames[count].capitalized) corner") : "Check the corners")
+                .font(.subheadline.weight(.semibold))
+            Text(issue ?? (count == 4 ? "Drag to adjust. Save only if the camera angle stays fixed." : outside ? "The dashed edge shows what’s outside the picture." : count == 0 ? "Start at the end nearest the camera." : "Tap where the two outer lines meet."))
+                .font(.caption).foregroundStyle(issue == nil ? Color.secondary : Color.orange)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(wide ? 7 : 8)
+        .background(.white.opacity(0.08), in: .rect(cornerRadius: 9))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var tools: some View {
+        HStack(spacing: 0) {
+            tool("minus", label: "Zoom out", enabled: current && zoom > 1) { setZoom(zoom - 0.5) }
+            Button { setZoom(1) } label: {
+                Text("\(Double(zoom).formatted(.number.precision(.fractionLength(0...1))))×")
+                    .font(.system(.caption, design: .monospaced)).frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Reset zoom")
+            .disabled(!current || zoom == 1)
+            tool("plus", label: "Zoom in", enabled: current && zoom < 4) { setZoom(zoom + 0.5) }
+            tool("hand.raised", label: "Pan", enabled: current && zoom > 1, selected: panning) { panning.toggle() }
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(.plain)
+        .background(.white.opacity(0.08), in: .rect(cornerRadius: 9))
     }
 
     private var actions: some View {
-        GlassGroup(spacing: Theme.Spacing.m) {
-            HStack(spacing: Theme.Spacing.m) {
-                Button("Undo", systemImage: "arrow.uturn.backward") { if !corners.isEmpty { corners.removeLast() } }
-                    .font(Theme.Fonts.button)
-                    .glassButton()
-                    .disabled(corners.isEmpty)
-                Button("Reset", systemImage: "arrow.counterclockwise") { corners.removeAll() }
-                    .font(Theme.Fonts.button)
-                    .glassButton()
-                    .disabled(corners.isEmpty)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 2) { secondaryActions; saveButton }
+            VStack(spacing: 1) { HStack(spacing: 3) { secondaryActions }; saveButton }
+        }
+    }
+
+    private var secondaryActions: some View {
+        HStack(spacing: 0) {
+            tool("arrow.uturn.backward", label: "Undo", enabled: current && !history.isEmpty) {
+                if let previous = history.popLast() { corners = previous }
+            }
+            Menu {
+                Button(outside ? "Hide extra margin" : "Show extra margin", systemImage: "crop") {
+                    outside.toggle(); setZoom(1)
+                }
+                Button("Reset pins", systemImage: "arrow.counterclockwise", role: .destructive) {
+                    history.append(corners); corners.removeAll()
+                }
+                .disabled(corners.isEmpty)
+            } label: {
+                Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .disabled(!current)
+            .accessibilityLabel("Marking options")
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var saveButton: some View {
+        Button {
+            guard let calibration, issue == nil else { return }
+            onSave(calibration)
+            dismiss()
+        } label: {
+            Text("Save corners").font(.subheadline.weight(.semibold))
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .padding(.horizontal, 6)
+                .foregroundStyle(Color.black)
+                .background(Color(red: 1, green: 0.70, blue: 0.52), in: .rect(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .disabled(calibration == nil || issue != nil)
+        .opacity(calibration == nil || issue != nil ? 0.45 : 1)
+        .accessibilityHint("Use these corners for the entire clip. Only save if the camera stays fixed during play.")
+    }
+
+    private func tool(_ symbol: String, label: String, enabled: Bool = true, selected: Bool = false,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(minWidth: 44, minHeight: 44)
+                .contentShape(.rect)
+                .foregroundStyle(selected ? Color.orange : Color.white)
+                .opacity(enabled ? 1 : 0.35)
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private var canvas: some View {
+        GeometryReader { proxy in
+            if let frame {
+                let margin = outside ? CourtHomography.cornerMargin(width: frame.size.width, height: frame.size.height) : 0
+                let layout = CourtFrameLayout(pixels: frame.size, viewport: proxy.size, margin: margin, zoom: zoom, pan: pan)
+                ZStack(alignment: .topLeading) {
+                    Rectangle().fill(Color(white: 0.14)).frame(width: layout.canvas.width, height: layout.canvas.height)
+                        .position(x: layout.canvas.midX, y: layout.canvas.midY)
+                    Image(decorative: frame.image, scale: 1).resizable()
+                        .frame(width: layout.image.width, height: layout.image.height)
+                        .overlay { if outside { FrameEdge() } }
+                        .position(x: layout.image.midX, y: layout.image.midY)
+                    if current {
+                        outline(layout)
+                        if let index = drag?.index, corners.indices.contains(index) {
+                            Loupe(image: frame.image, point: layout.position(of: corners[index]), origin: layout.image.origin,
+                                  scale: layout.scale, bounds: proxy.size)
+                        }
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .contentShape(.rect)
+                .gesture(canvasGesture(layout))
+                .accessibilityLabel("Video frame")
+                .accessibilityValue("\(current ? corners.count : 0) of 4 corners marked")
             }
         }
-    }
-
-    private var saveTitle: String { initial == nil ? "Measure the game" : "Save corners" }
-    private var canSave: Bool { corners.count == 4 && issue == nil && frame != nil }
-
-    private func save() {
-        onSave(calibration)
-        dismiss()
-    }
-
-    /// The one action, floating over the frame in prominent glass on iOS 26 (on a bar before).
-    private var saveBar: some View {
-        Button(action: save) {
-            Text(saveTitle)
-                .font(Theme.Fonts.button)
-                .frame(maxWidth: .infinity, minHeight: Theme.Size.primaryButton - 2 * Theme.Spacing.s)
+        .background(Color(white: 0.025))
+        .overlay {
+            if let error { Text(error).font(.callout).padding(10).background(.black.opacity(0.9), in: .rect(cornerRadius: 8)) }
+            else if !current { ProgressView().tint(.white).padding(9).background(.black.opacity(0.72), in: .circle) }
         }
-        .glassButton(prominent: true)
-        .controlSize(.large)
-        .disabled(!canSave)
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.s)
+        .clipped()
+        .clipShape(.rect(cornerRadius: 9))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in drag = nil }
     }
 
-    // MARK: - Loading
-
-    private func loadDuration() async {
-        if let initial, corners.isEmpty { corners = initial.corners }
-        duration = (try? await AVURLAsset(url: video).load(.duration).seconds) ?? 0
-    }
-
-    private func loadFrame(at seconds: Double) async {
-        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
-        // The same oriented pixels the analysis read, so the corners line up with its detections.
-        generator.appliesPreferredTrackTransform = true
-        generator.requestedTimeToleranceBefore = .zero
-        generator.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 10)
-        do {
-            let image = try await generator.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
-            // The picker moved on while this frame was decoding: a newer one is on its way.
-            guard !Task.isCancelled else { return }
-            if let frame, frame.width != image.width || frame.height != image.height { corners.removeAll() }
-            frame = image
-            frameError = nil
-        } catch {
-            guard !Task.isCancelled else { return }
-            frameError = "This video's frames can't be read."
+    private func outline(_ layout: CourtFrameLayout) -> some View {
+        let points = corners.map(layout.position)
+        let color = issue == nil ? Color(red: 1, green: 0.70, blue: 0.52) : Color.red
+        return ZStack(alignment: .topLeading) {
+            if points.count > 1 {
+                let path = Path {
+                    $0.addLines(points)
+                    if points.count == 4 { $0.closeSubpath() }
+                }
+                path.fill(points.count == 4 ? color.opacity(0.13) : .clear)
+                path.stroke(color, style: StrokeStyle(lineWidth: 2, lineJoin: .round, dash: issue == nil ? [] : [5, 4]))
+            }
+            ForEach(points.indices, id: \.self) { index in
+                CornerMark(number: index + 1, active: drag?.index == index).position(points[index])
+                    .accessibilityLabel("Corner \(index + 1), \(CourtMarking.cornerNames[index])")
+                    .accessibilityAction(named: Text("Move left")) { nudge(index, dx: -2, dy: 0, layout: layout) }
+                    .accessibilityAction(named: Text("Move right")) { nudge(index, dx: 2, dy: 0, layout: layout) }
+                    .accessibilityAction(named: Text("Move up")) { nudge(index, dx: 0, dy: -2, layout: layout) }
+                    .accessibilityAction(named: Text("Move down")) { nudge(index, dx: 0, dy: 2, layout: layout) }
+            }
         }
-    }
-}
-
-/// A numbered mark on a corner: a white ring around the number, larger while it's being moved.
-private struct CornerMark: View {
-    let number: Int
-    let active: Bool
-
-    var body: some View {
-        Text("\(number)")
-            .font(.system(size: 12, weight: .bold, design: .rounded))
-            .foregroundStyle(Theme.Colors.videoBackground)
-            .frame(width: 22, height: 22)
-            .background(Theme.Colors.positiveOnDark, in: .circle)
-            .overlay { Circle().strokeBorder(Theme.Colors.headingOnDark, lineWidth: 2) }
-            .scaleEffect(active ? 1.25 : 1)
-            .shadow(color: .black.opacity(0.35), radius: 3, y: 1)
-    }
-}
-
-/// The frame at 3x around the finger, with a crosshair on the exact point, so a corner can be
-/// placed on the line rather than near it; in the border around the frame, the border and the
-/// frame's dashed edge. Drawn above the finger, else below it, else beside it on the roomier side:
-/// always inside the marking area, which clips what's outside it.
-private struct Loupe: View {
-    let image: CGImage
-    let point: CGPoint
-    /// Where the frame starts in the marking area (the border's width), in points.
-    let origin: CGPoint
-    let scale: CGFloat
-    let bounds: CGSize
-
-    private let zoom: CGFloat = 3
-    private let size: CGFloat = 96
-
-    var body: some View {
-        let width = CGFloat(image.width) * scale * zoom
-        let height = CGFloat(image.height) * scale * zoom
-        let center = Self.center(for: point, size: size, in: bounds)
-        ZStack {
-            Theme.Colors.videoBackground
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .frame(width: width, height: height)
-                .overlay { FrameEdge() }
-                .offset(x: width / 2 - (point.x - origin.x) * zoom, y: height / 2 - (point.y - origin.y) * zoom)
-                .frame(width: size, height: size)
-            Rectangle().fill(Theme.Colors.positiveOnDark).frame(width: 1.5, height: 22)
-            Rectangle().fill(Theme.Colors.positiveOnDark).frame(width: 22, height: 1.5)
-        }
-        .frame(width: size, height: size)
-        .clipShape(.circle)
-        // A rim of glass around the lens (iOS 26), as the system's own magnifier; a white ring before.
-        .padding(Theme.Spacing.xs + Theme.Spacing.xxs)
-        .glass(in: .circle, fallback: Theme.Colors.headingOnDark)
-        .environment(\.colorScheme, .dark)
-        .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-        .position(center)
         .allowsHitTesting(false)
     }
 
-    /// Where the lens goes for a finger at `point`: clear of the finger (its centre at least
-    /// 0.85 lens away), inside `bounds`.
-    static func center(for point: CGPoint, size: CGFloat, in bounds: CGSize) -> CGPoint {
-        let reach = size * 0.85, half = size / 2
-        func clampX(_ x: CGFloat) -> CGFloat { min(max(x, half), max(half, bounds.width - half)) }
-        func clampY(_ y: CGFloat) -> CGFloat { min(max(y, half), max(half, bounds.height - half)) }
-        if point.y - reach - half >= 0 { return CGPoint(x: clampX(point.x), y: point.y - reach) }
-        if point.y + reach + half <= bounds.height { return CGPoint(x: clampX(point.x), y: point.y + reach) }
-        let toLeft = point.x > bounds.width / 2
-        return CGPoint(x: clampX(toLeft ? point.x - reach - half / 2 : point.x + reach + half / 2), y: clampY(point.y))
+    private func nudge(_ index: Int, dx: Double, dy: Double, layout: CourtFrameLayout) {
+        guard current, corners.indices.contains(index) else { return }
+        history.append(corners)
+        let point = corners[index]
+        corners[index] = layout.pixel(at: layout.position(of: PixelPoint(x: point.x + dx, y: point.y + dy)))
     }
-}
 
-/// The edge of the video inside the marking area's border, dashed as on the web, so a corner
-/// marked past it is plainly outside the picture.
-private struct FrameEdge: View {
-    var body: some View {
-        Rectangle()
-            .strokeBorder(Theme.Colors.headingOnDark.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-            .allowsHitTesting(false)
-    }
-}
-
-/// A small perspective court, near end at the bottom, with the four corners numbered in marking
-/// order and coloured by state, as the web's mini court.
-struct MiniCourt: View {
-    enum State { case pending, active, done, problem }
-    let states: [State]
-
-    var body: some View {
-        Canvas { context, size in
-            let w = size.width, h = size.height
-            let inset: CGFloat = 9
-            let nearLeft = CGPoint(x: inset, y: h - inset)
-            let nearRight = CGPoint(x: w - inset, y: h - inset)
-            let farRight = CGPoint(x: w * 0.72, y: inset)
-            let farLeft = CGPoint(x: w * 0.28, y: inset)
-            var court = Path()
-            court.addLines([nearLeft, nearRight, farRight, farLeft])
-            court.closeSubpath()
-            context.fill(court, with: .color(Theme.Colors.courtMotifFill))
-            context.stroke(court, with: .color(Theme.Colors.courtMotifLine), lineWidth: 1.2)
-            var net = Path()
-            net.move(to: CGPoint(x: (nearLeft.x + farLeft.x) / 2, y: h / 2))
-            net.addLine(to: CGPoint(x: (nearRight.x + farRight.x) / 2, y: h / 2))
-            context.stroke(net, with: .color(Theme.Colors.courtMotifNet), lineWidth: 1.6)
-            for (index, point) in [nearLeft, nearRight, farRight, farLeft].enumerated() {
-                let state = index < states.count ? states[index] : .pending
-                let fill: Color = switch state {
-                case .done: Theme.Colors.positiveOnDark
-                case .active: Theme.Colors.accent
-                case .problem: Theme.Colors.error
-                case .pending: Theme.Colors.courtMotifLine
+    private func canvasGesture(_ layout: CourtFrameLayout) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($gestureInProgress) { _, active, _ in active = true }
+            .onChanged { value in
+                guard current, layout.scale > 0 else { return }
+                if drag == nil {
+                    if panning { drag = .pan(origin: pan) }
+                    else if let index = nearest(to: value.startLocation, layout: layout) {
+                        let pin = layout.position(of: corners[index])
+                        history.append(corners)
+                        drag = .mark(index: index, offset: CGPoint(x: pin.x - value.startLocation.x, y: pin.y - value.startLocation.y))
+                    } else if corners.count < 4, layout.canvas.insetBy(dx: -0.5, dy: -0.5).contains(value.startLocation) {
+                        history.append(corners)
+                        corners.append(layout.pixel(at: value.location))
+                        drag = .mark(index: corners.count - 1, offset: .zero)
+                    } else { drag = .ignored }
                 }
-                let dot = Path(ellipseIn: CGRect(x: point.x - 7, y: point.y - 7, width: 14, height: 14))
-                context.fill(dot, with: .color(fill))
-                context.draw(Text("\(index + 1)").font(.system(size: 8, weight: .bold, design: .rounded))
-                    .foregroundStyle(state == .pending ? Theme.Colors.headingOnDark : Theme.Colors.videoBackground),
-                             at: point)
+                switch drag {
+                case .pan(let origin):
+                    pan = CGPoint(x: layout.travel.width > 0 ? CourtFrameLayout.clampPan(origin.x + value.translation.width / layout.travel.width) : 0,
+                                  y: layout.travel.height > 0 ? CourtFrameLayout.clampPan(origin.y + value.translation.height / layout.travel.height) : 0)
+                case .mark(let index, let offset):
+                    if corners.indices.contains(index) {
+                        corners[index] = layout.pixel(at: CGPoint(x: value.location.x + offset.x, y: value.location.y + offset.y))
+                    }
+                default: break
+                }
             }
+            .onEnded { _ in drag = nil }
+    }
+
+    private func nearest(to point: CGPoint, layout: CourtFrameLayout) -> Int? {
+        var nearest: Int?
+        var reach: CGFloat = corners.count < 4 ? 14 : 22
+        for index in corners.indices {
+            let pin = layout.position(of: corners[index])
+            let distance = hypot(pin.x - point.x, pin.y - point.y)
+            if distance <= reach { reach = distance; nearest = index }
+        }
+        return nearest
+    }
+
+    private func filmstrip(_ clip: CourtFrameSource.Clip) -> some View {
+        let time = requested ?? clip.start
+        let fraction = CGFloat((time - clip.start) / (clip.end - clip.start))
+        let shownTime = current ? frame?.time ?? time : time
+        let centiseconds = Int((max(0, shownTime) * 100).rounded(.down))
+        let timestamp = "\(Format.duration(Double(centiseconds / 100))).\(String(format: "%02d", centiseconds % 100))"
+        return HStack(spacing: 3) {
+            tool("backward.frame", label: "Previous frame", enabled: time > clip.start) { step(-1) }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text("CHOOSE FRAME").foregroundStyle(.secondary)
+                    Spacer()
+                    Text(timestamp)
+                        .foregroundStyle(.orange)
+                }
+                .font(.system(.caption2, design: .monospaced))
+                GeometryReader { proxy in
+                    HStack(spacing: 1) {
+                        ForEach(0..<7) { index in
+                            Color(white: 0.13).overlay {
+                                if thumbnails.indices.contains(index), let image = thumbnails[index] {
+                                    Image(decorative: image, scale: 1).resizable().scaledToFill()
+                                }
+                            }.clipped()
+                        }
+                    }
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(Color.orange).frame(width: 2)
+                            .offset(x: max(0, (proxy.size.width - 2) * fraction))
+                            .allowsHitTesting(false)
+                    }
+                    .contentShape(.rect)
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                        let fraction = Double(min(1, max(0, value.location.x / max(1, proxy.size.width))))
+                        select(clip.start + (clip.end - clip.start) * fraction)
+                    })
+                }
+                .frame(height: 32)
+                .clipShape(.rect(cornerRadius: 4))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Choose frame")
+            .accessibilityValue(Format.duration(time))
+            .accessibilityAdjustableAction { direction in
+                if direction == .increment { select(time + max(clip.step, 1)) }
+                else if direction == .decrement { select(time - max(clip.step, 1)) }
+            }
+            tool("forward.frame", label: "Next frame", enabled: time < clip.end) { step(1) }
         }
     }
-}
 
-/// The bottom action: in the scroll view's glass edge (`safeAreaBar`, iOS 26), so the content
-/// blurs softly under it; on a material bar before.
-private struct BottomBar<Bar: View>: ViewModifier {
-    var shown = true
-    @ViewBuilder var bar: Bar
+    private func setZoom(_ value: CGFloat) {
+        zoom = min(4, max(1, value))
+        if zoom == 1 { pan = .zero; panning = false }
+    }
 
-    func body(content: Content) -> some View {
-        if !shown {
-            content
-        } else if #available(iOS 26.0, *) {
-            content.safeAreaBar(edge: .bottom) { bar }
-        } else {
-            content.safeAreaInset(edge: .bottom) { bar.background(.bar) }
+    private func step(_ direction: Double) {
+        guard let clip else { return }
+        let base = current ? frame?.time : requested
+        select((base ?? clip.start) + direction * clip.step)
+    }
+
+    private func select(_ time: Double) {
+        guard let clip else { return }
+        let next = min(clip.end, max(clip.start, time))
+        guard requested != next else { return }
+        if current, let frame { drafts[frame.time] = Draft(points: corners, history: history) }
+        error = nil
+        drag = nil
+        requested = next
+    }
+
+    private func loadClip() async {
+        do {
+            let meta = try await source.clip()
+            guard !Task.isCancelled else { return }
+            clip = meta
+            let start = initial?.frameTime.flatMap { $0.isFinite ? $0 : nil } ?? meta.start
+            let selection = min(meta.end, max(meta.start, start))
+            initialRequest = selection
+            select(selection)
+            thumbnails = await source.thumbnails(in: meta, count: 7)
+        } catch {
+            if !Task.isCancelled { self.error = "This video's frames couldn't be read." }
+        }
+    }
+
+    private func loadRequestedFrame() async {
+        guard let seconds = requested else { return }
+        do {
+            // Coalesce fast scrubbing. The previous frame remains visible but isn't editable.
+            if frame != nil { try await Task.sleep(for: .milliseconds(45)) }
+            let next = try await source.frame(at: seconds)
+            guard !Task.isCancelled, requested == seconds else { return }
+            if let draft = drafts[next.time] {
+                corners = draft.points
+                history = draft.history
+            } else if seconds == initialRequest, let initial, initial.width == next.image.width, initial.height == next.image.height {
+                corners = initial.corners
+                history = []
+                outside = corners.contains { $0.x < 0 || $0.y < 0 || $0.x >= next.size.width || $0.y >= next.size.height }
+            } else {
+                corners = []
+                history = []
+            }
+            frame = next
+            loadedRequest = seconds
+        } catch {
+            if !Task.isCancelled, requested == seconds { self.error = "Couldn't load this frame. Choose another time." }
         }
     }
 }

@@ -14,7 +14,7 @@ ios/
 │   ├── App/                  App entry point: signed out → Create account / Sign in, signed in → Games
 │   ├── Account/              The local account (profile JSON + Keychain password hash)
 │   ├── DesignSystem/         Theme tokens, formatting, shared components (wordmark, buttons, fields)
-│   ├── Features/             Sign-in screens, Account, Games, Game detail
+│   ├── Features/             Sign-in, Account, Games, Camera, Court marking, Game detail
 │   ├── Library/              Saved runs on disk (Documents/Runs/<id>/)
 │   ├── Playback/             Video player with detection/track overlay
 │   └── Resources/Fonts/      Bricolage Grotesque, IBM Plex Sans/Mono (the web app's WOFF2 files)
@@ -61,8 +61,15 @@ is the shared spec. Current features:
 - iOS can launch the app after a restart, before the first unlock, when the account file and the
   games can't be read yet. The app then shows its wordmark and a spinner instead of Create account,
   and reads them again once the iPhone is unlocked or the app becomes active.
-- Import a video from Photos (the upload tile on Games) and run the detector on every frame
-  on-device, with progress and cancel. The screen stays awake during analysis; keep the app open.
+- **Record a match** opens the rear camera. The full frame stays visible while the grid and live
+  player/ball detections can be toggled independently. In landscape the shutter moves to the side;
+  the video keeps the orientation it had when recording started. Review, share, retake or use the
+  video for analysis. Unused takes and originals from cancelled or failed analyses are in
+  Files → On My iPhone → Vantage → Recordings.
+- Import from Photos or analyze a camera take on-device with progress and cancel. Keep Vantage open
+  during analysis. **Mark court** lets you scrub to a clear frame or step to a neighboring one,
+  then tap and drag the four outer corners, with zoom, pan and a magnifier. The app saves one
+  calibration for a fixed camera angle and reopens the editor on the frame you used.
 - Each analysis is saved as a run (`Documents/Runs/<id>/`: the copied video,
   `detections.jsonl`, `playback.bin`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine
   writes it).

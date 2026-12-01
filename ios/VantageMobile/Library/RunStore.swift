@@ -342,13 +342,17 @@ final class RunStore {
         try? FileManager.default.removeItem(at: folder(for: id))
     }
 
-    /// Moves a picked video (the app's own temporary copy) into the run folder.
+    /// Installs the video in the run folder. Keep the original camera take until analysis succeeds.
     /// Synchronous; call off the main actor.
-    nonisolated static func moveVideo(from source: URL, into folder: URL) throws -> URL {
+    nonisolated static func stageVideo(from source: URL, into folder: URL, keepOriginal: Bool) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension.lowercased()
         let destination = folder.appending(path: "video.\(ext)")
-        try FileManager.default.moveItem(at: source, to: destination)
+        if keepOriginal {
+            try FileManager.default.copyItem(at: source, to: destination)
+        } else {
+            try FileManager.default.moveItem(at: source, to: destination)
+        }
         return destination
     }
 

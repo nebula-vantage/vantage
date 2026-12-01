@@ -1,6 +1,6 @@
 # Vantage software design
 
-Both apps start with a pickleball recording from one stationary camera. The iPhone processes the recording where the player keeps it. Both apps use four court corners to estimate match statistics. The desktop app also serves replay and coaching from a local Python server. Each keeps its own account and library. A player can wait until after play to analyze a match with the phone on a charger. [Requirements](requirements.md) · [Shared app experience](app-experience.md)
+Both apps start with a pickleball recording from one stationary camera. The iPhone processes the recording where the player keeps it. Both apps use four court corners to estimate match statistics. The desktop app also serves replay and coaching from a local Python server. Each keeps its own account and library. A player can wait until after play to analyze a match with the phone on a charger. [Requirements](requirements.md) · [Shared app experience](app-experience.md) · [iPhone recording and court marking concepts](camera-redesign/README.md)
 
 ```mermaid
 flowchart TD
