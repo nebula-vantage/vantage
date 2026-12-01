@@ -23,7 +23,7 @@ run "pipeline (python)" uv run --locked python -m unittest discover -s pipeline/
 run "ml (python)" uv run --locked python -m unittest discover -s ml
 run "tools/coreml (python)" uv run --locked python -m unittest discover -s tools/coreml
 run "browser transport (JavaScript)" node --test pipeline/tests/web/*.test.cjs
-run "rollout dashboard (JavaScript)" node --test dashboard/test/
+run "rollout dashboard (JavaScript)" node --test dashboard/test/*.test.mjs
 for script in pipeline/vantage/web/*.js site/*.js dashboard/public/*.js; do
     run "JavaScript syntax: $script" node --check "$script"
 done

@@ -54,7 +54,7 @@ TestFlight and App Store use is kept. A wrong or missing key gets 401.
 ```sh
 cd dashboard
 INGEST_KEY=local DASHBOARD_PASSWORD=local node server.mjs   # http://localhost:8080, data in data/
-node --test test/                                            # also part of scripts/test.sh
+node --test test/*.test.mjs                                  # also part of scripts/test.sh
 ```
 
 ## Deploy
