@@ -19,13 +19,35 @@ def project(point, homography, epsilon=None):
     return (float(p[0] / p[2]), float(p[1] / p[2]))
 
 
+def stands_near_court(box, homography, config: dict) -> bool:
+    """Whether a person's feet (the bottom middle of their box) are on the court or near enough
+    to be playing: within the replay's player margins past a sideline or behind a baseline.
+    Spectators, line judges and people on the next court stand further out."""
+    x1, _, x2, y2 = box
+    ground = project(((x1 + x2) / 2, y2), homography, config["court"]["projection_epsilon"])
+    if ground is None:
+        return False
+    x, y = ground
+    side, end = config["replay"]["player_side_margin_m"], config["replay"]["player_end_margin_m"]
+    return (
+        -side <= x <= config["court"]["width_m"] + side
+        and -end <= y <= config["court"]["length_m"] + end
+    )
+
+
 def compute_homography(corners, width: int, height: int, config: dict):
     points = np.asarray(corners, dtype=np.float32)
     cfg = config["court"]
     if points.shape != (4, 2) or not np.isfinite(points).all():
         raise ValueError("Select exactly four finite court corners.")
-    if np.any(points < 0) or np.any(points[:, 0] >= width) or np.any(points[:, 1] >= height):
-        raise ValueError("Court corners must be inside the video frame.")
+    # Corners may sit a little outside the frame, where a steep mount cuts one off.
+    margin = cfg["corner_margin_fraction"] * min(width, height)
+    if (
+        np.any(points < -margin)
+        or np.any(points[:, 0] >= width + margin)
+        or np.any(points[:, 1] >= height + margin)
+    ):
+        raise ValueError("Court corners must be inside the video frame or just outside it.")
     if (
         not cv2.isContourConvex(points)
         or abs(cv2.contourArea(points)) < width * height * cfg["min_area_fraction"]

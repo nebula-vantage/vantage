@@ -5,6 +5,7 @@ from dataclasses import asdict
 
 import numpy as np
 
+from vantage.config import is_coco_model
 from vantage.records import Rally
 
 
@@ -257,7 +258,9 @@ def aggregate(records, samples, bounces, fps, width, height, config):
         "Speed is a court-plane projection, not true airborne ball speed.",
         "Bounce calls and net-crossing shot counts are heuristic estimates.",
         "Rallies are grouped by ball inactivity/loss, not official scoring rules.",
-        "Ball track IDs change after prolonged loss; COCO may miss pickleballs and paddles.",
+        "Ball track IDs change after prolonged loss; COCO may miss pickleballs and paddles."
+        if is_coco_model(config["model"])
+        else "Ball track IDs change after prolonged loss.",
     ]
     if coverage < config["stats"]["low_coverage_fraction"]:
         warnings.append(

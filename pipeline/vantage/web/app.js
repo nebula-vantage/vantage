@@ -28,7 +28,16 @@ const state = {
   chatBusy: false,
   videoURL: null,
   hasVideo: false,
+  // The game’s own saved recording wouldn’t play (syncVideoButton).
+  videoFailed: false,
   pendingSeek: null,
+  // Where the 3D replay starts when Review opens it for a game without video (replayMoment).
+  replayStartAt: null,
+  // The game being renamed in its header ({ id, busy }), else null.
+  renaming: null,
+  deleting: false,
+  bounceFilter: "all",
+  selectedBounceFrame: null,
   completed: new Set(),
 };
 // The AI video coach belongs to saved games only. Its status is server-owned; the
@@ -96,18 +105,24 @@ function time(value) {
   const seconds = Math.max(0, Math.floor(number(value)));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
+// A short note at the bottom of the screen. It goes after 4.5 s, or at once with its ×: on a phone
+// it covered the stat tiles and half of Analyze my game until then.
 function notice(message) {
-  $("toast").textContent = message;
+  $("toast-message").textContent = message;
   $("toast").hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    $("toast").hidden = true;
-  }, 4500);
+  toastTimer = setTimeout(hideNotice, 4500);
+}
+function hideNotice() {
+  clearTimeout(toastTimer);
+  $("toast").hidden = true;
 }
 function showError(message) {
   $("error-banner").textContent = message;
   $("error-banner").hidden = !message;
 }
+
+$("toast-close").addEventListener("click", hideNotice);
 
 const api = globalThis.VantageAPI.request;
 
@@ -138,7 +153,10 @@ function authKind() {
 // Only Vantage's own pages are valid places to return to after signing in.
 function safeNext(path) {
   const clean = typeof path === "string" ? path.replace(/(.)\/$/, "$1") : "";
-  return /^\/(?:games(?:\/[a-z0-9]+(?:\/(?:coaching|replay))?)?|account)$/.test(clean) ? clean : "/games";
+  if (/^\/(?:games(?:\/[a-z0-9]+(?:\/(?:coaching|replay))?)?|account)$/.test(clean)) return clean;
+  // A game link with a section that doesn't exist (an old or mistyped one) opens the game.
+  const game = /^\/games\/([a-z0-9]+)\//.exec(clean);
+  return game ? `/games/${game[1]}` : "/games";
 }
 
 function fieldError(prefix, field, message) {
@@ -377,6 +395,99 @@ async function signOut() {
   }
 }
 
+// The game tabs' one underline: placed under the current tab without motion the first time, then
+// slid there (CSS) when the tab changes or the tabs resize.
+function positionTabIndicator() {
+  const nav = $("game-tabs");
+  const bar = $("game-tabs-indicator");
+  const current = nav.querySelector("a[aria-current]");
+  if (!current || !nav.offsetWidth) {
+    bar.hidden = true;
+    bar.classList.remove("is-placed");
+    nav.classList.remove("has-indicator");
+    return;
+  }
+  const first = bar.hidden;
+  bar.hidden = false;
+  bar.style.transform = `translateX(${current.offsetLeft}px) scaleX(${current.offsetWidth})`;
+  nav.classList.add("has-indicator");
+  if (first) requestAnimationFrame(() => bar.classList.add("is-placed"));
+}
+new ResizeObserver(() => {
+  positionTabIndicator();
+  // Sideways, the video and the 3D court are sized to the screen under the pinned tabs (app.css).
+  const height = document.getElementById("game-tabs").offsetHeight;
+  if (height) document.documentElement.style.setProperty("--game-tabs-height", `${height}px`);
+}).observe(document.getElementById("game-tabs"));
+// Renaming: the title becomes a field; Save sends the name, Escape or Cancel puts the title back.
+function startRename() {
+  if (!state.session) return;
+  state.renaming = { id: state.session.id };
+  $("rename-input").value = state.session.name || "";
+  $("rename-error").hidden = true;
+  applyAppLayout();
+  $("rename-input").focus();
+  $("rename-input").select();
+}
+function stopRename() {
+  state.renaming = null;
+  applyAppLayout();
+  $("rename-button").focus();
+}
+async function saveRename(event) {
+  event.preventDefault();
+  const session = state.session;
+  if (!session || state.renaming?.busy) return;
+  state.renaming.busy = true;
+  try {
+    const { name } = await api(`/api/sessions/${encodeURIComponent(session.id)}/name`, {
+      name: $("rename-input").value,
+    });
+    if (state.session?.id !== session.id) return;
+    session.name = name;
+    const listed = state.sessions.find((game) => game.id === session.id);
+    if (listed) listed.name = name;
+    stopRename();
+    notice(`Renamed to ${name}.`);
+  } catch (error) {
+    if (state.renaming) state.renaming.busy = false;
+    $("rename-error").textContent = error.message || "The game couldn't be renamed. Try again.";
+    $("rename-error").hidden = false;
+  }
+}
+
+async function deleteGame() {
+  const session = state.session;
+  if (!session || state.deleting) return;
+  // The iPhone's words (docs/app-experience.md), for this computer.
+  if (!window.confirm(`Delete this game?\n\n${session.name}: the video and its analysis are removed from this computer.`)) return;
+  state.deleting = true;
+  $("delete-button").disabled = true;
+  try {
+    await api(`/api/sessions/${encodeURIComponent(session.id)}/delete`, {});
+    state.gameSnapshots.delete(session.id);
+    // Forget the open game, so Back can't bring it back from memory.
+    state.sessions = state.sessions.filter((game) => game.id !== session.id);
+    if (state.session?.id === session.id) {
+      ++state.generation;
+      ++state.reportGeneration;
+      ++state.chatGeneration;
+      resetCoach();
+      clearVideo();
+      state.session = null;
+      state.report = null;
+    }
+    await navigate("/games");
+    await refreshLibrary();
+    notice(`Deleted ${session.name}.`);
+  } catch (error) {
+    notice(error.message || "The game couldn't be deleted. Try again.");
+  } finally {
+    state.deleting = false;
+    $("delete-button").disabled = false;
+  }
+}
+
 function gamePath(id, tab = "overview") {
   const key = id === "demo" ? "sample" : id;
   return `/games/${encodeURIComponent(key)}${tab === "overview" ? "" : `/${tab}`}`;
@@ -392,14 +503,48 @@ function readRoute() {
 }
 
 async function navigate(path, replace = false) {
+  const from = state.route;
   if (window.location.pathname !== path) {
     window.history[replace ? "replaceState" : "pushState"]({}, "", path);
   }
   const opened = await applyRoute();
   $("main").focus({ preventScroll: true });
-  window.scrollTo({ top: 0, behavior: "instant" });
+  const to = state.route;
+  const switchedTab =
+    from?.kind === "game" && to.kind === "game" && from.id === to.id && from.tab !== to.tab;
+  if (switchedTab) showGameTabs();
+  else window.scrollTo({ top: 0, behavior: "instant" });
   return opened;
 }
+
+// A game's tabs switch in place rather than jumping to the top of the page. On a phone the
+// tab bar moves to the top, so the tab you picked fills the screen (the header would otherwise
+// leave the 3D replay's Play button below it); elsewhere the page only moves if you had
+// scrolled past the tabs.
+const SHORT_SCREEN = window.matchMedia("(max-height: 500px)");
+function showGameTabs() {
+  const tabs = $("game-tabs");
+  if (!tabs || tabs.hidden) return;
+  const phone = window.matchMedia("(max-width: 760px)").matches;
+  // Once the tab's content has laid out: a shorter tab can pull the page up past the tabs.
+  window.requestAnimationFrame(() => {
+    if (SHORT_SCREEN.matches) {
+      // Sideways, the tabs stay pinned at the top (app.css): the page scrolls until the tab's
+      // own content starts just under them, so the video or the 3D court gets the rest of the
+      // screen. Scrolling back to the tabs themselves had hidden the player below them again.
+      const content = document.querySelector("#workspace .workspace-grid");
+      const gap = parseFloat(getComputedStyle(tabs).marginBottom) || 0;
+      const top = content.getBoundingClientRect().top + window.scrollY - tabs.offsetHeight - gap;
+      window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
+    } else if (phone || tabs.getBoundingClientRect().top < 0) {
+      tabs.scrollIntoView({ block: "start", behavior: "instant" });
+    }
+  });
+}
+// Turning a phone sideways on a game brings its video or 3D court up to fill the screen.
+SHORT_SCREEN.addEventListener("change", (event) => {
+  if (event.matches && state.route?.kind === "game" && !$("workspace").hidden) showGameTabs();
+});
 
 async function applyRoute() {
   state.route = readRoute();
@@ -468,6 +613,15 @@ function applyAppLayout() {
     : state.routeError ? "Game unavailable" : name;
   // The sample's name already says so; other synthetic games carry a badge.
   $("demo-badge").hidden = !ready || !state.session.is_demo || state.session.id === "demo";
+  $("page-description").hidden = Boolean(state.routeError);
+  // Saved games can be renamed; the sample and browser imports can't.
+  const renamable = ready && /^[a-f0-9]{20}$/.test(state.session.id) && !state.session.is_temporary;
+  if (!renamable || state.renaming?.id !== state.session?.id) state.renaming = null;
+  $("rename-button").hidden = !renamable || Boolean(state.renaming);
+  $("rename-form").hidden = !state.renaming;
+  $("page-title").hidden = Boolean(state.renaming);
+  // Saved games can be deleted, as on iPhone; the sample and browser imports aren't in the library.
+  $("delete-button").hidden = !(ready && /^[a-f0-9]{20}$/.test(state.session.id) && !state.session.is_temporary);
   $("page-description").textContent = home
     ? "Your game. A clearer picture. A next step."
     : accountPage ? "Your profile, your password, and where your games are saved."
@@ -491,6 +645,7 @@ function applyAppLayout() {
       if (route.tab === tab) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
+    positionTabIndicator();
     $("game-coach-link").href = gamePath(state.session.id, "coaching");
     $("replay-link").href = gamePath(state.session.id, "replay");
     $("temporary-note").hidden = !state.session.is_temporary;
@@ -506,13 +661,15 @@ function applyAppLayout() {
     : `${state.reportError} Your video and measured overview are still available.`;
   $("coaching-retry").hidden = state.reportLoading;
   $("workspace").dataset.tab = ready ? route.tab : "";
+  // Which page shows, for layouts that differ by page (a game's header shrinks on a sideways phone).
+  document.body.dataset.page = home ? "games" : accountPage ? "account" : "game";
   syncLoading();
   // The replay brings its own synced copy of the recording; the main player waits.
   if (replaying) $("session-video").pause();
   globalThis.VantageReplay?.sync({
     active: replaying,
     session: ready ? state.session : null,
-    startAt: $("session-video").currentTime || 0,
+    startAt: state.replayStartAt ?? ($("session-video").currentTime || 0),
   });
 }
 
@@ -539,12 +696,65 @@ function analyzedDate(value) {
   return `Analyzed ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(date)}`;
 }
 
+function planSummaryKey(id) {
+  return `vantage.coaching.summary.v1.${id}`;
+}
+
+function readPlanSummary(id) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(planSummaryKey(id)) || "null");
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function gameStatsLine(game) {
+  const parts = [];
+  if (typeof game.rally_count === "number" && game.rally_count > 0) {
+    parts.push(`${game.rally_count} ${game.rally_count === 1 ? "rally" : "rallies"}`);
+  }
+  if (typeof game.shot_count === "number" && game.shot_count > 0) {
+    parts.push(`${game.shot_count} ${game.shot_count === 1 ? "shot" : "shots"}`);
+  }
+  if (typeof game.quality?.coverage === "number" && game.quality.coverage > 0) {
+    parts.push(`${percent(game.quality.coverage)} tracked`);
+  }
+  return parts.join(" · ");
+}
+
+function renderReturnFocus(games) {
+  const card = $("return-focus");
+  const candidates = games
+    .map((game) => ({ game, summary: readPlanSummary(game.id) }))
+    .filter(({ game, summary }) =>
+      (summary && summary.total > 0 && summary.done < summary.total) || Boolean(game.coach_next_focus),
+    )
+    .sort((a, b) => (b.summary?.updatedAt || 0) - (a.summary?.updatedAt || 0));
+  if (!candidates.length) {
+    card.hidden = true;
+    return;
+  }
+  const { game, summary } = candidates[0];
+  const title = game.coach_next_focus
+    ? game.coach_next_focus
+    : `Continue practice drill: ${summary.nextDrill || "Your next session plan"}`;
+  const detailParts = [game.name || "Recent game"];
+  if (summary && summary.total > 0) detailParts.push(`${summary.done} of ${summary.total} drills completed`);
+  else if (game.has_coach_review) detailParts.push("From your AI coach review");
+  $("return-focus-title").textContent = title;
+  $("return-focus-meta").textContent = detailParts.join(" · ");
+  $("return-focus-link").href = gamePath(game.id, "coaching");
+  card.hidden = false;
+}
+
 function renderLibrary() {
   const games = libraryEntries();
   $("games-count").textContent = `${games.length} ${games.length === 1 ? "game" : "games"}`;
   $("games-empty").hidden = games.length > 0 || state.libraryError;
   // An empty library offers the sample in its empty state instead.
   $("sample-link").hidden = !$("games-empty").hidden;
+  renderReturnFocus(games);
   replace("games-list", games.map((game) => {
     const card = element("a", "game-card");
     card.href = gamePath(game.id);
@@ -563,19 +773,35 @@ function renderLibrary() {
     labels.append(element("span", "game-sport", "PICKLEBALL"));
     if (game.is_demo) labels.append(element("span", "game-tag", "SYNTHETIC"));
     else if (game.is_temporary) labels.append(element("span", "game-tag", "TEMPORARY IMPORT"));
+    else if (game.has_coach_review) labels.append(element("span", "game-tag game-tag-positive", "AI REVIEWED"));
     cover.append(labels);
     cover.append(element("span", "game-duration", typeof game.duration_s === "number" ? time(game.duration_s) : "Game analysis"));
     const body = element("div", "game-card-body");
     body.append(element("p", "game-date", game.is_temporary ? "Available in this browser session" : analyzedDate(game.analyzed_at)));
     body.append(element("h3", "game-card-title", game.name || "Analyzed game"));
+    const statsLine = gameStatsLine(game);
+    if (statsLine) body.append(element("p", "game-card-stats", statsLine));
     const quality = game.quality;
     const support = element("p", "game-card-quality", quality?.status === "insufficient_evidence"
       ? "More ball observations needed" : quality?.status === "limited_evidence"
         ? "Limited tracking evidence" : "Analysis ready to review");
-    support.prepend(element("span", "status-dot"));
+    // A warning dot where evidence is short: a green one read as "healthy" (as on the iPhone).
+    const lowEvidence = quality?.status === "insufficient_evidence" || quality?.status === "limited_evidence";
+    support.prepend(element("span", lowEvidence ? "status-dot is-warning" : "status-dot"));
     body.append(support);
+    const summary = readPlanSummary(game.id);
     const footer = element("div", "game-card-footer");
-    footer.append(element("span", "", game.has_video ? "Replay + coaching" : "Stats + coaching"));
+    if (summary && summary.total > 0 && summary.done > 0) {
+      footer.append(
+        element(
+          "span",
+          "game-card-plan",
+          summary.done >= summary.total ? "✓ Plan complete" : `${summary.done}/${summary.total} drills done`,
+        ),
+      );
+    } else {
+      footer.append(element("span", "", game.has_video ? "Replay + coaching" : "Stats + coaching"));
+    }
     footer.append(element("span", "", "Open game →"));
     body.append(footer);
     card.append(cover, body);
@@ -605,7 +831,14 @@ async function loadLibrary() {
     return true;
   } catch (error) {
     state.libraryError = true;
-    $("session-errors").textContent = "Couldn't load your saved games. Check the connection, then refresh the library.";
+    // There's no Refresh button any more, so the message carries its own retry.
+    const retry = element("button", "text-button", "Try again");
+    retry.type = "button";
+    retry.addEventListener("click", () => void refreshLibrary());
+    $("session-errors").replaceChildren(
+      "Couldn't load your saved games. Check that Vantage is running. ",
+      retry,
+    );
     $("session-errors").hidden = false;
     renderLibrary();
     return false;
@@ -651,6 +884,8 @@ async function openSession(fetchSession) {
   state.reportLoading = false;
   state.reportError = "";
   state.focus = "consistency";
+  state.bounceFilter = "all";
+  state.selectedBounceFrame = null;
   resetChat();
   applyAppLayout();
   loading(true);
@@ -744,6 +979,14 @@ function qualityForGame() {
 function render() {
   const { session, report } = state;
   $("sample-note").hidden = !session.is_demo;
+  // The sample's footage is synthetic, so no video matches it: its card opens the 3D replay instead.
+  const sample = session.id === "demo";
+  syncVideoButton();
+  $("video-attach-trigger").setAttribute(
+    "aria-label",
+    sample ? "Watch the sample game in the 3D replay" : "Add matching video to review this session",
+  );
+  $("video-empty-copy").textContent = sample ? "Watch it in 3D" : "Add matching video";
   $("video-duration").textContent = `${time(session.stats.video?.duration_s)} analysis`;
   $("video-coverage").textContent = `${percent(qualityForGame().coverage)} of frames observed`;
   document.querySelectorAll("[data-focus]").forEach((button) => {
@@ -766,10 +1009,17 @@ function render() {
 
 function overviewMetrics() {
   const stats = state.session.stats;
-  const supported = qualityForGame().status !== "insufficient_evidence";
+  const quality = qualityForGame();
+  const supported = quality.status !== "insufficient_evidence";
+  // With too little of the ball seen (limited evidence: under 30% of frames, as the report reads
+  // older stats too), a count of zero would only mean the ball was missed, as four players
+  // rallying read "0 rallies": it reads "—" and says why, as the report (coaching.py) does.
+  const limited = quality.status === "limited_evidence" || number(quality.coverage) < 0.3;
+  const count = (value, detail) => supported && !(limited && value === 0)
+    ? { value, detail } : { value: null, detail: "Too little ball tracking to count" };
   return [
-    { label: "Estimated rallies", value: supported ? stats.rally_count : null, detail: "Grouped by ball loss or inactivity" },
-    { label: "Net crossings", value: supported ? stats.shot_count : null, detail: "Supported projected crossings" },
+    { label: "Estimated rallies", ...count(stats.rally_count, "Grouped by ball loss or inactivity") },
+    { label: "Net crossings", ...count(stats.shot_count, "Supported projected crossings") },
     { label: "Ball observed", value: percent(stats.quality.ball_detection_coverage), detail: "Share of frames with ball evidence" },
     { label: "Projected speed", value: supported && typeof stats.avg_ball_speed_kmh === "number" ? Math.round(stats.avg_ball_speed_kmh * 10) / 10 : null, unit: "km/h", detail: "Court-plane estimate" },
   ];
@@ -792,6 +1042,46 @@ function renderMetrics() {
   );
 }
 
+function isCloseBounce(bounce) {
+  return (bounce.quality_flags || []).some((flag) => /boundary|uncertain/.test(flag));
+}
+
+function bounceZoneLabel(bounce) {
+  const [x, y] = bounce.court;
+  const edgeDist = Math.min(Math.abs(x), Math.abs(6.1 - x), Math.abs(y), Math.abs(13.41 - y));
+  const half = y < 6.705 ? "Near half" : "Far half";
+  const inKitchen = y >= 4.575 && y <= 8.835 && x >= 0 && x <= 6.1;
+  const zone = bounce.call === "OUT" ? "Outside boundary" : inKitchen ? `${half} · kitchen` : `${half} · court`;
+  return `${zone} · ${edgeDist.toFixed(1)} m from line`;
+}
+
+function watchBounce(bounce) {
+  const start = Math.max(0, number(bounce.time_s) - 1);
+  if (state.hasVideo) {
+    reviewMoment({
+      start_s: start,
+      end_s: number(bounce.time_s) + 1.5,
+      title: `Bounce candidate (${bounce.call || "location"})`,
+    });
+    return;
+  }
+  if (!state.session?.is_temporary) {
+    void navigate(gamePath(state.session.id, "replay")).then(() => {
+      setTimeout(() => {
+        globalThis.VantageReplay?.seek(start);
+        globalThis.VantageReplay?.play(true);
+      }, 150);
+    });
+    notice(`Inspecting ${time(bounce.time_s)} bounce in 3D replay.`);
+    return;
+  }
+  reviewMoment({
+    start_s: start,
+    end_s: number(bounce.time_s) + 1.5,
+    title: `Bounce candidate (${bounce.call || "location"})`,
+  });
+}
+
 function renderCourt() {
   const supported = qualityForGame().status !== "insufficient_evidence";
   const candidates = (
@@ -809,34 +1099,126 @@ function renderCourt() {
       bounce.court[1] >= -0.8 &&
       bounce.court[1] <= 14.21,
   );
-  const dots = candidates.map((bounce) => {
-    const dot = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      "circle",
-    );
-    dot.setAttribute("cx", bounce.court[0]);
-    dot.setAttribute("cy", 13.41 - bounce.court[1]);
-    dot.setAttribute("r", "0.13");
-    dot.setAttribute("fill", bounce.call === "OUT" ? "#fff" : "#e8590c");
-    dot.setAttribute("stroke", bounce.call === "OUT" ? "#e8590c" : "#fff");
+  const counts = {
+    all: candidates.length,
+    in: candidates.filter((b) => b.call !== "OUT" && !isCloseBounce(b)).length,
+    out: candidates.filter((b) => b.call === "OUT" && !isCloseBounce(b)).length,
+    close: candidates.filter(isCloseBounce).length,
+  };
+  const filterDefs = [
+    ["all", "All", counts.all],
+    ["in", "Inside", counts.in],
+    ["out", "Outside", counts.out],
+    ["close", "Close calls", counts.close],
+  ].filter(([key, , count]) => key === "all" || count > 0);
+  if (!filterDefs.some(([key]) => key === state.bounceFilter)) {
+    state.bounceFilter = "all";
+  }
+  replace(
+    "court-filters",
+    candidates.length
+      ? filterDefs.map(([key, label, count]) => {
+          const btn = element("button", "court-filter");
+          btn.type = "button";
+          btn.setAttribute("aria-pressed", String(state.bounceFilter === key));
+          btn.append(document.createTextNode(label), element("span", "", String(count)));
+          btn.addEventListener("click", () => {
+            state.bounceFilter = key;
+            renderCourt();
+          });
+          return btn;
+        })
+      : [],
+  );
+  const visible = candidates.filter((bounce) => {
+    if (state.bounceFilter === "in") return bounce.call !== "OUT" && !isCloseBounce(bounce);
+    if (state.bounceFilter === "out") return bounce.call === "OUT" && !isCloseBounce(bounce);
+    if (state.bounceFilter === "close") return isCloseBounce(bounce);
+    return true;
+  });
+  if (
+    state.selectedBounceFrame !== null &&
+    !visible.some((b) => b.frame_index === state.selectedBounceFrame)
+  ) {
+    state.selectedBounceFrame = visible[0]?.frame_index ?? null;
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const dots = visible.map((bounce) => {
+    const cx = bounce.court[0];
+    const cy = 13.41 - bounce.court[1];
+    const selected = bounce.frame_index === state.selectedBounceFrame;
+    const close = isCloseBounce(bounce);
+    const group = document.createElementNS(ns, "g");
+    group.setAttribute("class", selected ? "court-dot-group is-selected" : "court-dot-group");
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+    const callText = close ? `Close call (${bounce.call})` : bounce.call === "OUT" ? "Outside" : "Inside";
+    group.setAttribute("aria-label", `${time(bounce.time_s)} · ${callText}`);
+
+    const hit = document.createElementNS(ns, "circle");
+    hit.setAttribute("cx", cx);
+    hit.setAttribute("cy", cy);
+    hit.setAttribute("r", "0.34");
+    hit.setAttribute("fill", "transparent");
+    hit.setAttribute("class", "court-dot-hit");
+
+    const halo = document.createElementNS(ns, "circle");
+    halo.setAttribute("cx", cx);
+    halo.setAttribute("cy", cy);
+    halo.setAttribute("r", "0.26");
+    halo.setAttribute("class", "court-dot-halo");
+
+    const dot = document.createElementNS(ns, "circle");
+    dot.setAttribute("cx", cx);
+    dot.setAttribute("cy", cy);
+    dot.setAttribute("r", "0.14");
+    // Coloured by the stylesheet, with the same tokens as the legend, in light and dark.
+    dot.setAttribute("class", bounce.call === "OUT" ? "court-map-landing out" : "court-map-landing");
     dot.setAttribute("stroke-width", "0.055");
-    if (
-      (bounce.quality_flags || []).some((flag) =>
-        /boundary|uncertain/.test(flag),
-      )
-    )
-      dot.setAttribute("opacity", "0.5");
-    const title = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      "title",
-    );
-    title.textContent = `Bounce candidate at ${time(bounce.time_s)} · estimated ${bounce.call || "location"}`;
-    dot.append(title);
-    return dot;
+    if (close) dot.setAttribute("opacity", "0.55");
+
+    const selectBounce = () => {
+      state.selectedBounceFrame = bounce.frame_index;
+      renderCourt();
+    };
+    group.addEventListener("click", selectBounce);
+    group.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectBounce();
+      }
+    });
+    const title = document.createElementNS(ns, "title");
+    title.textContent = `Bounce candidate at ${time(bounce.time_s)} · ${callText}`;
+    group.append(hit, halo, dot, title);
+    return group;
   });
   replace("court-dots", dots);
+
+  const activeBounce = visible.find((b) => b.frame_index === state.selectedBounceFrame) || null;
+  const inspector = $("court-selected");
+  inspector.hidden = !candidates.length;
+  if (activeBounce) {
+    const close = isCloseBounce(activeBounce);
+    const heading = `${time(activeBounce.time_s)} · ${close ? `Close call (projected ${activeBounce.call})` : `Projected ${activeBounce.call}`}`;
+    const meta = element("div", "court-selected-meta");
+    meta.append(element("strong", "", heading), element("span", "", bounceZoneLabel(activeBounce)));
+    const action = element(
+      "button",
+      "court-selected-play",
+      state.hasVideo ? `Watch at ${time(Math.max(0, activeBounce.time_s - 1))} ↗` : "Inspect in 3D ↗",
+    );
+    action.type = "button";
+    action.addEventListener("click", () => watchBounce(activeBounce));
+    inspector.classList.remove("court-selected-empty");
+    inspector.replaceChildren(meta, action);
+  } else if (candidates.length) {
+    inspector.classList.add("court-selected-empty");
+    inspector.textContent = "Select any mark on the court to check its timestamp and replay the bounce.";
+  }
+
   $("court-caption").textContent = candidates.length
-    ? `${candidates.length} estimated landings · both sides`
+    ? `${visible.length} of ${candidates.length} estimated landings shown`
     : "No supported bounce locations";
 }
 
@@ -916,13 +1298,16 @@ function renderMoments() {
           );
           const button = element("button", "moment-action", "▷");
           button.type = "button";
-          button.setAttribute(
-            "aria-label",
-            `Review ${moment.title} at ${time(moment.start_s)}`,
-          );
+          // Named by what it does, then the moment: "Review " in front of a title that's already
+          // an action read "Review Review a candidate landing", and some titles aren't actions
+          // ("Rally 3 · 14 estimated crossings").
+          const action = state.hasVideo ? "Play" : replaysWithoutVideo() ? "Show in the 3D replay" : "Add video to review";
+          button.setAttribute("aria-label", `${action}: ${moment.title}, ${time(moment.start_s)}`);
           button.title = state.hasVideo
             ? "Play this moment"
-            : "Attach video to review this moment";
+            : replaysWithoutVideo()
+              ? "Show this moment in the 3D replay"
+              : "Attach video to review this moment";
           button.addEventListener("click", () => reviewMoment(moment));
           row.append(
             element("span", "moment-time", time(moment.start_s)),
@@ -1014,6 +1399,23 @@ function renderProgress() {
   const done = drills.filter((drill) => state.completed.has(drill.id)).length;
   $("plan-progress").textContent =
     `${done} of ${drills.length} drills completed${done === drills.length && done ? " · Nice work." : ""}`;
+  if (state.session && state.session.id !== "demo" && !state.session.is_temporary && drills.length) {
+    const nextIncomplete = drills.find((drill) => !state.completed.has(drill.id));
+    try {
+      localStorage.setItem(
+        planSummaryKey(state.session.id),
+        JSON.stringify({
+          focus: state.focus,
+          total: drills.length,
+          done,
+          nextDrill: nextIncomplete?.title || drills[0]?.title || "",
+          updatedAt: Date.now(),
+        }),
+      );
+    } catch {
+      /* Summary badge is optional if browser storage is full. */
+    }
+  }
 }
 
 function renderQuality() {
@@ -1228,16 +1630,28 @@ async function submitQuestion(raw, options) {
   }
 }
 
+// Change video is for a game without a recording of its own: an imported analysis, whose video
+// stays on your computer. A saved game plays the very recording it was analyzed from, so swapping
+// in another file could only put the wrong video under its timestamps. If that recording won't
+// play, the button comes back so a copy can stand in.
+function syncVideoButton() {
+  const session = state.session;
+  const ownRecording = Boolean(session?.video_url) && !state.videoFailed && !state.videoURL;
+  $("video-button").hidden = !session || session.id === "demo" || ownRecording;
+}
+
 function clearVideo() {
   const video = $("session-video");
   video.pause();
   video.removeAttribute("src");
   video.load();
+  globalThis.VantageOverlay?.clear?.();
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
   state.videoURL = null;
   state.videoFile = null;
   state.pendingResume = null;
   state.hasVideo = false;
+  state.videoFailed = false;
   state.pendingSeek = null;
   $("video-status").textContent = "";
   $("video-container").hidden = true;
@@ -1254,14 +1668,23 @@ function setVideo(url, local) {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
   state.videoURL = local ? url : null;
   state.hasVideo = true;
-  $("session-video").src = url;
+  // A copy chosen after the game's own recording failed leaves Change video there for another try.
+  if (!local) state.videoFailed = false;
+  // iPhone Safari draws no frame for a video it has only loaded the metadata of, so the game's
+  // video showed as an empty dark box until played. Asking for a start a millisecond in (a media
+  // fragment, never sent to the server) makes it decode and show the first frame.
+  $("session-video").src = local ? url : `${url}#t=0.001`;
   $("video-empty").hidden = true;
   $("video-container").hidden = false;
   $("video-button").textContent = "Change video";
+  syncVideoButton();
   $("video-status").textContent = local
     ? "Local video · match it to this analysis for accurate timestamps."
     : "Session video · timestamps match the analyzed recording.";
   if (state.report) renderMoments();
+  // A saved game's own recording gets its detection overlay drawn live; a file picked here
+  // might not be the analyzed recording, so it plays as it is.
+  globalThis.VantageOverlay?.show?.(local ? null : state.session?.overlay_url);
 }
 
 function seekVideo(moment) {
@@ -1282,7 +1705,39 @@ function seekVideo(moment) {
   });
 }
 
+// Without its recording, a game can still show a moment in the 3D replay, which rebuilds the play
+// from the analysis: the sample game has no video at all, so asking for "the video used for this
+// analysis" sent people to a file picker for a video that doesn't exist. Imported analyses have
+// neither a recording nor a replay, so they still ask for the video.
+function replaysWithoutVideo() {
+  return Boolean(state.session) && !state.hasVideo && !state.session.is_temporary;
+}
+
+async function replayMoment(moment) {
+  const start = Math.max(0, number(moment.start_s));
+  const id = state.session.id;
+  state.replayStartAt = start;
+  await navigate(gamePath(id, "replay"));
+  state.replayStartAt = null;
+  // A replay opened for the first time starts at `start` once it's built; one already built
+  // seeks there now. Either way, the moment plays.
+  const replay = globalThis.VantageReplay;
+  const deadline = performance.now() + 15000;
+  while (replay && !replay.ready() && performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  // Only in this game's replay: someone may have opened another game while it was building.
+  const route = readRoute();
+  if (!replay?.ready() || route.tab !== "replay" || route.id !== id) return;
+  replay.seek(start);
+  replay.play(true);
+}
+
 function reviewMoment(moment) {
+  if (replaysWithoutVideo()) {
+    void replayMoment(moment);
+    return;
+  }
   $("playback").scrollIntoView({ behavior: "smooth", block: "start" });
   state.pendingSeek = moment;
   if (!state.hasVideo) {
@@ -1366,7 +1821,16 @@ function exportReport() {
   const url = URL.createObjectURL(blob);
   const anchor = element("a");
   anchor.href = url;
-  anchor.download = `vantage-coaching-${state.focus}.${format === "json" ? "json" : "txt"}`;
+  // Named for the game, so reports from different games don't all save as the same file.
+  const slug =
+    state.session.name
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 60) || "game";
+  anchor.download = `vantage-report-${slug}.${format === "json" ? "json" : "txt"}`;
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
@@ -1619,6 +2083,12 @@ function coachSetupCopy() {
 
 function coachNote(status, engine, running, hasReview) {
   if (!coachSupported()) {
+    // The sample's footage is synthetic: there's no video of it to upload, so it points to a game
+    // of your own instead (an imported analysis can still have its video uploaded).
+    if (state.session?.id === "demo") {
+      return { compact: true, upload: true,
+        copy: "AI video coaching reviews games you upload. Upload a match video to get feedback on your own play." };
+    }
     return { compact: true, upload: true,
       copy: "AI video coaching works on saved games with video. Upload this game’s video to analyze it." };
   }
@@ -1636,6 +2106,29 @@ function coachNote(status, engine, running, hasReview) {
       copy: cleanText(status.reason) || "This game has no saved video for the coach to watch. Upload the video to analyze it." };
   }
   return null;
+}
+
+const COACH_SLOT_LABELS = ["Near left", "Near right", "Far left", "Far right"];
+function replayLabelKey() {
+  return `vantage.replay.you_label.${state.session?.id || ""}`;
+}
+function matchCoachSlot(value) {
+  const clean = value.trim().toLowerCase();
+  return COACH_SLOT_LABELS.find((slot) => clean.startsWith(slot.toLowerCase())) || "";
+}
+function syncCoachSlotChips(syncedFromReplay = false) {
+  const current = $("ai-coach-player").value;
+  const activeSlot = matchCoachSlot(current);
+  document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
+    chip.setAttribute("aria-pressed", String(chip.dataset.coachSlot === activeSlot));
+  });
+  const note = $("ai-coach-player-sync");
+  if (syncedFromReplay && activeSlot) {
+    note.textContent = "Synced from 3D replay · add shirt color if players switched ends.";
+    note.hidden = false;
+  } else if (!activeSlot) {
+    note.hidden = true;
+  }
 }
 
 function renderCoach() {
@@ -1666,8 +2159,13 @@ function renderCoach() {
   $("ai-coach-start").hidden = !showStart;
   if (showStart) {
     if (coach.formFor !== state.session.id) {
-      $("ai-coach-player").value = readStorage(playerKey());
+      const savedCoach = readStorage(playerKey());
+      const savedReplay = readStorage(replayLabelKey());
+      $("ai-coach-player").value = savedCoach || savedReplay;
       coach.formFor = state.session.id;
+      syncCoachSlotChips(!savedCoach && Boolean(savedReplay));
+    } else {
+      syncCoachSlotChips(false);
     }
     $("ai-coach-engine-field").hidden = coach.engines.length < 2;
     $("ai-coach-engine-select").value = engine.id;
@@ -2038,6 +2536,9 @@ function renderMomentControls() {
   const label = at === null ? "" : `· ${coachTime(at)}`;
   if ($("coach-moment-time").textContent !== label) $("coach-moment-time").textContent = label;
   $("coach-ask-moment").disabled = state.chatBusy || at === null;
+  $("coach-ask-moment").textContent = at === null
+    ? "Play video to ask about a moment"
+    : `Ask about ${coachTime(at)}`;
 }
 
 function coachChatResult(result, engine) {
@@ -2193,6 +2694,23 @@ async function submitCoachQuestion(raw, { moment = false } = {}) {
 }
 
 $("import-button").addEventListener("click", () => $("stats-file").click());
+// Every analysis writes stats.json, so the file's name says nothing about the game: use the
+// name the analysis recorded, else its original video's name, before the file's.
+function importedGameName(stats, file) {
+  const recorded =
+    typeof stats?.session_name === "string" ? stats.session_name.trim() : "";
+  if (recorded) return recorded.slice(0, 200);
+  const input = [stats?.original_input, stats?.input].find(
+    (value) => typeof value === "string" && value,
+  );
+  const video = (input || "").split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+  if (video && !["source", "prepared", "annotated"].includes(video.toLowerCase()))
+    return video.slice(0, 200);
+  const fileName = file.name.replace(/\.json$/i, "");
+  return fileName && fileName.toLowerCase() !== "stats"
+    ? fileName.slice(0, 200)
+    : "Imported game";
+}
 $("stats-file").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   event.target.value = "";
@@ -2204,7 +2722,7 @@ $("stats-file").addEventListener("change", async (event) => {
     try { stats = JSON.parse(await file.text()); }
     catch { throw new Error("This file isn't valid JSON. Choose stats.json from a completed Vantage analysis."); }
     const session = await api("/api/session", { stats,
-      name: file.name.replace(/\.json$/i, "") || "Imported game" });
+      name: importedGameName(stats, file) });
     session.is_temporary = true;
     state.temporarySessions.set(session.id, session);
     renderLibrary();
@@ -2221,6 +2739,19 @@ document.addEventListener("click", (event) => {
   void navigate(url.pathname);
 });
 window.addEventListener("popstate", () => { void applyRoute(); });
+// On desktop the guidance column stays beside the game, 24 px below the top of the window. One taller
+// than the window is pinned by its bottom, 24 px above the window's bottom: the page scrolls to its
+// last card, and when it grows (a coach reply) it grows upward, so the reply stays in view.
+const GUIDANCE_PIN_MARGIN = 24;
+function fitGuidanceColumn() {
+  const column = document.querySelector(".coach-column");
+  // In a window 500 px tall or less the tabs are pinned at the top too: start below them.
+  const above = SHORT_SCREEN.matches ? $("game-tabs").offsetHeight : 0;
+  const top = Math.min(GUIDANCE_PIN_MARGIN + above, window.innerHeight - column.offsetHeight - GUIDANCE_PIN_MARGIN);
+  column.style.setProperty("--guidance-top", `${top}px`);
+}
+new ResizeObserver(fitGuidanceColumn).observe(document.querySelector(".coach-column"));
+window.addEventListener("resize", fitGuidanceColumn);
 $("coaching-retry").addEventListener("click", () => { void loadReport(); });
 document
   .querySelectorAll("[data-focus]")
@@ -2247,7 +2778,39 @@ $("ai-coach-start").addEventListener("submit", (event) => {
   void startCoachAnalysis();
 });
 $("ai-coach-player").addEventListener("input", (event) => {
-  if (state.session) writeStorage(playerKey(), event.target.value.trim());
+  if (!state.session) return;
+  const val = event.target.value.trim();
+  writeStorage(playerKey(), val);
+  const slot = matchCoachSlot(val);
+  if (slot) writeStorage(replayLabelKey(), slot);
+  syncCoachSlotChips(false);
+});
+document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    if (!state.session) return;
+    const slot = chip.dataset.coachSlot;
+    const raw = $("ai-coach-player").value.trim();
+    const prev = matchCoachSlot(raw);
+    const rest = prev ? raw.slice(prev.length).replace(/^[,\s·-]+/, "").trim() : raw;
+    const next = prev === slot ? rest : (rest ? `${slot}, ${rest}` : slot);
+    $("ai-coach-player").value = next;
+    writeStorage(playerKey(), next);
+    if (prev === slot) writeStorage(replayLabelKey(), "");
+    else writeStorage(replayLabelKey(), slot);
+    const match = globalThis.VantageReplay?.players?.().find(
+      (p) => p.label.toLowerCase() === slot.toLowerCase(),
+    );
+    if (match) globalThis.VantageReplay?.choose?.(prev === slot ? null : match.id);
+    syncCoachSlotChips(false);
+    $("ai-coach-player").focus({ preventScroll: true });
+  });
+});
+window.addEventListener("vantage:player-chosen", (event) => {
+  if (!state.session || event.detail?.sessionId !== state.session.id) return;
+  if (!readStorage(playerKey()) && event.detail.label) {
+    $("ai-coach-player").value = event.detail.label;
+    syncCoachSlotChips(true);
+  }
 });
 $("ai-coach-engine-select").addEventListener("change", (event) => {
   writeStorage(COACH_ENGINE_KEY, event.target.value);
@@ -2269,10 +2832,26 @@ $("ai-coach-upload").addEventListener("click", () => openAnalysisPanel());
 for (const type of ["loadedmetadata", "timeupdate", "seeked", "emptied"]) {
   $("session-video").addEventListener(type, renderMomentControls);
 }
+$("rename-button").addEventListener("click", startRename);
+$("rename-cancel").addEventListener("click", stopRename);
+$("rename-form").addEventListener("submit", (event) => { void saveRename(event); });
+$("rename-input").addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    stopRename();
+  }
+});
+$("delete-button").addEventListener("click", () => { void deleteGame(); });
 $("video-button").addEventListener("click", () => $("video-file").click());
-$("video-attach-trigger").addEventListener("click", () =>
-  $("video-file").click(),
-);
+$("video-attach-trigger").addEventListener("click", () => {
+  if (state.session?.id === "demo") void navigate(gamePath("demo", "replay"));
+  else $("video-file").click();
+});
+// The whole card answers a tap, not just its 64 px button: people tap the words under it and
+// the court around it. The button stays the control for keyboards and screen readers.
+$("video-empty").addEventListener("click", (event) => {
+  if (!event.target.closest("button, a, input")) $("video-attach-trigger").click();
+});
 $("video-file").addEventListener("change", (event) => {
   const file = event.target.files[0];
   event.target.value = "";
@@ -2305,8 +2884,10 @@ $("session-video").addEventListener("loadstart", () => {
 });
 $("session-video").addEventListener("error", () => {
   if (!state.hasVideo) return;
+  state.videoFailed = true;
+  syncVideoButton();
   $("video-status").textContent =
-    "Could not prepare or play this video. Attach an H.264 MP4 version of the matching recording.";
+    "This video couldn't be played. Choose Change video to attach the recording you analyzed.";
 });
 window.addEventListener("beforeunload", () => {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
@@ -2327,7 +2908,7 @@ const analysis = {
   available: false,
   configLoaded: false,
   configError: "Checking the local analyzer…",
-  maxBytes: 536870912,
+  maxBytes: 4294967296,
   maxDuration: 1200,
   job: null,
   uploading: false,
@@ -2364,12 +2945,17 @@ function invalidateAnalysisRequests() {
   analysis.pollingGeneration = null;
   clearTimeout(analysis.pollTimer);
 }
+/** "4 GB" or "512 MB", as the server's size_label shows the upload limit. */
+function sizeLabel(bytes) {
+  const gib = bytes / 1024 ** 3;
+  return gib >= 1 ? `${Number(gib.toFixed(1))} GB` : `${Math.floor(bytes / 1024 ** 2)} MB`;
+}
 function configureAnalysis(config) {
   analysis.configLoaded = true;
   analysis.available = Boolean(config.analysis_available);
   analysis.maxBytes = Number.isFinite(config.max_upload_bytes)
     ? config.max_upload_bytes
-    : 536870912;
+    : 4294967296;
   analysis.maxDuration = Number.isFinite(config.max_duration_s)
     ? config.max_duration_s
     : 1200;
@@ -2378,8 +2964,16 @@ function configureAnalysis(config) {
     : config.analysis_error ||
       "Video analysis is unavailable. Restart the local app with the trained detector installed.";
   $("analysis-file-limits").textContent =
-    `MP4, MOV, M4V, WebM or AVI · up to ${Math.round(analysis.maxBytes / 1024 / 1024)} MB · ${Math.round(analysis.maxDuration / 60)} minutes`;
+    `MP4, MOV, M4V, WebM or AVI · up to ${sizeLabel(analysis.maxBytes)} · ${Math.round(analysis.maxDuration / 60)} minutes`;
   renderAnalysis();
+}
+// A video that failed while uploading or preparing never reached analysis: say so, and keep the
+// steps on Upload, rather than "Analysis could not finish" on step 3.
+function failedBeforeAnalysis(job = analysis.job) {
+  return (
+    job?.status === "failed" &&
+    ["Upload failed", "Preparation failed"].includes(job.stage)
+  );
 }
 function analysisStageLabel(job = analysis.job) {
   if (analysis.uploading) return "Uploading video";
@@ -2390,8 +2984,12 @@ function analysisStageLabel(job = analysis.job) {
     queued: "Waiting for the analyzer",
     analyzing: "Analyzing your game",
     rendering: "Creating your annotated replay",
-    completed: "Your coaching review is ready",
-    failed: "Analysis could not finish",
+    // The analysis measured the game; an AI coach review only exists once you ask for one on
+    // the game's Coaching tab ("Your AI coach review is ready."), so this doesn't promise one.
+    completed: "Game analysis ready",
+    failed: failedBeforeAnalysis(job)
+      ? "This video can't be used"
+      : "Analysis could not finish",
     cancelled: "Analysis cancelled",
   };
   return labels[job?.status] || "Video analysis";
@@ -2416,7 +3014,10 @@ function renderAnalysis() {
   $("analysis-retry").hidden = !analysis.connectionError;
   $("analysis-retry").disabled = analysis.actionBusy;
   const activeStep =
-    analysis.uploading || !job || job.status === "preparing"
+    analysis.uploading ||
+    !job ||
+    job.status === "preparing" ||
+    failedBeforeAnalysis(job)
       ? "upload"
       : calibrating
         ? "court"
@@ -2447,10 +3048,13 @@ function renderAnalysis() {
     job?.total_frames > 0
       ? `${Number(job.frames_done || 0).toLocaleString()} / ${Number(job.total_frames).toLocaleString()} frames`
       : "";
+  const timeLeft = analysis.uploading ? "" : analysisTimeLeft(job);
   $("analysis-job-detail").textContent = analysis.uploading
     ? "Keep this tab open until the upload finishes."
-    : [job?.stage, frames].filter(Boolean).join(" · ");
-  $("analysis-cancel").hidden = !analysis.uploading && (!job || terminal);
+    : [job?.stage, frames, timeLeft].filter(Boolean).join(" · ");
+  // Once the game is in the library (its video being prepared) it can't be cancelled.
+  $("analysis-cancel").hidden =
+    !analysis.uploading && (!job || terminal || job.cancellable === false);
   $("analysis-cancel").textContent = analysis.uploading
     ? "Cancel upload"
     : "Cancel analysis";
@@ -2473,12 +3077,15 @@ function renderAnalysis() {
   $("analysis-view-results").hidden = job?.status !== "completed";
   $("analysis-view-results").disabled = analysis.openingResult;
   $("analysis-another").disabled = analysis.openingResult;
+  // The panel already shows the job, so the banner behind it stays hidden while it's open (it
+  // read "Ready to mark the court · Mark court" through the scrim beside the frame you mark).
   $("analysis-banner").hidden =
-    analysis.dismissed || (!job && !analysis.uploading);
+    analysis.dismissed || (!job && !analysis.uploading) || $("analysis-dialog").open;
+  $("analysis-banner-dismiss").hidden = !terminal;
   $("analysis-banner-title").textContent = analysisStageLabel();
   $("analysis-banner-copy").textContent = analysis.uploading
     ? analysis.uploadName
-    : job?.name || "";
+    : [job?.name, timeLeft].filter(Boolean).join(" · ");
   $("analysis-banner-open").textContent =
     job?.status === "completed"
       ? "View results"
@@ -2516,21 +3123,40 @@ function acceptAnalysisJob(job, autoOpen = true) {
     throw new Error(
       "The analyzer returned an unreadable job. Please reconnect.",
     );
+  const justCompleted =
+    job.status === "completed" &&
+    !(analysis.job?.id === job.id && analysis.job.status === "completed");
   analysis.job = job;
   analysis.error = "";
   analysis.connectionError = false;
   if (analysisTerminal(job)) analysis.cancelling = false;
-  rememberAnalysisJob(job.id);
+  // Remember only an analysis that's still going, so a reload can reconnect to it. A finished one
+  // is in the library; remembering it meant that after Vantage restarted (the jobs live in its
+  // memory), the next upload opened on a red "no longer available" error about it.
+  rememberAnalysisJob(analysisTerminal(job) ? null : job.id);
   if (job.status === "awaiting_calibration" && analysis.previewId !== job.id) {
     analysis.previewId = job.id;
     analysis.previewReady = false;
     analysis.corners = [null, null, null, null];
+    const margin = cornerMargin(job.video);
     for (let index = 0; index < 4; index++) {
       $("corner-" + index + "-x").value = "";
       $("corner-" + index + "-y").value = "";
-      $("corner-" + index + "-x").max = String(job.video.width - 1);
-      $("corner-" + index + "-y").max = String(job.video.height - 1);
+      for (const axis of ["x", "y"]) $("corner-" + index + "-" + axis).min = String(-margin);
+      $("corner-" + index + "-x").max = String(job.video.width - 1 + margin);
+      $("corner-" + index + "-y").max = String(job.video.height - 1 + margin);
     }
+    const maxTime = Math.max(0, Math.floor((job.video.duration_s || 0) * 2) / 2);
+    $("calibration-frame-time").max = String(maxTime || 1);
+    $("calibration-frame-time").value = "0";
+    $("calibration-frame-time").disabled = maxTime <= 0;
+    $("calibration-frame-label").textContent = "0:00";
+    // The frame is the video inside its border (cornerMargin), the image inset by that much.
+    const frame = $("calibration-frame");
+    const framed = [job.video.width + 2 * margin, job.video.height + 2 * margin];
+    frame.style.aspectRatio = `${framed[0]} / ${framed[1]}`;
+    frame.style.setProperty("--inset-x", `${(margin / framed[0]) * 100}%`);
+    frame.style.setProperty("--inset-y", `${(margin / framed[1]) * 100}%`);
     $("analysis-preview").src =
       `/api/analysis/${encodeURIComponent(job.id)}/preview`;
   }
@@ -2539,7 +3165,37 @@ function acceptAnalysisJob(job, autoOpen = true) {
     void openCompletedAnalysis();
   } else if (!analysisTerminal(job) && job.status !== "awaiting_calibration") {
     scheduleAnalysisPoll();
+  } else if (justCompleted) {
+    // Finished with the panel hidden: put the new game in Your games now, not after a reload.
+    void refreshLibrary();
   }
+}
+// Time left, from how fast the current step has gone over the last 20 seconds of progress.
+// Detecting is the last long step: the statistics after it take seconds, and the game page draws
+// the overlays over the video itself rather than waiting for them to be rendered into a copy.
+const analysisPace = { key: "", samples: [] };
+function analysisTimeLeft(job) {
+  const stage = job?.stage || "";
+  const measured = /^(detect|render)/i.test(stage) && job.total_frames > 0;
+  const key = measured ? `${job.id}:${stage}` : "";
+  if (key !== analysisPace.key) {
+    analysisPace.key = key;
+    analysisPace.samples = [];
+  }
+  if (!measured) return "";
+  const now = performance.now();
+  const samples = analysisPace.samples;
+  const done = Number(job.frames_done) || 0;
+  if (!samples.length || samples[samples.length - 1][1] !== done) samples.push([now, done]);
+  while (samples.length > 2 && now - samples[0][0] > 20000) samples.shift();
+  const [startTime, startFrames] = samples[0];
+  const [lastTime, lastFrames] = samples[samples.length - 1];
+  // Wait for a few seconds of steady progress before promising anything.
+  if (lastTime - startTime < 4000 || lastFrames <= startFrames) return "";
+  const perSecond = (lastFrames - startFrames) / ((lastTime - startTime) / 1000);
+  const seconds = (job.total_frames - done) / perSecond;
+  if (seconds < 50) return "less than a minute left";
+  return `about ${Math.round(seconds / 60)} min left`;
 }
 function scheduleAnalysisPoll(delay = 1200) {
   clearTimeout(analysis.pollTimer);
@@ -2559,7 +3215,7 @@ async function pollAnalysisJob() {
     if (error.status === 404) {
       analysis.job = null;
       analysis.error =
-        "This analysis job is no longer available. Completed sessions remain in Your sessions; upload the video again if it did not finish.";
+        "This analysis stopped, most likely because Vantage restarted. Finished games are in Your games; upload the video again to analyze it.";
       analysis.connectionError = false;
       rememberAnalysisJob(null);
     } else {
@@ -2613,7 +3269,7 @@ async function uploadAnalysisVideo(file) {
     return;
   }
   if (!file.size || file.size > analysis.maxBytes) {
-    analysis.error = `Choose a non-empty video smaller than ${Math.round(analysis.maxBytes / 1024 / 1024)} MB.`;
+    analysis.error = `Choose a non-empty video smaller than ${sizeLabel(analysis.maxBytes)}.`;
     renderAnalysis();
     return;
   }
@@ -2636,7 +3292,9 @@ async function uploadAnalysisVideo(file) {
       xhr.open("POST", `/api/analysis?name=${encodeURIComponent(file.name)}`);
       xhr.setRequestHeader("Content-Type", "application/octet-stream");
       xhr.setRequestHeader("Accept", "application/json");
-      xhr.timeout = 15 * 60 * 1000;
+      // At least 15 minutes, and long enough for the whole file at 1 MB/s (slow Wi-Fi): a 4 GB
+      // recording gets about 67 minutes.
+      xhr.timeout = Math.max(15 * 60 * 1000, Math.ceil(file.size / 1_000_000) * 1000);
       xhr.upload.addEventListener("progress", (event) => {
         if (generation !== analysis.generation) return;
         analysis.uploadProgress = event.lengthComputable
@@ -2693,32 +3351,94 @@ async function uploadAnalysisVideo(file) {
     renderAnalysis();
   }
 }
+// A corner may be marked a little outside the frame, in a border drawn around it: a fence or
+// corner mount often cuts one corner off just past the edge, and a stand-in mark inside the
+// frame would skew the court. The border is this share of the frame's shorter side, as the server
+// allows (config.py court.corner_margin_fraction) and the iPhone app draws it.
+const CORNER_MARGIN_FRACTION = 0.12;
+function cornerMargin(video) {
+  // Rounded down, so every whole-pixel corner allowed here is inside the server's margin too.
+  return Math.floor(CORNER_MARGIN_FRACTION * Math.min(video.width, video.height));
+}
 function validCorner(point, video) {
+  const margin = cornerMargin(video);
   return (
     Array.isArray(point) &&
     point.length === 2 &&
     point.every(Number.isFinite) &&
-    point[0] >= 0 &&
-    point[0] < video.width &&
-    point[1] >= 0 &&
-    point[1] < video.height
+    point[0] >= -margin &&
+    point[0] < video.width + margin &&
+    point[1] >= -margin &&
+    point[1] < video.height + margin
   );
 }
+function segmentsCross(a, b, c, d) {
+  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const d1 = cross(a, b, c);
+  const d2 = cross(a, b, d);
+  const d3 = cross(c, d, a);
+  const d4 = cross(c, d, b);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+}
+
+// What's wrong with four placed corners, and which of them it's about (the step pills and the
+// mini court flag those), or null.
+function calibrationProblem(corners, video) {
+  if (!corners.every((point) => validCorner(point, video))) return null;
+  for (let i = 0; i < 4; i++) {
+    for (let j = i + 1; j < 4; j++) {
+      if (Math.hypot(corners[i][0] - corners[j][0], corners[i][1] - corners[j][1]) < 10) {
+        return { corners: [i, j],
+          text: "Two corners sit on the same spot. Place each mark on a distinct outer court corner." };
+      }
+    }
+  }
+  if (segmentsCross(corners[0], corners[1], corners[2], corners[3]) ||
+      segmentsCross(corners[1], corners[2], corners[3], corners[0])) {
+    return { corners: [0, 1, 2, 3],
+      text: "Corners cross over each other. Click around the outer perimeter in order: 1 near-left → 2 near-right → 3 far-right → 4 far-left." };
+  }
+  return null;
+}
+
 function renderCalibration() {
   const job = analysis.job;
   if (job?.status !== "awaiting_calibration" || !job.video) return;
   const video = job.video;
+  $("calibration-loading").hidden = analysis.previewReady;
   const next = analysis.corners.findIndex(
     (point) => !validCorner(point, video),
   );
-  $("calibration-instruction").textContent =
-    next === -1
-      ? "All four corners selected. Check the outline, then run analysis."
+  const problem = next === -1 ? calibrationProblem(analysis.corners, video) : null;
+  const issue = problem?.text || "";
+  $("calibration-warning").textContent = issue;
+  $("calibration-warning").hidden = !issue;
+  // A corner caught up in the problem is flagged, not ticked: four green ticks above the red
+  // warning said the marking was fine.
+  const cornerState = (idx) => problem?.corners.includes(idx) ? "invalid"
+    : validCorner(analysis.corners[idx], video) ? "done" : idx === next ? "active" : "pending";
+  document.querySelectorAll("[data-corner-step]").forEach((pill) => {
+    const idx = Number(pill.dataset.cornerStep);
+    const stateName = cornerState(idx);
+    pill.dataset.state = stateName;
+    pill.querySelector("span").textContent =
+      stateName === "invalid" ? "!" : stateName === "done" ? "✓" : String(idx + 1);
+  });
+  document.querySelectorAll("[data-mini-corner]").forEach((dot) => {
+    const idx = Number(dot.dataset.miniCorner);
+    const stateName = cornerState(idx);
+    dot.dataset.state = stateName;
+    dot.querySelector("text").textContent = stateName === "invalid" ? "!" : String(idx + 1);
+  });
+  $("calibration-instruction").textContent = issue
+    ? "Drag the corners so the outline traces the outer court, or start again with Reset."
+    : next === -1
+      ? "All four corners selected. Drag a corner to adjust it, then run analysis."
       : `Select corner ${next + 1}: ${CORNER_NAMES[next]}.`;
   $("calibration-video-meta").textContent =
     `${video.width} × ${video.height} · ${time(video.duration_s)} · ${Number(video.fps).toFixed(1)} fps`;
   $("analysis-start").disabled =
-    next !== -1 || !analysis.previewReady || analysis.actionBusy;
+    next !== -1 || Boolean(issue) || !analysis.previewReady || analysis.actionBusy;
   $("analysis-start").textContent = analysis.actionBusy
     ? "Starting analysis…"
     : "Run analysis";
@@ -2727,9 +3447,18 @@ function renderCalibration() {
   $("calibration-reset").disabled =
     analysis.corners.every((point) => !point) || analysis.actionBusy;
   const overlay = $("calibration-overlay");
-  overlay.setAttribute("viewBox", `0 0 ${video.width} ${video.height}`);
+  const margin = cornerMargin(video);
+  overlay.setAttribute(
+    "viewBox",
+    `${-margin} ${-margin} ${video.width + 2 * margin} ${video.height + 2 * margin}`,
+  );
   const ns = "http://www.w3.org/2000/svg";
-  const nodes = [];
+  // The video's own edge, dashed, so the border around it reads as outside the recording.
+  const edge = document.createElementNS(ns, "rect");
+  edge.setAttribute("width", video.width);
+  edge.setAttribute("height", video.height);
+  edge.setAttribute("class", "calibration-edge");
+  const nodes = [edge];
   const points = analysis.corners.filter((point) => validCorner(point, video));
   if (points.length > 1) {
     const outline = document.createElementNS(
@@ -2740,7 +3469,7 @@ function renderCalibration() {
       "points",
       points.map((point) => point.join(",")).join(" "),
     );
-    outline.setAttribute("class", "calibration-outline");
+    outline.setAttribute("class", issue ? "calibration-outline is-invalid" : "calibration-outline");
     nodes.push(outline);
   }
   const radius = Math.max(video.width, video.height) * 0.013;
@@ -2778,7 +3507,8 @@ async function startVideoAnalysis() {
     job?.status !== "awaiting_calibration" ||
     analysis.actionBusy ||
     !analysis.previewReady ||
-    !analysis.corners.every((point) => validCorner(point, job.video))
+    !analysis.corners.every((point) => validCorner(point, job.video)) ||
+    Boolean(calibrationProblem(analysis.corners, job.video))
   )
     return;
   invalidateAnalysisRequests();
@@ -2789,7 +3519,10 @@ async function startVideoAnalysis() {
   try {
     const result = await api(
       `/api/analysis/${encodeURIComponent(job.id)}/start`,
-      { corners: analysis.corners, synthetic: $("analysis-synthetic").checked },
+      {
+        corners: analysis.corners,
+        synthetic: !$("analysis-synthetic-field").hidden && $("analysis-synthetic").checked,
+      },
     );
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
@@ -2817,6 +3550,9 @@ async function cancelVideoAnalysis() {
   }
   const id = analysis.job?.id;
   if (!id || analysisTerminal()) return;
+  // Before Run analysis there's nothing to show for a cancelled job, so the panel just closes
+  // (its close handler forgets the job) instead of opening an "Analysis cancelled" page.
+  const beforeStart = analysis.job.status === "awaiting_calibration";
   invalidateAnalysisRequests();
   const generation = analysis.generation;
   analysis.actionBusy = true;
@@ -2828,6 +3564,10 @@ async function cancelVideoAnalysis() {
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
     acceptAnalysisJob(job, false);
+    if (beforeStart && job.status === "cancelled" && $("analysis-dialog").open) {
+      $("analysis-dialog").close();
+      notice("Analysis cancelled. Your video wasn’t analyzed.");
+    }
   } catch (error) {
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
@@ -2873,10 +3613,26 @@ async function openCompletedAnalysis() {
 for (const id of ["upload-button", "games-upload"]) {
   $(id).addEventListener("click", openAnalysisPanel);
 }
-$("games-refresh").addEventListener("click", () => { void refreshLibrary(); });
+// Coming back to the tab picks up games added meanwhile, such as a command-line analysis saved
+// into the same folder, so the library needs no Refresh button.
+let libraryCheckedAt = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !account.started) return;
+  if (document.body.classList.contains("is-auth")) return; // Signed out.
+  if (Date.now() - libraryCheckedAt < 5000) return;
+  libraryCheckedAt = Date.now();
+  void refreshLibrary();
+});
 $("analysis-close").addEventListener("click", () =>
   $("analysis-dialog").close(),
 );
+// You cancelled it, so once the panel closes there's nothing left to review: no "Analysis
+// cancelled" banner over Your games, and none after a reload. Otherwise the banner, hidden while
+// the panel was open, comes back to show the job.
+$("analysis-dialog").addEventListener("close", () => {
+  if (analysis.job?.status === "cancelled") resetAnalysis();
+  else renderAnalysis();
+});
 $("analysis-choose-file").addEventListener("click", () =>
   $("analysis-file").click(),
 );
@@ -2915,37 +3671,107 @@ $("analysis-preview").addEventListener("error", () => {
   analysis.connectionError = true;
   renderAnalysis();
 });
-$("calibration-overlay").addEventListener("click", (event) => {
+// Corners: press to place the next one, or on a placed one to pick it up, then drag to adjust.
+// While the pointer is down, a loupe magnifies the frame around it, so a finger on a phone can
+// still put a corner exactly on the line's end.
+const calibrationDrag = { index: -1, pointer: null };
+// The video pixel under the pointer; `rect` is the whole frame, border included.
+function calibrationPoint(event, rect, video) {
+  const margin = cornerMargin(video);
+  const clamp = (value, max) => Math.max(-margin, Math.min(max + margin - 1, Math.round(value)));
+  return [
+    clamp(((event.clientX - rect.left) / rect.width) * (video.width + 2 * margin) - margin, video.width),
+    clamp(((event.clientY - rect.top) / rect.height) * (video.height + 2 * margin) - margin, video.height),
+  ];
+}
+function showCalibrationLoupe(point, rect, video) {
+  const loupe = $("calibration-loupe");
+  const preview = $("analysis-preview");
+  const zoom = 3;
+  const size = Math.round(Math.min(120, Math.max(84, rect.height * 0.5)));
+  const gap = 26;
+  // The pointer and the image within the frame, which has the border around the video.
+  const margin = cornerMargin(video);
+  const across = video.width + 2 * margin;
+  const down = video.height + 2 * margin;
+  const x = ((point[0] + margin) / across) * rect.width;
+  const y = ((point[1] + margin) / down) * rect.height;
+  const image = {
+    left: (margin / across) * rect.width,
+    top: (margin / down) * rect.height,
+    width: (video.width / across) * rect.width,
+    height: (video.height / down) * rect.height,
+  };
+  loupe.style.width = loupe.style.height = `${size}px`;
+  loupe.style.backgroundImage = `url("${preview.currentSrc || preview.src}")`;
+  loupe.style.backgroundSize = `${image.width * zoom}px ${image.height * zoom}px`;
+  loupe.style.backgroundPosition =
+    `${size / 2 - (x - image.left) * zoom}px ${size / 2 - (y - image.top) * zoom}px`;
+  // Above the pointer, else below it, else beside it (a short phone frame), inside the frame.
+  let left = x - size / 2;
+  let top = y - size - gap;
+  if (top < 4) top = y + gap;
+  if (top + size > rect.height - 4) {
+    top = Math.max(4, Math.min(rect.height - size - 4, y - size / 2));
+    left = x < rect.width / 2 ? x + gap : x - size - gap;
+  }
+  left = Math.max(4, Math.min(rect.width - size - 4, left));
+  loupe.style.transform = `translate(${left}px, ${top}px)`;
+  loupe.hidden = false;
+}
+function endCalibrationDrag() {
+  if (calibrationDrag.index === -1) return;
+  calibrationDrag.index = -1;
+  calibrationDrag.pointer = null;
+  $("calibration-loupe").hidden = true;
+  $("calibration-overlay").classList.remove("is-dragging");
+  writeCornerInputs();
+}
+$("calibration-overlay").addEventListener("pointerdown", (event) => {
   if (
     !analysis.previewReady ||
     analysis.actionBusy ||
-    analysis.job?.status !== "awaiting_calibration"
+    analysis.job?.status !== "awaiting_calibration" ||
+    (event.pointerType === "mouse" && event.button !== 0)
   )
     return;
   const video = analysis.job.video;
-  const index = analysis.corners.findIndex(
-    (point) => !validCorner(point, video),
-  );
-  if (index === -1) return;
-  const rect = event.currentTarget.getBoundingClientRect();
-  analysis.corners[index] = [
-    Math.max(
-      0,
-      Math.min(
-        video.width - 1,
-        Math.round(((event.clientX - rect.left) / rect.width) * video.width),
-      ),
-    ),
-    Math.max(
-      0,
-      Math.min(
-        video.height - 1,
-        Math.round(((event.clientY - rect.top) / rect.height) * video.height),
-      ),
-    ),
-  ];
-  writeCornerInputs();
+  const overlay = event.currentTarget;
+  const rect = overlay.getBoundingClientRect();
+  const point = calibrationPoint(event, rect, video);
+  // A placed corner within reach of the pointer (24 px on screen) is picked up, nearest first.
+  const reach = (24 / rect.width) * (video.width + 2 * cornerMargin(video));
+  let index = -1;
+  let nearest = Infinity;
+  analysis.corners.forEach((corner, i) => {
+    if (!validCorner(corner, video)) return;
+    const distance = Math.hypot(corner[0] - point[0], corner[1] - point[1]);
+    if (distance <= reach && distance < nearest) [index, nearest] = [i, distance];
+  });
+  if (index === -1) {
+    index = analysis.corners.findIndex((corner) => !validCorner(corner, video));
+    if (index === -1) return;
+    analysis.corners[index] = point;
+  }
+  event.preventDefault();
+  overlay.setPointerCapture(event.pointerId);
+  calibrationDrag.index = index;
+  calibrationDrag.pointer = event.pointerId;
+  overlay.classList.add("is-dragging");
+  renderCalibration();
+  showCalibrationLoupe(analysis.corners[index], rect, video);
 });
+$("calibration-overlay").addEventListener("pointermove", (event) => {
+  if (calibrationDrag.index === -1 || event.pointerId !== calibrationDrag.pointer) return;
+  const video = analysis.job?.video;
+  if (!video) return endCalibrationDrag();
+  const rect = event.currentTarget.getBoundingClientRect();
+  analysis.corners[calibrationDrag.index] = calibrationPoint(event, rect, video);
+  renderCalibration();
+  showCalibrationLoupe(analysis.corners[calibrationDrag.index], rect, video);
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+  $("calibration-overlay").addEventListener(type, endCalibrationDrag);
 for (let index = 0; index < 4; index++) {
   for (const axis of ["x", "y"])
     $("corner-" + index + "-" + axis).addEventListener("input", () => {
@@ -2968,6 +3794,30 @@ $("calibration-reset").addEventListener("click", () => {
   analysis.corners = [null, null, null, null];
   writeCornerInputs();
 });
+let previewSeekTimer = null;
+$("calibration-frame-time").addEventListener("input", (event) => {
+  const seconds = Number(event.target.value) || 0;
+  $("calibration-frame-label").textContent = time(seconds);
+  clearTimeout(previewSeekTimer);
+  previewSeekTimer = setTimeout(() => {
+    const job = analysis.job;
+    if (job?.status !== "awaiting_calibration") return;
+    analysis.previewReady = false;
+    renderCalibration();
+    const query = seconds > 0 ? `?at=${encodeURIComponent(seconds.toFixed(1))}` : "";
+    $("analysis-preview").src = `/api/analysis/${encodeURIComponent(job.id)}/preview${query}`;
+  }, 140);
+});
+// Developer mode shows QA tools players don't need, such as labelling an upload as synthetic
+// footage (an animation, not a recorded match). ?developer=1 on any Vantage page turns it on in
+// this browser until ?developer=0; without it the label was a stray checkbox above Run analysis.
+const DEVELOPER_KEY = "vantage.developer";
+function developerMode() {
+  const flag = new URLSearchParams(window.location.search).get("developer");
+  if (flag === "1" || flag === "0") writeStorage(DEVELOPER_KEY, flag === "1" ? "1" : "");
+  return readStorage(DEVELOPER_KEY) === "1";
+}
+$("analysis-synthetic-field").hidden = !developerMode();
 $("analysis-start").addEventListener("click", startVideoAnalysis);
 $("analysis-cancel").addEventListener("click", cancelVideoAnalysis);
 $("analysis-view-results").addEventListener("click", openCompletedAnalysis);
@@ -2975,6 +3825,12 @@ $("analysis-another").addEventListener("click", resetAnalysis);
 $("analysis-banner-open").addEventListener("click", () => {
   if (analysis.job?.status === "completed") void openCompletedAnalysis();
   else openAnalysisPanel();
+});
+$("analysis-banner-dismiss").addEventListener("click", () => {
+  if (!analysisTerminal()) return;
+  analysis.dismissed = true;
+  rememberAnalysisJob(null);
+  renderAnalysis();
 });
 $("analysis-retry").addEventListener("click", async () => {
   analysis.error = "";
@@ -3010,6 +3866,20 @@ $("auth-forgot").addEventListener("click", () => {
 $("profile-form").addEventListener("submit", (event) => { void saveProfile(event); });
 $("password-form").addEventListener("submit", (event) => { void changePassword(event); });
 $("sign-out-button").addEventListener("click", () => { void signOut(); });
+// Appearance: System (follow this computer), Light or Dark, saved on this browser by theme.js.
+function syncAppearance() {
+  const choice = window.vantageTheme ? window.vantageTheme.get() : "system";
+  for (const button of document.querySelectorAll("[data-theme-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.themeChoice === choice));
+  }
+}
+$("appearance").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-theme-choice]");
+  if (!button || !window.vantageTheme) return;
+  window.vantageTheme.set(button.dataset.themeChoice);
+  syncAppearance();
+});
+syncAppearance();
 document.querySelectorAll("[data-reveal]").forEach((button) => {
   button.addEventListener("click", () => {
     const input = $(button.dataset.reveal);

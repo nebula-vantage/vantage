@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Merged with the keys the build settings generate (GENERATE_INFOPLIST_FILE). Only what has no
+     build setting lives here: the launch screen's colour, the page background in light and dark
+     (Assets.xcassets/LaunchBackground), so a cold launch doesn't flash white; and where anonymous
+     usage goes (UsageReporter), from the VANTAGE_USAGE_HOST and VANTAGE_USAGE_KEY build settings. -->
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Use the rear camera to record your pickleball match.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Include court sound in your match recordings.</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>VantageUsageURL</key>
+	<string>https://$(VANTAGE_USAGE_HOST)/api/ingest</string>
+	<key>VantageUsageKey</key>
+	<string>$(VANTAGE_USAGE_KEY)</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+</dict>
+</plist>

@@ -10,6 +10,19 @@ from vantage.ball_tracker import BallTracker
 from vantage.records import Detection, FrameRecord
 
 
+def precision_arguments(config: dict) -> dict:
+    """Ultralytics predict() arguments for the configured precision: half precision on a GPU,
+    nothing (full precision) on a CPU. Ultralytics 8.4 asks for half precision as `quantize=16`;
+    its old `half` argument still works but logs a deprecation warning on every call (a warning
+    per batch, 13,500 an hour of video), even as `half=False`. Older releases only know `half`."""
+    detection = config["detection"]
+    if not detection["half_precision"] or str(detection["device"]).lower() == "cpu":
+        return {}
+    from ultralytics.cfg import DEFAULT_CFG_DICT
+
+    return {"quantize": 16} if "quantize" in DEFAULT_CFG_DICT else {"half": True}
+
+
 class Detector:
     def __init__(self, config: dict, width: int, height: int, fps: float, work_dir: Path):
         self.config = config
@@ -40,13 +53,37 @@ class Detector:
         expected = set(config["model"]["classes"].values())
         if not expected.issubset(set(self.model.names)):
             raise RuntimeError("Model class IDs do not match CONFIG['model']['classes'].")
+        self.precision = precision_arguments(config)
 
     def process(self, frame, index: int, time_s: float) -> FrameRecord:
+        return self.process_batch([frame], [index], [time_s])[0]
+
+    def process_batch(self, frames, indices, times) -> list[FrameRecord]:
+        """Detect consecutive frames in one model call (faster on a GPU), then track them one by
+        one in order, exactly as if each had been processed alone."""
+        results = self._detect(list(frames))
+        return [
+            self._track(result, frame, index, time_s)
+            for result, frame, index, time_s in zip(results, frames, indices, times, strict=True)
+        ]
+
+    def _detect(self, frames: list) -> list:
+        results = self._predict(frames)
+        # An Apple GPU can return nothing at all for a large half-precision batch (8 frames at
+        # 1536 px gave no boxes in 4 of 5 runs), which would leave a game without players or
+        # ball. A batch without a single box is detected again a frame at a time, which doesn't
+        # fail that way; a stretch that's really empty, such as the court before play, costs a
+        # second pass.
+        if len(frames) > 1 and not any(r.boxes is not None and len(r.boxes) for r in results):
+            results = [self._predict([frame])[0] for frame in frames]
+        return results
+
+    def _predict(self, frames: list) -> list:
         cfg = self.config["detection"]
         classes = self.config["model"]["classes"]
         with contextlib.redirect_stdout(sys.stderr):
-            result = self.model.predict(
-                frame,
+            return self.model.predict(
+                frames,
                 classes=list(classes.values()),
                 conf=cfg["confidence"],
                 iou=cfg["iou"],
@@ -55,7 +92,12 @@ class Detector:
                 max_det=cfg["max_detections"],
                 verbose=False,
                 save=False,
-            )[0]
+                **self.precision,
+            )
+
+    def _track(self, result, frame, index: int, time_s: float) -> FrameRecord:
+        cfg = self.config["detection"]
+        classes = self.config["model"]["classes"]
         record = FrameRecord(index, time_s)
         self.raw_balls = []
         boxes = result.boxes

@@ -65,11 +65,13 @@ class Overlay:
 
     def draw(self, frame, record, sample, speed):
         v = self.visual
+        labels = v["track_labels"]
         for player in record.players:
             label = f"Player {player.track_id}" if player.track_id is not None else "Player ?"
-            self.box(frame, player, v["player_color"], label)
+            self.box(frame, player, v["player_color"], label if labels else None)
         if record.ball is not None:
-            self.box(frame, record.ball, v["ball_color"], f"Ball {record.ball.track_id}")
+            label = f"Ball {record.ball.track_id}" if labels else None
+            self.box(frame, record.ball, v["ball_color"], label)
         if sample is None or sample.segment_id != self.segment:
             self.trail.clear()
         self.segment = sample.segment_id if sample is not None else None
@@ -129,7 +131,12 @@ class Overlay:
             and self.rallies[self.rally_index + 1].crossing_times_s[0] <= record.time_s
         ):
             self.rally_index += 1
-        lines = self.stats_lines(record, sample, speed)
+        if v["stats_panel"]:
+            self.panel(frame, self.stats_lines(record, sample, speed))
+        return frame
+
+    def panel(self, frame, lines):
+        v = self.visual
         margin = max(1, round(v["margin"] * self.scale))
         line_height = max(1, round(v["line_height"] * self.scale))
         panel_width = min(
@@ -146,7 +153,6 @@ class Overlay:
         cv2.addWeighted(panel, v["panel_alpha"], roi, 1 - v["panel_alpha"], 0, dst=roi)
         for i, line in enumerate(lines):
             self.text(frame, line, (margin, margin + (i + 1) * line_height), v["text_color"])
-        return frame
 
     def stats_lines(self, record, sample, speed):
         rally = self.rallies[self.rally_index] if self.rally_index >= 0 else None

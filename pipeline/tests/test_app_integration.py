@@ -166,6 +166,75 @@ class AppIntegrationTests(unittest.TestCase):
         self.assertEqual(session["name"], game["name"])
         self.assertEqual(session["stats"]["shot_count"], game["shot_count"])
 
+    def post_json(self, path, payload):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        try:
+            data = json.dumps(payload).encode()
+            connection.request(
+                "POST",
+                path,
+                body=data,
+                headers={"Cookie": self.cookie, "Content-Type": "application/json"},
+            )
+            response = connection.getresponse()
+            return response.status, json.loads(response.read() or b"null")
+        finally:
+            connection.close()
+
+    def test_a_game_can_be_renamed_without_touching_its_analysis(self):
+        stats_before = (self.run / "stats.json").read_bytes()
+        rename = f"/api/sessions/{self.sid}/name"
+        self.assertEqual(
+            self.post_json(rename, {"name": "  League   final  "}), (200, {"name": "League final"})
+        )
+        self.assertEqual(self.listed_game()["name"], "League final")
+        self.assertEqual(
+            self.request("GET", f"/api/sessions/{self.sid}")[1]["name"], "League final"
+        )
+        # The analysis record, which the AI coach's saved evidence is tied to, is unchanged.
+        self.assertEqual((self.run / "stats.json").read_bytes(), stats_before)
+        for bad in ("x" * 121, "two\nlines", 7):
+            with self.subTest(name=bad):
+                self.assertEqual(self.post_json(rename, {"name": bad})[0], 400)
+        self.assertEqual(self.listed_game()["name"], "League final")
+        # An empty name goes back to the automatic one.
+        self.assertEqual(self.post_json(rename, {"name": ""}), (200, {"name": "Saturday practice"}))
+        self.assertFalse((self.run / "name.json").exists())
+        missing = "/api/sessions/0123456789abcdef0123/name"
+        self.assertEqual(self.post_json(missing, {"name": "Nope"})[0], 404)
+
+    def test_renaming_never_writes_through_a_planted_link(self):
+        outside = self.run.parent / "outside.txt"
+        outside.write_text("keep me")
+        (self.run / ".name.json.tmp").symlink_to(outside)
+        (self.run / "name.json").symlink_to(outside)
+        self.assertEqual(self.listed_game()["name"], "Saturday practice")  # The link is ignored.
+        rename = f"/api/sessions/{self.sid}/name"
+        self.assertEqual(
+            self.post_json(rename, {"name": "League final"}), (200, {"name": "League final"})
+        )
+        self.assertEqual(outside.read_text(), "keep me")
+        self.assertFalse((self.run / "name.json").is_symlink())
+
+    def test_a_saved_game_can_be_deleted(self):
+        self.assertEqual(
+            self.post_json(f"/api/sessions/{self.sid}/delete", {}), (200, {"deleted": True})
+        )
+        self.assertFalse(self.run.exists())
+        status, listing, _ = self.request("GET", "/api/sessions")
+        self.assertEqual((status, listing["sessions"]), (200, []))
+        self.assertEqual(self.post_json(f"/api/sessions/{self.sid}/delete", {})[0], 404)
+
+    def test_a_library_that_is_itself_one_game_is_not_deleted(self):
+        server = CoachingServer(("127.0.0.1", 0), self.run)
+        try:
+            (sid,) = server.library.directories()
+            with self.assertRaises(ValueError):
+                server.library.delete(sid)
+            self.assertTrue((self.run / "stats.json").is_file())
+        finally:
+            server.server_close()
+
     def test_insufficient_evidence_is_missing_counts_in_the_games_list(self):
         self.stats.update(
             rally_count=0,
@@ -222,9 +291,28 @@ class AppIntegrationTests(unittest.TestCase):
         game = self.listed_game()
         self.assertFalse(game["is_demo"])
         self.assertFalse(game["has_video"])
+        self.assertFalse(game["has_coach_review"])
+        self.assertIsNone(game["coach_next_focus"])
         self.assertIsNone(game["thumbnail_url"])
         (self.run / "prepared.mp4").write_bytes(b"saved prepared video")
-        self.assertTrue(self.listed_game()["has_video"])
+        coach_dir = self.run / ".coach"
+        coach_dir.mkdir()
+        (coach_dir / "analysis.json").write_text(
+            json.dumps(
+                {
+                    "analysis": {
+                        "headline": "Solid resets",
+                        "next_focus": "Hold the kitchen line after third-shot drops.",
+                    }
+                }
+            )
+        )
+        updated = self.listed_game()
+        self.assertTrue(updated["has_video"])
+        self.assertTrue(updated["has_coach_review"])
+        self.assertEqual(
+            updated["coach_next_focus"], "Hold the kitchen line after third-shot drops."
+        )
 
     def test_thumbnail_video_and_directory_symlinks_cannot_escape_the_library(self):
         outside = self.root / "private"
@@ -248,20 +336,24 @@ class AppIntegrationTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.request("GET", path)[0], 404)
 
-    def test_new_app_media_does_not_expose_source_video_or_arbitrary_files(self):
-        (self.run / "source.mp4").write_bytes(b"private uploaded source")
+    def test_app_media_serves_the_game_recording_but_not_arbitrary_files(self):
+        # An upload's recording is the video its game plays (with its sound, under the live
+        # overlay); nothing else in the run's folder is media.
+        (self.run / "source.mp4").write_bytes(b"uploaded source")
         (self.run / "private.txt").write_text("private data")
+        status, body, _ = self.request("GET", f"/media/{self.sid}/source.mp4")
+        self.assertEqual((status, body), (200, b"uploaded source"))
         for name in (
-            "source.mp4",
             "private.txt",
             "stats.json",
+            "tracks.jsonl",
             "../private.txt",
             "%2e%2e/private.txt",
         ):
             with self.subTest(name=name):
                 self.assertEqual(self.request("GET", f"/media/{self.sid}/{name}")[0], 404)
         game = self.listed_game()
-        self.assertFalse(game["has_video"])
+        self.assertTrue(game["has_video"])
         self.assertNotIn(str(self.root), json.dumps(game))
 
 

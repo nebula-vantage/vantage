@@ -9,6 +9,7 @@ struct VantageMobileApp: App {
 
     init() {
         Theme.Fonts.register()
+        UsageReporter.shared.start()
         let accounts = AccountStore()
         #if DEBUG
         accounts.applyLaunchArguments()
@@ -29,15 +30,17 @@ struct VantageMobileApp: App {
                 case .noAccount:
                     CreateAccountView(accounts: accounts)
                 case .signedOut:
-                    SignInView(accounts: accounts)
+                    SignInView(accounts: accounts, store: store, importer: importer)
                 case .signedIn:
                     GamesListView(store: store, importer: importer, accounts: accounts)
                 }
             }
             .animation(.default, value: accounts.status)
+            // Each session says whether it opened signed in (UsageReporter).
+            .onChange(of: accounts.status, initial: true) { _, status in
+                UsageReporter.shared.signedIn = status == .signedIn
+            }
             .tint(Theme.Colors.ink)
-            // The palette is light-only for the MVP.
-            .preferredColorScheme(.light)
             // A launch before the first unlock after a restart can't read the account or the games yet.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 reloadUnreadable()

@@ -1,0 +1,11 @@
+{
+  "name": "vantage-rollout",
+  "private": true,
+  "type": "module",
+  "description": "The team's TestFlight rollout dashboard: takes the iPhone app's anonymous usage events and shows them by week.",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

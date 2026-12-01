@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import gzip
 import json
+import logging
+import os
 import re
+import shutil
 import sys
-import tempfile
 import threading
 import webbrowser
 from collections import OrderedDict
@@ -19,14 +21,24 @@ from urllib.parse import parse_qs, urlsplit
 
 from vantage.accounts import SESSION_SECONDS, SIGNED_OUT_ERROR, AccountError, AccountStore
 from vantage.coach_engines import EngineError
-from vantage.coach_evidence import EvidenceError
+from vantage.coach_evidence import CLEAN_VIDEO_NAMES, EvidenceError
 from vantage.coaching import build_report, validate_stats
 from vantage.coaching_ai import answer_question, configuration
-from vantage.coaching_jobs import AnalysisJobs
+from vantage.coaching_jobs import AnalysisJobs, library_id, size_label
 from vantage.coaching_video import PlaybackCache
+from vantage.game_names import readable_name
+from vantage.live_overlay import (
+    OverlayUnavailable,
+    build_overlay,
+    overlay_key,
+    pack_overlay,
+    save_overlay,
+    saved_overlay,
+)
 from vantage.replay import ReplayUnavailable, build_replay, demo_replay
 from vantage.video_coach import CoachService, SessionUnavailable
 
+LOGGER = logging.getLogger(__name__)
 WEB_ROOT = Path(__file__).with_name("web")
 MAX_BODY = 2 * 1024 * 1024
 # Pages the browser app draws itself; each serves index.html.
@@ -41,7 +53,13 @@ STATIC_FILES = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/api.js": ("api.js", "text/javascript; charset=utf-8"),
     "/replay.js": ("replay.js", "text/javascript; charset=utf-8"),
+    "/overlay.js": ("overlay.js", "text/javascript; charset=utf-8"),
+    "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
     "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/fonts/bricolage-grotesque-variable.woff2": (
         "fonts/bricolage-grotesque-variable.woff2",
         "font/woff2",
@@ -62,12 +80,43 @@ def decode_json(raw: bytes):
         raise ValueError("Choose a valid stats.json exported by Vantage.") from exc
 
 
-def read_stats(path: Path):
+def _accepts_gzip(header: str) -> bool:
+    """Whether an Accept-Encoding header takes gzip: named (gzip, or its old alias x-gzip) with a
+    nonzero q, or only covered by * with a nonzero q. A coding named outright overrides * (RFC
+    9110 12.5.3), so "gzip;q=0, *" refuses it."""
+    named = wildcard = None
+    for part in header.split(","):
+        name, *params = [item.strip() for item in part.split(";")]
+        name = name.lower()
+        if name not in ("gzip", "x-gzip", "*"):
+            continue
+        quality = 1.0
+        for param in params:
+            key, _, value = param.partition("=")
+            if key.strip().lower() == "q":
+                try:
+                    quality = float(value)
+                except ValueError:
+                    quality = 0.0
+        if name == "*":
+            wildcard = quality if wildcard is None else max(wildcard, quality)
+        else:
+            named = quality if named is None else max(named, quality)
+    quality = named if named is not None else wildcard
+    return quality is not None and quality > 0
+
+
+def read_stats_document(path: Path):
+    """A run's stats.json as saved, every field (read_stats keeps only the measurements)."""
     with path.open("rb") as stream:
         raw = stream.read(MAX_BODY + 1)
     if len(raw) > MAX_BODY:
         raise ValueError("Statistics file exceeds the 2 MB limit.")
-    return validate_stats(decode_json(raw))
+    return decode_json(raw)
+
+
+def read_stats(path: Path):
+    return validate_stats(read_stats_document(path))
 
 
 class SessionLibrary:
@@ -75,6 +124,7 @@ class SessionLibrary:
 
     def __init__(self, root: Path):
         self.root = root.resolve()
+        self.overlays = OverlayStore()
 
     def _inside(self, path: Path) -> bool:
         return path.resolve().is_relative_to(self.root)
@@ -87,7 +137,7 @@ class SessionLibrary:
             sorted(p for p in self.root.iterdir() if p.is_dir() and not p.name.startswith("."))
         )
         return {
-            hashlib.sha256(str(p.relative_to(self.root)).encode()).hexdigest()[:20]: p
+            library_id(self.root, p): p
             for p in candidates
             if self._inside(p) and (p / "stats.json").is_file() and self._inside(p / "stats.json")
         }
@@ -102,13 +152,32 @@ class SessionLibrary:
                 supported = quality["status"] != "insufficient_evidence"
                 # List cards use saved metadata only: never decode or transcode every video.
                 has_video = any(
-                    self._media_file(directory, name) for name in ("annotated.mp4", "prepared.mp4")
+                    self._media_file(directory, name)
+                    for name in (*CLEAN_VIDEO_NAMES, "annotated.mp4")
                 )
                 thumbnail = self._media_file(directory, "thumbnail.png")
+                coach_file = directory / ".coach" / "analysis.json"
+                has_coach_review = False
+                coach_next_focus = None
+                if coach_file.is_file() and self._inside(coach_file):
+                    try:
+                        coach_raw = coach_file.read_bytes()
+                        if len(coach_raw) <= MAX_BODY:
+                            coach_doc = decode_json(coach_raw)
+                            analysis_obj = (
+                                coach_doc.get("analysis") if isinstance(coach_doc, dict) else None
+                            )
+                            if isinstance(analysis_obj, dict):
+                                has_coach_review = True
+                                nf = analysis_obj.get("next_focus")
+                                if isinstance(nf, str) and nf.strip():
+                                    coach_next_focus = nf.strip()[:240]
+                    except (OSError, ValueError):
+                        pass
                 sessions.append(
                     {
                         "id": session_id,
-                        "name": stats.get("session_name") or directory.name,
+                        "name": _game_name(stats, directory, stats_path),
                         "is_demo": stats.get("synthetic", False),
                         "duration_s": stats["video"]["duration_s"],
                         # This is the analysis file's timestamp, not when the match was played.
@@ -122,6 +191,8 @@ class SessionLibrary:
                         "rally_count": stats["rally_count"] if supported else None,
                         "shot_count": stats["shot_count"] if supported else None,
                         "has_video": has_video,
+                        "has_coach_review": has_coach_review,
+                        "coach_next_focus": coach_next_focus,
                         "thumbnail_url": f"/media/{session_id}/thumbnail.png"
                         if thumbnail
                         else None,
@@ -136,34 +207,151 @@ class SessionLibrary:
         path = directory / name
         return path if path.is_file() and self._inside(path) else None
 
+    def playback(self, directory: Path, stats=None, *, build=True):
+        """(video name, live overlay) for a saved game: its own recording, sound and all, with the
+        overlay drawn over it, when the run has the very video it analyzed (source.mp4 from an
+        upload, prepared.mp4 from the command line) and its overlay can be had; else
+        annotated.mp4, whose overlay is burnt in (older games, command-line runs); else the
+        recording without an overlay, or (None, False). `stats` is stats.json's document, if
+        already read; with build=False an overlay not saved yet counts as unavailable."""
+        clean = next(
+            (name for name in CLEAN_VIDEO_NAMES if self._media_file(directory, name)), None
+        )
+        if clean and self._media_file(directory, "tracks.jsonl"):
+            try:
+                if stats is None:
+                    stats = read_stats_document(directory / "stats.json")
+                source = stats.get("source") if isinstance(stats, dict) else None
+                size = source.get("size_bytes") if isinstance(source, dict) else None
+                # A command-line run into a folder that kept an earlier prepared.mp4 analyzed
+                # another video: its boxes would land on the wrong frames.
+                if (size is None or size == (directory / clean).stat().st_size) and (
+                    self.overlays.get(directory, stats, build=build) is not None
+                ):
+                    return clean, True
+            except (OSError, ValueError):  # OverlayUnavailable is a ValueError
+                pass
+        if self._media_file(directory, "annotated.mp4"):
+            return "annotated.mp4", False
+        return clean, False
+
+    def videos(self):
+        """The annotated videos games still play, which browser playback copies are made from.
+        A game whose overlay isn't saved yet keeps its copy: it's built when the game is opened,
+        and the copy goes at a later start."""
+        return [
+            directory / "annotated.mp4"
+            for directory in self.directories().values()
+            if self.playback(directory, build=False)[0] == "annotated.mp4"
+        ]
+
     def media(self, session_id: str, name: str):
-        if name not in ("annotated.mp4", "prepared.mp4", "landing_heatmap.png", "thumbnail.png"):
+        if name not in (
+            *CLEAN_VIDEO_NAMES,
+            "annotated.mp4",
+            "landing_heatmap.png",
+            "thumbnail.png",
+        ):
             return None
         directory = self.directories().get(session_id)
         if directory is None:
             return None
         return self._media_file(directory, name)
 
+    def rename(self, session_id: str, name):
+        """Give a saved game a name of the player's own; an empty name goes back to the automatic one.
+        Returns the name it now shows, or None when there's no such game."""
+        directory = self.directories().get(session_id)
+        if directory is None:
+            return None
+        if not isinstance(name, str) or any(ord(c) < 32 or ord(c) == 127 for c in name):
+            raise ValueError("Enter a name without line breaks or control characters.")
+        name = " ".join(name.split())
+        if len(name) > MAX_NAME:
+            raise ValueError(f"Use a name of {MAX_NAME} characters or fewer.")
+        target = directory / NAME_FILE
+        if not self._inside(target.parent):
+            return None
+        if name:
+            # A fresh, exclusively created file, so a planted link can't send the write elsewhere;
+            # os.replace swaps a link at name.json itself rather than writing through it.
+            import tempfile  # Here, not only at the top: nothing else in the module may need it.
+
+            handle, staged = tempfile.mkstemp(prefix=f".{NAME_FILE}.", dir=directory)
+            try:
+                with os.fdopen(handle, "w") as stream:
+                    stream.write(json.dumps({"name": name}) + "\n")
+                os.replace(staged, target)
+            except BaseException:
+                Path(staged).unlink(missing_ok=True)
+                raise
+        else:
+            target.unlink(missing_ok=True)
+        stats_path = directory / "stats.json"
+        return _game_name(read_stats(stats_path), directory, stats_path)
+
+    def delete(self, session_id: str) -> bool:
+        """Remove a saved game's folder (its video, analysis and coaching) from the library, as the
+        iPhone's Delete does. False when there's no such game."""
+        directory = self.directories().get(session_id)
+        if directory is None or directory.is_symlink() or not self._inside(directory):
+            return False
+        if directory.resolve() == self.root:
+            raise ValueError(
+                "This game is the library folder itself, so Vantage won't delete it. "
+                "Delete the folder yourself, or start Vantage with the folder that contains it."
+            )
+        shutil.rmtree(directory)
+        return True
+
     def session(self, session_id: str):
         directory = self.directories().get(session_id)
         if directory is None:
             return None
-        video = next(
-            (name for name in ("annotated.mp4", "prepared.mp4") if self.media(session_id, name)),
-            None,
-        )
+        document = read_stats_document(directory / "stats.json")
+        stats = validate_stats(document)
+        video, overlay = self.playback(directory, document)
         if video == "annotated.mp4":
             video = "playback.mp4"
         heatmap = self.media(session_id, "landing_heatmap.png")
-        stats = read_stats(directory / "stats.json")
         return {
             "id": session_id,
-            "name": stats.get("session_name") or directory.name,
+            "name": _game_name(stats, directory, directory / "stats.json"),
             "is_demo": stats.get("synthetic", False),
             "stats": stats,
             "video_url": f"/media/{session_id}/{video}" if video else None,
+            # Boxes, the ball's trail and bounce calls for web/overlay.js to draw over the video.
+            "overlay_url": f"/api/sessions/{session_id}/overlay" if overlay else None,
             "heatmap_url": f"/media/{session_id}/landing_heatmap.png" if heatmap else None,
         }
+
+
+# A name the player chose, kept beside the analysis rather than in stats.json: changing stats.json
+# would invalidate the AI coach's evidence and reviews, which are tied to its exact contents.
+NAME_FILE = "name.json"
+MAX_NAME = 120
+
+
+def _chosen_name(directory: Path) -> str | None:
+    path = directory / NAME_FILE
+    if path.is_symlink():  # The server only ever writes a plain file here.
+        return None
+    try:
+        name = json.loads(path.read_text())["name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return name if isinstance(name, str) and name.strip() else None
+
+
+def _game_name(stats, directory: Path, stats_path: Path) -> str:
+    """The name a saved game shows: the one its player chose, else its stored name (or its
+    folder's, without the upload ID) read the way new uploads are named, so camera file names
+    from before read well too."""
+    chosen = _chosen_name(directory)
+    if chosen:
+        return chosen
+    stored = stats.get("session_name") or re.sub(r"-[0-9a-f]{8}$", "", directory.name)
+    return readable_name(stored, datetime.fromtimestamp(stats_path.stat().st_mtime))
 
 
 class ReplayCache:
@@ -203,8 +391,62 @@ class ReplayCache:
         return replay
 
 
+class OverlayStore:
+    """Each saved game's live overlay, kept beside its analysis as overlay.json.gz: the analysis
+    writes it, and a game analyzed before that has it built here, once, when it's first opened,
+    and saved. A game whose overlay can't be built (its tracking data cut short, unreadable or
+    too large) is remembered as such until its files change, so it isn't read on every request."""
+
+    def __init__(self, limit: int = 64):
+        self._failures = OrderedDict()
+        self._limit = limit
+        self._lock = threading.Lock()
+
+    def get(self, directory: Path, stats=None, *, build=True):
+        """The overlay, packed (gzipped JSON); None if it isn't saved and build is False. Raises
+        OverlayUnavailable when it can't be built."""
+        directory = Path(directory)
+        try:
+            if stats is None:
+                stats = read_stats_document(directory / "stats.json")
+            key = overlay_key(directory, stats)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise OverlayUnavailable("This game has no saved tracking data to draw.") from exc
+        packed = saved_overlay(directory, key)
+        if packed is not None or not build:
+            return packed
+        failure = (str(directory), key["inputs"], tuple(key["tracks"]))
+        # One build at a time: a second request for the same game finds it saved.
+        with self._lock:
+            if failure in self._failures:
+                raise OverlayUnavailable(self._failures[failure])
+            packed = saved_overlay(directory, key)
+            if packed is not None:
+                return packed
+            try:
+                packed = pack_overlay(build_overlay(directory, stats))
+            except OverlayUnavailable as exc:
+                self._failures[failure] = str(exc)
+                while len(self._failures) > self._limit:
+                    self._failures.popitem(last=False)
+                raise
+            try:
+                save_overlay(directory, packed, key)
+            except OSError:  # A read-only library still gets its overlay, built each time.
+                LOGGER.warning("Could not save the overlay beside %s", directory.name)
+            return packed
+
+
 class CoachingServer(ThreadingHTTPServer):
     daemon_threads = True
+
+    def _prepare_playback(self, run_dir: Path):
+        """Get a just-analyzed game ready to play while its analysis finishes: check the live
+        overlay its analysis saved (building it if it somehow hasn't), or convert its annotated
+        video for the browser if that's what it plays."""
+        video, _ = self.library.playback(run_dir)
+        if video == "annotated.mp4":
+            self.playback.get(run_dir / "annotated.mp4")
 
     def __init__(self, address, runs_dir: Path):
         self._resources = ExitStack()
@@ -213,10 +455,11 @@ class CoachingServer(ThreadingHTTPServer):
         self.replays = ReplayCache(self.library)
         try:
             super().__init__(address, CoachingHandler)
-            self.playback_dir = tempfile.TemporaryDirectory(prefix="vantage-coach-")
-            self._resources.callback(self.playback_dir.cleanup)
-            self.playback = PlaybackCache(Path(self.playback_dir.name))
-            self.jobs = AnalysisJobs(self.library.root)
+            # Kept with the library, so a restart doesn't convert every game's video again;
+            # copies of games that were deleted or re-analyzed meanwhile are removed.
+            self.playback = PlaybackCache(self.library.root / ".vantage" / "playback")
+            self.playback.prune(self.library.videos())
+            self.jobs = AnalysisJobs(self.library.root, prepare_playback=self._prepare_playback)
             self._resources.callback(self.jobs.close)
             self.coach = CoachService(self.library)
             self._resources.callback(self.coach.close)
@@ -280,9 +523,9 @@ class CoachingHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
-    def _file(self, path, content_type, ranges=False):
+    def _file(self, path, content_type, ranges=False, status=200):
         size = path.stat().st_size
-        start, end, status = 0, size - 1, 200
+        start, end = 0, size - 1
         requested = self.headers.get("Range") if ranges else None
         if requested:
             match = re.fullmatch(r"bytes=(\d*)-(\d*)", requested)
@@ -362,7 +605,9 @@ class CoachingHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._local_request():
             return
-        path = urlsplit(self.path).path
+        parsed = urlsplit(self.path)
+        path = parsed.path
+        query = parse_qs(parsed.query)
         try:
             if path in STATIC_FILES:
                 filename, content_type = STATIC_FILES[path]
@@ -390,7 +635,15 @@ class CoachingHandler(BaseHTTPRequestHandler):
                     if job:
                         return self._json(job)
                 elif len(parts) == 5 and parts[4] == "preview":
-                    preview = self.server.jobs.preview(parts[3])
+                    at_raw = query.get("at", [None])[0]
+                    if at_raw is not None:
+                        try:
+                            at_s = float(at_raw)
+                        except ValueError:
+                            return self._json({"error": "Preview timestamp must be a number."}, 400)
+                        preview = self.server.jobs.preview_at(parts[3], at_s)
+                    else:
+                        preview = self.server.jobs.preview(parts[3])
                     if preview:
                         return self._file(preview, "image/png")
                 return self._json(
@@ -415,6 +668,8 @@ class CoachingHandler(BaseHTTPRequestHandler):
             parts = path.split("/")
             if len(parts) == 5 and path.startswith("/api/sessions/") and parts[4] == "replay":
                 return self._replay(parts[3])
+            if len(parts) == 5 and path.startswith("/api/sessions/") and parts[4] == "overlay":
+                return self._overlay(parts[3])
             if path.startswith("/api/sessions/"):
                 session = self.server.library.session(path.removeprefix("/api/sessions/"))
                 if session:
@@ -437,6 +692,10 @@ class CoachingHandler(BaseHTTPRequestHandler):
                             "image/png" if media.suffix == ".png" else "video/mp4",
                             ranges=True,
                         )
+            if not path.startswith(("/api/", "/media/")):
+                # A mistyped or old link opens the app, still as a 404, so it can say "This game
+                # link is not valid" with a way back to Games instead of showing JSON.
+                return self._file(WEB_ROOT / "index.html", "text/html; charset=utf-8", status=404)
             self._json({"error": "This session or file is unavailable."}, 404)
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -446,7 +705,10 @@ class CoachingHandler(BaseHTTPRequestHandler):
             self._json({"error": "Unable to load this session. Check its stats.json export."}, 400)
         except RuntimeError:
             self._json(
-                {"error": "Unable to prepare the video. Attach a matching H.264 MP4 to continue."},
+                {
+                    "error": "This game's video couldn't be prepared for playback. Check that "
+                    "this computer has free disk space, then reload the page."
+                },
                 503,
             )
 
@@ -471,10 +733,16 @@ class CoachingHandler(BaseHTTPRequestHandler):
             and parts[1:3] == ["api", "coach"]
             and parts[4] in ("analyze", "cancel", "chat")
         )
+        rename_action = len(parts) == 5 and parts[1:3] == ["api", "sessions"] and parts[4] == "name"
+        delete_action = (
+            len(parts) == 5 and parts[1:3] == ["api", "sessions"] and parts[4] == "delete"
+        )
         if (
             path not in ("/api/session", "/api/report", "/api/chat")
             and not job_action
             and not coach_action
+            and not rename_action
+            and not delete_action
         ):
             return self._json({"error": "Unknown endpoint."}, 404)
         if self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json":
@@ -488,6 +756,15 @@ class CoachingHandler(BaseHTTPRequestHandler):
                 raise ValueError("Request must be a JSON object.")
             if coach_action:
                 return self._coach(parts, body)
+            if rename_action:
+                name = self.server.library.rename(parts[3], body.get("name"))
+                if name is None:
+                    return self._json({"error": "This game is unavailable."}, 404)
+                return self._json({"name": name})
+            if delete_action:
+                if not self.server.library.delete(parts[3]):
+                    return self._json({"error": "This game is unavailable."}, 404)
+                return self._json({"deleted": True})
             if job_action:
                 if self.server.jobs.get(parts[3]) is None:
                     return self._json(
@@ -602,6 +879,26 @@ class CoachingHandler(BaseHTTPRequestHandler):
             return self._json({"error": "This game is unavailable for a 3D replay."}, 404)
         return self._json(replay)
 
+    def _overlay(self, session_id):
+        directory = self.server.library.directories().get(session_id)
+        if directory is None:
+            return self._json({"error": "This game is unavailable."}, 404)
+        try:
+            packed = self.server.library.overlays.get(directory)
+        except OverlayUnavailable as exc:
+            return self._json({"error": str(exc)}, 422)
+        compressed = _accepts_gzip(self.headers.get("Accept-Encoding", ""))
+        data = packed if compressed else gzip.decompress(packed)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Vary", "Accept-Encoding")
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
     def _coach(self, parts, body=None):
         """GET /api/coach/<sid> and POST /api/coach/<sid>/<action>, with deliberate, safe errors."""
         coach, session_id = self.server.coach, parts[3]
@@ -654,7 +951,8 @@ class CoachingHandler(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length", "0"))
             config = self.server.jobs.config()
             if not 0 < length <= config["max_upload_bytes"]:
-                return self._json({"error": "Choose a video between 1 byte and 512 MB."}, 413)
+                limit = size_label(config["max_upload_bytes"])
+                return self._json({"error": f"Choose a video between 1 byte and {limit}."}, 413)
             if not config["analysis_available"]:
                 return self._json(
                     {"error": config.get("analysis_error", "Video analysis is not configured.")},

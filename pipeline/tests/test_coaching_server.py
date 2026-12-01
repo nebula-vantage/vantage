@@ -133,6 +133,15 @@ class CoachingServerTests(unittest.TestCase):
             "/app.js/../coaching_ai.py",
         ):
             self.assertEqual(self.request("GET", path)[0], 404)
+        # A mistyped page link opens the app (which explains it), still as a 404; files and API
+        # paths never fall back to it.
+        status, body, headers = self.request("GET", "/games/not-a-game")
+        self.assertEqual(status, 404)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn(b'src="/app.js"', body)
+        status, body, headers = self.request("GET", "/api/not-a-route")
+        self.assertEqual(status, 404)
+        self.assertIn("application/json", headers["Content-Type"])
 
     def test_rejects_cross_origin_and_dns_rebinding(self):
         for headers in (
@@ -211,6 +220,28 @@ class CoachingServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(script, (WEB_ROOT / "api.js").read_bytes())
         self.assertIn("text/javascript", script_headers["Content-Type"])
+        # The theme is chosen before the first paint: theme.js loads ahead of the stylesheet and
+        # without defer, from 'self' because the policy allows no inline script.
+        self.assertLess(
+            body.index(b'<script src="/theme.js"></script>'), body.index(b'href="/app.css"')
+        )
+        status, theme, theme_headers = self.request("GET", "/theme.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(theme, (WEB_ROOT / "theme.js").read_bytes())
+        self.assertIn("text/javascript", theme_headers["Content-Type"])
+
+        # Add to Home Screen: an app icon and a manifest, public like the page itself.
+        status, manifest, manifest_headers = self.request("GET", "/manifest.webmanifest")
+        self.assertEqual(status, 200)
+        self.assertIn("application/manifest+json", manifest_headers["Content-Type"])
+        manifest = json.loads(manifest)
+        self.assertEqual(manifest["display"], "standalone")
+        for icon in ["/apple-touch-icon.png"] + [entry["src"] for entry in manifest["icons"]]:
+            status, image, image_headers = self.request("GET", icon)
+            self.assertEqual(status, 200)
+            self.assertEqual(image_headers["Content-Type"], "image/png")
+            self.assertTrue(image.startswith(b"\x89PNG"))
+        self.assertIn(b'rel="apple-touch-icon"', body)
         self.server.library.root = self.root / "missing"
         self.assertEqual(self.request("GET", "/api/sessions")[1], {"sessions": [], "errors": []})
 

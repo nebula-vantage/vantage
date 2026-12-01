@@ -25,7 +25,7 @@ class ServerLifecycleTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "startup failed"):
                         server.__init__(("127.0.0.1", 0), self.root)
                 self.assertEqual(server.socket.fileno(), -1)
-                self.assertFalse(Path(server.playback_dir.name).exists())
+                self.assertFalse(list(self.root.glob(".vantage/playback/.playback-*")))
                 if hasattr(server, "jobs"):
                     server.jobs._worker.join(timeout=2)
                     self.assertFalse(server.jobs._worker.is_alive())
@@ -40,10 +40,23 @@ class ServerLifecycleTests(unittest.TestCase):
             server.server_close()
         server.jobs._worker.join(timeout=2)
         self.assertFalse(server.jobs._worker.is_alive())
-        self.assertFalse(Path(server.playback_dir.name).exists())
+        self.assertFalse(list(self.root.glob(".vantage/playback/.playback-*")))
         self.assertEqual(server.socket.fileno(), -1)
         server.server_close()
         coach.return_value.close.assert_called_once()
+
+    def test_playback_copies_live_with_the_library_and_stale_ones_go_at_startup(self):
+        cache = self.root / ".vantage" / "playback"
+        cache.mkdir(parents=True)
+        orphan = cache / ("h264-v1-" + "0" * 64 + ".mp4")
+        orphan.write_bytes(b"copy of a deleted game")
+        server = CoachingServer(("127.0.0.1", 0), self.root)
+        try:
+            self.assertEqual(server.playback.cache_dir, cache.resolve())
+            self.assertFalse(orphan.exists())
+        finally:
+            server.server_close()
+            server.jobs._worker.join(timeout=2)
 
     def test_bind_failure_can_be_closed_repeatedly(self):
         server = CoachingServer.__new__(CoachingServer)

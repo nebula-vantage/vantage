@@ -3,20 +3,32 @@ import Observation
 import PhotosUI
 import SwiftUI
 import UIKit
+import AVFoundation
 import UniformTypeIdentifiers
 import VantageKit
 
 /// Imports one video at a time: copies it into a new run folder, writes its thumbnail, analyzes
-/// it on device and adds the finished run to the store. Owned by the app, so the job keeps going
-/// while the user moves between screens.
+/// it on device and adds the finished run to the store. Once the video is in its folder, Games
+/// offers to mark the court (`CourtMarkingView`) while the analysis runs: with the corners saved
+/// by the time it finishes, the game is measured then (rallies, shots, speed, landing spots).
+/// Owned by the app, so the job keeps going while the user moves between screens.
 @MainActor @Observable
 final class RunImporter {
     struct Pending: Identifiable {
         let id: UUID
         /// Nil until the video has arrived from Photos.
         var sourceName: String?
+        /// The video in the run's folder, once copied: what the court is marked on.
+        var video: URL?
+        /// When the video was recorded, from its metadata, once it has arrived.
+        var recordedAt: Date?
         /// Nil while the video is being copied, then 0...1 during analysis.
         var progress: Double?
+        /// When the pace clock for the time-left estimate started, and the progress then: when
+        /// analysis (not the copy from Photos) started, and again each time the app comes back to
+        /// the foreground, since analysis pauses while it's in the background.
+        var analysisStartedAt: Date?
+        var progressAtStart: Double = 0
     }
 
     private(set) var pending: Pending?
@@ -30,21 +42,61 @@ final class RunImporter {
 
     init(store: RunStore) {
         self.store = store
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restartPaceClock() }
+        }
+    }
+
+    /// Back in the foreground: time the pace from now, so the paused minutes don't count.
+    private func restartPaceClock() {
+        guard pending?.analysisStartedAt != nil, let progress = pending?.progress else { return }
+        pending?.analysisStartedAt = .now
+        pending?.progressAtStart = progress
     }
 
     func cancel() { job?.cancel() }
 
+    /// Cancels the running import, if any, and waits until it has stopped and its folder is gone,
+    /// so deleting every game can't be followed by one more arriving. Says nothing about it after.
+    func stop() async {
+        guard let job else { return }
+        job.cancel()
+        await job.value
+        notice = nil
+    }
+
     func start(_ item: PhotosPickerItem) {
-        guard job == nil else { return }
+        start(recording: nil) {
+            // Videos only in iCloud download here, which can take a while.
+            guard let picked = try await item.loadTransferable(type: PickedVideo.self) else {
+                throw AnalysisError.message("This video can't be read from Photos.")
+            }
+            return picked.url
+        }
+    }
+
+    @discardableResult
+    func start(_ take: CameraTake) -> Bool {
+        start(recording: take) { take.url }
+    }
+
+    @discardableResult
+    private func start(recording: CameraTake?, sourceURL: @escaping () async throws -> URL) -> Bool {
+        guard job == nil else { return false }
         guard let model = Bundle.main.url(forResource: "VantageDetector", withExtension: "mlmodelc") else {
             notice = "Missing model. Add the exported VantageDetector.mlpackage to the app target."
-            return
+            return false
         }
         let id = UUID()
         let folder = store.folder(for: id)
         let detections = folder.appending(path: AnalysisRun.detectionsFileName)
         notice = nil
-        pending = Pending(id: id, sourceName: nil, progress: nil)
+        pending = Pending(id: id, sourceName: recording?.url.lastPathComponent, recordedAt: recording?.startedAt, progress: nil)
+        if recording == nil {
+            UsageReporter.shared.track("game_import_started", props: ["source": "photos"])
+        }
         UIApplication.shared.isIdleTimerDisabled = true
         job = Task {
             defer {
@@ -53,36 +105,119 @@ final class RunImporter {
                 UIApplication.shared.isIdleTimerDisabled = false
             }
             do {
-                // Videos only in iCloud download here, which can take a while.
-                guard let picked = try await item.loadTransferable(type: PickedVideo.self) else {
-                    throw AnalysisError.message("This video can't be read from Photos.")
+                let source = try await sourceURL()
+                if recording != nil {
+                    let duration = try? await AVURLAsset(url: source).load(.duration).seconds
+                    UsageReporter.shared.track("recording_saved", duration: duration.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil })
                 }
-                defer { try? FileManager.default.removeItem(at: picked.url.deletingLastPathComponent()) }
+                defer {
+                    if recording == nil { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+                }
                 try Task.checkCancellation()
-                let source = picked.url
+                let recordedAt: Date?
+                if let recording { recordedAt = recording.startedAt }
+                else { recordedAt = await Self.recordingDate(of: source) }
+                pending?.recordedAt = recordedAt
                 pending?.sourceName = source.lastPathComponent
-                let video = try await Task.detached { try RunStore.moveVideo(from: source, into: folder) }.value
+                let video = try await Task.detached {
+                    try RunStore.stageVideo(from: source, into: folder, keepOriginal: recording != nil)
+                }.value
                 try Task.checkCancellation()
                 await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
+                pending?.video = video
                 pending?.progress = 0
-                let result = try await VideoAnalyzer().analyze(video: video, model: model, destination: detections) { value in
+                pending?.analysisStartedAt = .now
+                pending?.progressAtStart = 0
+                let analysisStarted = Date.now
+                // The analysis also saves what the game's video draws (playback.bin) from its own
+                // tracking, so opening the game neither decodes every detection nor tracks the ball.
+                let result = try await VideoAnalyzer().analyze(
+                    video: video, model: model, destination: detections,
+                    playbackDestination: folder.appending(path: PlaybackTrack.fileName)
+                ) { value in
                     await MainActor.run { self.pending?.progress = value }
                 }
+                #if DEBUG
+                // UI check hook: `-holdAfterAnalysis` keeps the import at 100% for four seconds,
+                // ignoring Cancel as slow work there would, so Cancel at 100% can be checked.
+                if LaunchHooks.take("-holdAfterAnalysis") { try? await Task.sleep(for: .seconds(4)) }
+                #endif
+                try Task.checkCancellation()
                 let run = AnalysisRun(
                     id: id, createdAt: .now, sourceName: source.lastPathComponent,
                     videoFileName: video.lastPathComponent, frames: result.frames, ballFrames: result.ballFrames,
                     trackedBallFrames: result.trackedBallFrames,
                     averageMilliseconds: result.averageMilliseconds, width: result.width, height: result.height,
-                    durationSeconds: result.durationSeconds)
+                    durationSeconds: result.durationSeconds, recordedAt: recordedAt)
+                // Corners marked during the analysis: measure the game before it appears, so it
+                // opens with its stats. Marked later, `RunStore.saveCourt` measures it then. Off the
+                // main actor, and cancelled with the import, which then stops waiting for it.
+                if let court = RunStore.loadCourt(in: folder) {
+                    let measuring = Task.detached(priority: .userInitiated) {
+                        try RunStore.writeStats(in: folder, court: court)
+                    }
+                    _ = try? await withTaskCancellationHandler { try await measuring.value } onCancel: { measuring.cancel() }
+                }
+                // Cancelled at 100%, while the game was being measured or saved: it doesn't appear.
+                try Task.checkCancellation()
                 try store.add(run)
+                if let recording { try? FileManager.default.removeItem(at: recording.url) }
+                UsageReporter.shared.track(
+                    "analysis_completed", duration: Date.now.timeIntervalSince(analysisStarted),
+                    props: ["video_seconds": String(Int(result.durationSeconds.rounded())),
+                            "court_marked": store.court(for: run) == nil ? "no" : "yes"])
+                if store.court(for: run) != nil, store.stats(for: run) == nil { await store.measure(run.id) }
             } catch is CancellationError {
                 store.discard(id)
-                notice = "Analysis cancelled."
+                notice = "Analysis cancelled." + Self.recoveryMessage(for: recording)
+                UsageReporter.shared.track("analysis_cancelled")
             } catch {
                 store.discard(id)
-                notice = error.localizedDescription
+                notice = Self.message(for: error) + Self.recoveryMessage(for: recording)
+                UsageReporter.shared.track("analysis_failed", props: ["reason": Self.failureKind(error)])
             }
         }
+        return true
+    }
+
+    private static func recoveryMessage(for recording: CameraTake?) -> String {
+        recording == nil ? "" : " Your original is in Files → On My iPhone → Vantage → Recordings."
+    }
+
+    /// What kind of failure it was, for the usage report: never the message itself, which can
+    /// name the video.
+    nonisolated static func failureKind(_ error: Error) -> String {
+        if error is AnalysisError { return "analysis" }
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError { return "no_space" }
+        if error.domain == AVFoundationErrorDomain { return "not_a_video" }
+        return "other"
+    }
+
+    /// What went wrong, in words people can act on. The analyzer's own errors already are;
+    /// AVFoundation's aren't ("Cannot Open" for a file that isn't a video), nor is a full disk's.
+    nonisolated static func message(for error: Error) -> String {
+        if let error = error as? AnalysisError { return error.localizedDescription }
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError {
+            return "There isn't enough space on this iPhone to import this video. Free up some space and try again."
+        }
+        if error.domain == AVFoundationErrorDomain {
+            return "This file couldn't be opened as a video. Choose another video."
+        }
+        return "This video couldn't be analyzed. \(error.localizedDescription)"
+    }
+
+    /// When a video was recorded, from its metadata (Photos' creation date travels in the file);
+    /// nil when it doesn't say. Read before analysis so the game is named for when it was played.
+    nonisolated static func recordingDate(of video: URL) async -> Date? {
+        guard let item = try? await AVURLAsset(url: video).load(.creationDate) else { return nil }
+        // The clock time where it was recorded, as the web reads it, not converted to this
+        // phone's time zone; a date in another form falls back to the absolute time.
+        if let text = try? await item.load(.stringValue), let local = GameName.recordedWallClock(text) {
+            return local
+        }
+        return try? await item.load(.dateValue)
     }
 }
 

@@ -14,7 +14,7 @@ ios/
 │   ├── App/                  App entry point: signed out → Create account / Sign in, signed in → Games
 │   ├── Account/              The local account (profile JSON + Keychain password hash)
 │   ├── DesignSystem/         Theme tokens, formatting, shared components (wordmark, buttons, fields)
-│   ├── Features/             Sign-in screens, Account, Games, Game detail
+│   ├── Features/             Sign-in, Account, Games, Camera, Court marking, Game detail
 │   ├── Library/              Saved runs on disk (Documents/Runs/<id>/)
 │   ├── Playback/             Video player with detection/track overlay
 │   └── Resources/Fonts/      Bricolage Grotesque, IBM Plex Sans/Mono (the web app's WOFF2 files)
@@ -49,7 +49,7 @@ is the shared spec. Current features:
 - A local account, one per iPhone: Create account on first launch, then Sign in. The profile is
   stored in Application Support (left out of backups) and the PBKDF2-SHA256 password hash
   (600,000 iterations) in the Keychain (this device only). "Forgot password?" resets the account
-  and keeps the games.
+  and keeps the games, or, on a shared iPhone and after a second confirmation, deletes them too.
 - Account (your initials in the Games header) edits your name and email, changes your password,
   and signs out, back to Sign in with your email filled in.
 - Five wrong passwords within five minutes, at sign-in or as the current password when changing
@@ -61,15 +61,27 @@ is the shared spec. Current features:
 - iOS can launch the app after a restart, before the first unlock, when the account file and the
   games can't be read yet. The app then shows its wordmark and a spinner instead of Create account,
   and reads them again once the iPhone is unlocked or the app becomes active.
-- Import a video from Photos (the upload tile on Games) and run the detector on every frame
-  on-device, with progress and cancel. The screen stays awake during analysis; keep the app open.
+- **Record a match** opens the rear camera. The full frame stays visible while the grid and live
+  player/ball detections can be toggled independently. In landscape the shutter moves to the side;
+  the video keeps the orientation it had when recording started. Review, share, retake or use the
+  video for analysis. Unused takes and originals from cancelled or failed analyses are in
+  Files → On My iPhone → Vantage → Recordings.
+- Import from Photos or analyze a camera take on-device with progress and cancel. Keep Vantage open
+  during analysis. **Mark court** lets you scrub to a clear frame or step to a neighboring one,
+  then tap and drag the four outer corners, with zoom, pan and a magnifier. The app saves one
+  calibration for a fixed camera angle and reopens the editor on the frame you used.
 - Each analysis is saved as a run (`Documents/Runs/<id>/`: the copied video,
-  `detections.jsonl`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine writes it).
+  `detections.jsonl`, `playback.bin`, `thumbnail.jpg`, `run.json`, and `stats.json` once the engine
+  writes it).
   Games are listed on the Games screen, each with a cover from its video. Touch and hold a game
   for Delete (with a confirmation) and, in debug builds, Debug playback. Interrupted analyses are
   discarded on next launch.
 - Tap a game to open its Game screen: the video with the detection overlays (tap to play or
-  pause), then its stats, which read "—" until the engine has measured them.
+  pause), then its stats, which read "—" until the engine has measured them. A button beside the
+  playback speed hides or shows the boxes and the ball's trail, remembered across launches
+  (`showsVideoOverlay` in the app's defaults).
+- The sample game (Sample game on Games) shows the web's synthetic game and ends with the upload
+  tile, which opens the same import from Photos as on Games.
 - Debug playback (debug builds only: the ladybug button on a Game screen, or Debug playback in a
   game's menu) shows players (green), the tracked ball (yellow ring with track ID and confidence;
   orange dashed when interpolated), a 0.5 s trail of that one track, and paddles (cyan). Raw ball
@@ -91,10 +103,20 @@ as leaves), and two-observation acquisition, all in capture-time seconds.
 track (not its display-only smoothing or coasting). Interpolated positions are
 never counted as detections.
 
-Tracking runs from the saved raw detections when a run is opened, so runs analyzed
-before tracking existed are tracked too, and tuning `BallTrackerConfig` needs no
-re-analysis. The analyzer also tracks inline to store the tracked-frame count
-(`trackedBallFrames` in `run.json`; absent on older runs, which show "ball seen").
+The analysis tracks the ball as it goes (`PlaybackTrackBuilder`) and, when it finishes, saves
+what the game screen's video draws as `playback.bin` (VantageKit's `PlaybackTrack`) from those
+same frames, without reading `detections.jsonl` back: each frame's time, the player and paddle
+boxes, the tracked ball and its gap-filled positions, in binary at Float32 precision. Opening a game reads that instead of decoding all of
+`detections.jsonl` and tracking again. It's a cache: a game analyzed before it existed, or one
+whose file is damaged or was made with other `BallTrackerConfig` values (the file carries a
+fingerprint of them), is tracked from its raw detections when opened and the file is written
+then, so runs analyzed before tracking existed are tracked too and tuning the tracker needs no
+re-analysis. A change to what a track holds that its settings don't show (the tracker's or the
+gap filling's code, the boxes kept, the layout) needs a new `PlaybackTrack.version`, so saved
+tracks are rebuilt rather than shown beside stats measured with the new code: a test hashes the
+tracks the parity fixtures give and fails, naming the new checksum, until the version goes up. Debug playback and the statistics read `detections.jsonl` itself. The analyzer
+also tracks inline to store the tracked-frame count (`trackedBallFrames` in `run.json`; absent
+on older runs, which show "ball seen").
 
 **Parity with the desktop:** `tools/coreml/make_tracker_fixtures.py` feeds the raw ball
 candidates of real on-device runs through the Python tracker and records each
@@ -117,8 +139,47 @@ input yields more ball candidates than the desktop's rectangular input, and the
 remaining fragmentation (missed frames) reflects the generic COCO detector, not
 the port. Track IDs are internal; the player shows a single "ball".
 
-Not yet included: player track IDs, court calibration, speed, match stats, or
-heatmaps. Paddle class 38 remains a tennis-racket proxy, as in the desktop pipeline.
+After court calibration, **Where players stood** shows a heatmap of detected player
+positions and time in each zone by side. Individual player tracks and distances remain
+future work. The app maps the trained model’s paddle class to its internal ID 38.
+
+### Post-game statistics
+
+`GameStats.compute(frames:calibration:)` turns a run's saved detections and the four court
+corners the user marks into the desktop's stats.json: rallies, net-crossing shots, court-plane
+ball speed, bounces with IN/OUT calls, coverage, and the same quality warnings. It ports the
+desktop `court.py` (homography, who counts as a player), `ball_physics.py` (interpolation,
+local polynomial smoothing, coasting, bounces, line calls) and `stats.py` (speeds, crossings,
+rallies, aggregate), with `config.py`'s values in `StatsConfig`. Players are the people at or
+above the player confidence standing on or near the court; phone detections carry no player
+identities, so there are no per-player tracks or distances.
+
+A steep corner or fence mount often cuts one outer corner off just past the edge of the video.
+Court marking (`CourtMarkingView`) therefore draws the frame inside a dark border, 12% of its
+shorter side wide, with the video's edge dashed and the line "A corner just out of view? Mark it
+in the dark border, where its two lines would meet." under it: a corner can be placed, dragged
+and magnified there. `CourtHomography` accepts corners up to that far outside the frame
+(`StatsConfig.cornerMarginFraction`, config.py's `court.corner_margin_fraction`, 0.12 of the
+shorter side), comparing them in float32 as the desktop's `compute_homography` does, so a court
+the phone accepts is one the desktop accepts too.
+
+The port reproduces the desktop's arithmetic: OpenCV's `getPerspectiveTransform` (float32
+corners, fused multiply-adds in its LU) and convexity check, numpy's projection order, pairwise
+sums and `searchsorted`, and CPython's `math.hypot` and compensated `sum`. Least-squares fits
+(trajectory polynomials, bounce hinges) use Householder QR with an SVD of the triangular factor,
+which matches numpy's `lstsq` to rounding rather than bit for bit.
+
+**Parity with the desktop:** `tools/coreml/make_stats_fixtures.py` runs a real on-device
+detections.jsonl and its corners through the desktop pipeline the way the phone does and records
+the homography, per-frame trajectory, bounce candidates, speeds, and stats. The Swift tests
+require every count, call, flag, frame index, and rally exactly, the homography within 1e-9
+(it comes out bit-identical to OpenCV's), and positions and speeds within 1e-6 (measured
+differences are below 1e-9). Current fixtures (all four outer corners in view):
+
+| Clip | Frames | Ball observed | Bounces | Shots | Rallies | Avg speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| outdoor-webcam (60 fps) | 1151 | 468 | 7 (4 out) | 3 | 1 | 48.6 km/h |
+| indoor-doubles (29.97 fps) | 900 | 170 | 4 (0 out) | 0 | 0 | 70.5 km/h |
 
 ### Run on your iPhone (free Apple ID, no paid developer program)
 
@@ -152,6 +213,8 @@ After the first install, on the iPhone open Settings → General →
 **VPN & Device Management** → *Apple Development: your email* → **Trust**, then run
 the script again.
 
+For beta distribution from the paid team, see [TestFlight from GitHub Actions](TestFlight.md).
+
 Free-team limitations: the install expires after **7 days** (rerun the script),
 at most 3 sideloaded apps per device, and no TestFlight/push/iCloud capabilities.
 Core ML, AVFoundation, and file import all work.
@@ -181,7 +244,11 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
-Core ML runs on CPU in the simulator, so timings there are not representative.
+Core ML runs on CPU in the simulator, so timings there are not representative: a 1080p frame
+takes several times as long as on a Mac's Neural Engine. Requesting `.all` doesn't bring in the
+Mac's GPU there; the Simulator's Core ML has no GPU engine, and `.all` falls back to a slower CPU
+path, three times slower again (209 ms a frame against 67 ms on a 10 s clip), so the app asks for
+`.cpuAndNeuralEngine` everywhere.
 Debug builds accept launch arguments for screenshot checks without UI interaction. Each fires at
 most once per launch, so signing out and back in during a check doesn't trigger it again, and
 none of them exist in Release builds:
@@ -199,12 +266,69 @@ none of them exist in Release builds:
 | `-scrollToBottom` | Open the sign-in screens, Games and Account scrolled to the end, each the first time it's shown |
 | `-openLatestGame` / `-openLatestRun` | Open the newest game / its debug playback |
 | `-seek <seconds>` | Start debug playback at a time |
+| `-holdAfterAnalysis` | Hold the next import at 100% for 4 s after its analysis, ignoring Cancel as slow work would, to check that Cancel then still discards the game |
 
 For example: `xcrun simctl launch <sim> <your bundle ID> -seedSignedIn -openLatestRun -seek 3.06`.
 
 Debug builds also log, at launch, the font each bundled face name opens and its variation axes,
 so a face falling back to the system font shows up:
 `xcrun simctl spawn <sim> log show --last 5m --predicate 'subsystem == "Vantage" AND category == "Fonts"'`.
+
+### Usage reporting
+
+`UsageReporter` sends anonymous usage events to the team's rollout dashboard
+([`dashboard/`](../dashboard/README.md), live at https://vantage-rollout.fly.dev), so we can see
+how a TestFlight rollout is going: installs, weekly active phones, retention by install week,
+how far people get, and which features they use. Each install is a random ID made on its first
+launch. It never sends a name, email, password, video, game name or stats; a failure sends only
+its kind, never its message.
+
+Every event other than the app opening and closing counts as a feature on the dashboard's
+Features tab, so a new event shows up there by itself.
+
+| Event | When |
+| --- | --- |
+| `first_open` | The first event an install sends |
+| `session_start` | The app comes to the front for the first time, or after 30 minutes away (`signed_in`: yes or no) |
+| `app_backgrounded` | The app goes to the background, with how long it was in front (a session's add up to its length) |
+| `account_created` / `signed_in` / `signed_out` | Create account, Sign in, or Sign out succeeds |
+| `forgot_password_opened` / `account_reset` | Forgot password? is tapped / the account is reset |
+| `account_opened` / `profile_updated` / `password_changed` | The Account sheet opens / a name, email or password change is saved |
+| `import_opened` | Photos opens to add a game (from Games or the sample game) |
+| `game_import_started` | A video is picked |
+| `recording_opened` / `recording_started` | The Camera screen opens / the camera starts capturing a take |
+| `recording_saved` / `recording_discarded` | Use Video adds a take for analysis (with its duration when available) / Delete and retake deletes it |
+| `live_overlay_toggled` | Live tracking is turned on or off (`shown`) |
+| `analysis_completed` / `analysis_failed` / `analysis_cancelled` | An import ends: with the analysis time, the video's length and whether the court was marked, or the kind of failure |
+| `court_marking_opened` / `court_marked` / `court_marking_skipped` | Court marking opens / its corners are saved / Skip or Cancel |
+| `game_opened` / `sample_game_opened` | A game's screen opens |
+| `video_played` / `video_scrubbed` | Play is pressed on a game's video / the scrubber is let go |
+| `playback_speed_changed` / `overlay_toggled` | Another speed is picked (`rate`) / boxes and ball trail go on or off (`shown`) |
+| `rally_watched` | A rally is tapped to watch it |
+| `player_switched` | You or Opponent is picked (`side`) |
+| `landing_filter_changed` / `landing_spot_selected` / `landing_spot_watched` | A landing-spot filter (`filter`), a spot, or its Watch button |
+| `game_renamed` / `game_deleted` | A game is renamed or deleted (from Games or the game's menu) |
+
+The dashboard counts a photo import or a saved recording as adding one game. Share video isn't
+counted because the system share link doesn't report whether it was used.
+
+Release builds send to `VANTAGE_USAGE_HOST` (set to the dashboard in `Config/Signing.xcconfig`)
+with `VANTAGE_USAGE_KEY` from the build Mac's `Local.xcconfig` or the GitHub
+`testflight` environment secret. Without the key, a build reports nothing. Debug builds never report there, and
+the dashboard drops any `debug` or `simulator` event that arrives anyway. On a phone, reporting
+stops once Share anonymous usage is turned off in Account. Events wait in
+`Application Support/usage-queue.json` and go in batches of up to 50: at launch, every minute
+while the app is open, and as it goes to the background.
+
+To try it locally, run the dashboard on your Mac (`dashboard/README.md`) and point a Debug build
+at it with the `VANTAGE_USAGE_URL` and `VANTAGE_USAGE_KEY` environment variables
+(`SIMCTL_CHILD_VANTAGE_USAGE_URL=http://127.0.0.1:8080/api/ingest
+SIMCTL_CHILD_VANTAGE_USAGE_KEY=local xcrun simctl launch …`). It keeps only TestFlight and App
+Store events, so a Debug build's show up as `ignored` in its answers.
+
+To add an event for a new feature, call `UsageReporter.shared.track("recording_saved",
+duration: seconds)` where it happens: a snake_case name, and only plain words in `props`. Give it
+a label in `dashboard/public/format.js`.
 
 ### Tests and Mac tools
 
@@ -223,11 +347,32 @@ swift run -c release --scratch-path ~/Library/Caches/VantageKit-build vantage-an
   ../../artifacts/yolo26n-1280/VantageDetector.mlpackage ../../assets/sideview.MOV /tmp/sideview.jsonl
 ```
 
+`--compute-units all` (or `cpuAndGPU`, `cpuOnly`) before the model runs it where else Core ML may;
+the default is the app's `.cpuAndNeuralEngine`. On an M-series Mac, `all` gives identical
+detections at the same speed (it places the model on the Neural Engine too); `cpuAndGPU` changes
+them, as GPU arithmetic differs.
+
 Regenerate tracker parity fixtures after changing either tracker (from the repository root):
 
 ```sh
 uv run python tools/coreml/make_tracker_fixtures.py /tmp/sideview.jsonl \
   ios/VantageKit/Tests/VantageKitTests/Fixtures/tracker-sideview.json
+```
+
+Regenerate the statistics parity fixtures after changing the statistics on either side. The
+clips are `outdoor_webcam_iynbd_1500_long_high_baseline.mp4` and
+`indoor_doubles_fwuks_0500_long_mid_baseline.mp4` from the arnav-pickleball evaluation set
+(`ml/external/eval/arnav-pickleball/clips`), analyzed with
+`artifacts/pickleball-v1-1280/VantageDetector.mlpackage`; corners are near-left, near-right,
+far-right, far-left in video pixels:
+
+```sh
+uv run python tools/coreml/make_stats_fixtures.py /tmp/outdoor_webcam.jsonl \
+  ios/VantageKit/Tests/VantageKitTests/Fixtures/stats-outdoor-webcam.json \
+  --corners 435,712 1482,712 1244,323 676,324
+uv run python tools/coreml/make_stats_fixtures.py /tmp/indoor_doubles.jsonl \
+  ios/VantageKit/Tests/VantageKitTests/Fixtures/stats-indoor-doubles.json \
+  --corners 43,914 1904,905 1148,526 766,526
 ```
 
 ### Detector details
@@ -239,10 +384,21 @@ COCO model and a fine-tuned player/ball/paddle model (see [`ml/README.md`](../ml
 the same detections.jsonl IDs. A model without a ball class is rejected.
 
 The detector explicitly letterboxes with 114-valued padding, then calls Vision
-with an already-square input to avoid an additional crop. It requests CPU and
+with an already-square input to avoid an additional crop. Each frame is rendered
+into a recycled IOSurface-backed pixel buffer in the model's own BGRA format (a
+`CVPixelBufferPool`, sRGB as before, so the pixels and detections are unchanged),
+and the output tensor is read straight from memory, following its strides, rather
+than one boxed number at a time. It requests CPU and
 Neural Engine execution; actual operation placement remains Core ML's decision.
 Video processing runs on a separate actor, writes JSONL incrementally, and does
 not drop source frames to keep up with playback.
+
+On a 10 s 1080p clip (medians of three runs) this cut the Mac's peak resident memory from
+1.2 GB (0.4 to 1.7 GB from run to run) to 110 MB, its peak footprint from 124 to 96 MB and the
+time per frame from 9.8 to 6.3 ms; in the Simulator a frame takes 56 to 60 ms instead of 66.5.
+Detections are identical (every box and confidence, on three clips and in the Simulator). A
+`.workingColorSpace: NSNull()` context would resample in gamma space instead and
+change the detections (337 of 600 frames), for no gain.
 
 Exported records contain source presentation timestamps, oriented image
 dimensions, detector latency, class IDs, confidence, and boxes in
@@ -252,11 +408,8 @@ represent physical speed.
 
 ## Next steps
 
-1. Player tracking (ByteTrack port or per-court-quadrant identity), with fixture
-   comparisons against Python like the ball tracker.
-2. Port calibration and analytics (shots, bounces, rallies), then heatmaps.
-3. Fine-tune the detector on pickleball (ball/paddle/player) and re-export.
-4. Benchmark sustained processing, memory, and thermals on iPhone 17 Pro;
+1. Add individual player tracking, with fixture comparisons against Python like the ball tracker.
+2. Benchmark sustained processing, memory, and thermals on iPhone 17 Pro;
    evaluate smaller inputs, crop-assisted detection, and live capture.
 
 References: [Apple Vision requests](https://developer.apple.com/documentation/vision/vncoremlrequest),

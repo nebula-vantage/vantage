@@ -27,7 +27,9 @@ struct CreateAccountView: View {
                         guard let anchor else { return }
                         reveal = nil
                         // On the next turn, once the keyboard has made room to scroll that far.
-                        Task { withAnimation { proxy.scrollTo(anchor, anchor: .top) } }
+                        // A little down from the top: the sign-in screens have no bar, so at the
+                        // very top the field and its heading would sit under the status bar.
+                        Task { withAnimation { proxy.scrollTo(anchor, anchor: UnitPoint(x: 0.5, y: 0.3)) } }
                     }
             }
         }
@@ -56,9 +58,15 @@ struct CreateAccountView: View {
             FormHeader(eyebrow: "Get started", title: "Create your account",
                        message: "Your games, replays and coaching, in one place.")
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                if let formError { FormErrorBanner(formError).id(Anchor.banner) }
+                if let formError {
+                    FormErrorBanner(formError).id(Anchor.banner)
+                } else if let notice = accounts.resetNotice {
+                    // The account was reset, but some of its games couldn't be deleted with it.
+                    FormErrorBanner(notice)
+                }
                 FormField("Name", error: errors[.name], focus: $focus, equals: .name) {
                     TextField("Name", text: $name, prompt: .prompt("Your name"))
+                        .accessibilityLabel("Name")
                         .textContentType(.name)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
@@ -69,6 +77,7 @@ struct CreateAccountView: View {
                 .id(Anchor.field(.name))
                 FormField("Email", error: errors[.email], focus: $focus, equals: .email) {
                     TextField("Email", text: $email, prompt: .prompt("you@example.com"))
+                        .accessibilityLabel("Email")
                         .textContentType(.emailAddress)
                         .keyboardType(.emailAddress)
                         .textInputAutocapitalization(.never)

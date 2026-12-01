@@ -56,7 +56,7 @@ private func encodePair(_ x: Double, _ y: Double, to encoder: Encoder) throws {
     try container.encode(y)
 }
 
-/// The four outer court corners the user marks on the first frame.
+/// The four outer court corners marked on one frame of a fixed-camera clip.
 public struct CourtCalibration: Codable, Sendable, Hashable {
     public static let fileName = "calibration.json"
     /// Size of the frame the corners were marked on.
@@ -65,8 +65,11 @@ public struct CourtCalibration: Codable, Sendable, Hashable {
     /// Near-left, near-right, far-right, far-left.
     public var corners: [PixelPoint]
 
-    public init(width: Int, height: Int, corners: [PixelPoint]) {
-        self.width = width; self.height = height; self.corners = corners
+    /// Where to reopen the editor. This is not a time range for the homography.
+    public var frameTime: Double?
+
+    public init(width: Int, height: Int, corners: [PixelPoint], frameTime: Double? = nil) {
+        self.width = width; self.height = height; self.corners = corners; self.frameTime = frameTime
     }
 
     public init(from decoder: Decoder) throws {
@@ -74,6 +77,7 @@ public struct CourtCalibration: Codable, Sendable, Hashable {
         width = try container.decode(Int.self, forKey: .width)
         height = try container.decode(Int.self, forKey: .height)
         corners = try container.decode([PixelPoint].self, forKey: .corners)
+        frameTime = try container.decodeIfPresent(Double.self, forKey: .frameTime)
         guard corners.count == 4 else {
             throw DecodingError.dataCorruptedError(forKey: .corners, in: container,
                                                    debugDescription: "Expected 4 corners, got \(corners.count).")

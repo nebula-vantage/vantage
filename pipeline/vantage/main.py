@@ -7,6 +7,7 @@ import math
 import sys
 import tempfile
 import time
+from copy import deepcopy
 from pathlib import Path
 
 from vantage.config import CONFIG
@@ -56,9 +57,18 @@ def run_pipeline(
         import cv2
 
         from vantage.ball_physics import build_trajectory, detect_bounces
-        from vantage.court import calibrate
+        from vantage.court import calibrate, stands_near_court
         from vantage.detector import Detector
         from vantage.heatmap import render_landing_heatmap
+        from vantage.live_overlay import (
+            OVERLAY_FILE,
+            OVERLAY_KEY_FILE,
+            overlay_config,
+            overlay_data,
+            overlay_key,
+            pack_overlay,
+            save_overlay,
+        )
         from vantage.motion_stream import MotionStream
         from vantage.stats import aggregate, event_records
         from vantage.video_input import needs_preparation, prepare_video
@@ -70,6 +80,7 @@ def run_pipeline(
         print(f"Converting {input_path.name} to a constant-frame-rate MP4...", file=sys.stderr)
         input_path = prepare_video(input_path, output_dir)
     detector_factory = Detector if detector_factory is None else detector_factory
+    annotated_video = config["visual"].get("annotated_video", True)
     source = source_signature(input_path)
     capture = cv2.VideoCapture(str(input_path))
     last_progress = 0.0
@@ -137,6 +148,14 @@ def run_pipeline(
             with (staging / "tracks.jsonl").open("w") as stream:
 
                 def write_record(record):
+                    # Only people on or beside the court are players; spectators, line judges
+                    # and the next court's players would otherwise be boxed, counted and
+                    # tracked like them.
+                    record.players = [
+                        player
+                        for player in record.players
+                        if stands_near_court(player.box, homography, config)
+                    ]
                     stream.write(json.dumps(record.to_dict(), allow_nan=False) + "\n")
                     emit(motion.update(record))
 
@@ -144,20 +163,49 @@ def run_pipeline(
                     for record in records:
                         write_record(record)
                 else:
+                    # A GPU detects several frames per model call (detection.batch_size); tracking
+                    # still runs frame by frame in order.
+                    detection = config["detection"]
+                    on_gpu = str(detection["device"]).lower() != "cpu"
+                    # Live --stream output stays frame by frame, so its coordinates aren't late.
+                    batched = on_gpu and stream_output is None
+                    batch_size = max(1, int(detection["batch_size"])) if batched else 1
+                    process_batch = getattr(detector, "process_batch", None)
+                    pending = []
+
+                    def flush():
+                        indices = list(range(len(records), len(records) + len(pending)))
+                        times = [index / fps for index in indices]
+                        batch = (
+                            process_batch(pending, indices, times)
+                            if process_batch is not None
+                            else [
+                                detector.process(frame, index, time_s)
+                                for frame, index, time_s in zip(
+                                    pending, indices, times, strict=True
+                                )
+                            ]
+                        )
+                        pending.clear()
+                        for record in batch:
+                            records.append(record)
+                            write_record(record)
+                            progress("Detecting", len(records), total)
+
                     frame = first
                     while True:
                         if frame.shape[:2] != (height, width):
                             raise RuntimeError(
                                 "Input resolution changes between frames; export a fixed-resolution video."
                             )
-                        index = len(records)
-                        record = detector.process(frame, index, index / fps)
-                        records.append(record)
-                        write_record(record)
-                        progress("Detecting", len(records), total)
+                        pending.append(frame)
+                        if len(pending) >= batch_size:
+                            flush()
                         ok, frame = capture.read()
                         if not ok:
                             break
+                    if pending:
+                        flush()
             capture.release()
             if total and len(records) + config["runtime"]["frame_count_tolerance"] < total:
                 raise RuntimeError(
@@ -189,28 +237,30 @@ def run_pipeline(
                 stats["quality"]["ball_detection_coverage"],
                 config,
             )
-            stats["video"]["encoded_width"], stats["video"]["encoded_height"] = encoded_size(
-                width, height
-            )
-            stats["video"]["audio_preserved"] = False
-            if encoded_size(width, height) != (width, height):
-                stats["quality"]["warnings"].append(
-                    "One black edge pixel was added to odd dimensions for MPEG-4 encoding."
+            if annotated_video:
+                # These describe annotated.mp4, which leaves out the recording's sound.
+                stats["video"]["encoded_width"], stats["video"]["encoded_height"] = encoded_size(
+                    width, height
                 )
-            render_video(
-                input_path,
-                staging / "annotated.mp4",
-                records,
-                samples,
-                bounces,
-                rallies,
-                speeds,
-                width,
-                height,
-                fps,
-                config,
-                progress,
-            )
+                stats["video"]["audio_preserved"] = False
+                if encoded_size(width, height) != (width, height):
+                    stats["quality"]["warnings"].append(
+                        "One black edge pixel was added to odd dimensions for MPEG-4 encoding."
+                    )
+                render_video(
+                    input_path,
+                    staging / "annotated.mp4",
+                    records,
+                    samples,
+                    bounces,
+                    rallies,
+                    speeds,
+                    width,
+                    height,
+                    fps,
+                    config,
+                    progress,
+                )
             if progress_callback is not None:
                 progress_callback("Finalizing", len(records), len(records))
             if source_signature(input_path) != source:
@@ -223,19 +273,43 @@ def run_pipeline(
             with (staging / "events.jsonl").open("w") as stream:
                 for event in event_records(stats):
                     stream.write(json.dumps(event, allow_nan=False) + "\n")
+            # The desktop/web app's live overlay, from what's in memory: the same as building it
+            # from tracks.jsonl and stats.json later (live_overlay.build_overlay), without the
+            # app reading them back, in its own process, when the game is first opened.
+            save_overlay(
+                staging,
+                pack_overlay(
+                    overlay_data(
+                        records,
+                        samples,
+                        stats["in_out_calls"],
+                        width,
+                        height,
+                        fps,
+                        overlay_config(stats),
+                    )
+                ),
+                overlay_key(staging, stats),
+            )
             # All artifacts are complete and video decode-verified before publication.
             for name in (
                 "tracks.jsonl",
-                "annotated.mp4",
+                *(["annotated.mp4"] if annotated_video else []),
                 "stats.json",
                 "events.jsonl",
                 "landing_heatmap.png",
+                OVERLAY_FILE,
+                OVERLAY_KEY_FILE,
             ):
                 (staging / name).replace(output_dir / name)
+            if not annotated_video:
+                # An earlier run's annotated video would no longer match these results.
+                (output_dir / "annotated.mp4").unlink(missing_ok=True)
             for warning in stats["quality"]["warnings"]:
                 print(f"Note: {warning}", file=sys.stderr)
+            saved = [output_dir / "annotated.mp4"] if annotated_video else []
             print(
-                f"Saved {output_dir / 'annotated.mp4'} and {output_dir / 'stats.json'}",
+                f"Saved {' and '.join(str(path) for path in [*saved, output_dir / 'stats.json'])}",
                 file=sys.stderr,
             )
             print(f"Saved {output_dir / 'landing_heatmap.png'}", file=sys.stderr)
@@ -266,14 +340,28 @@ def main(argv=None):
         action="store_true",
         help="Flush one JSON line per frame with coordinates and motion estimates to stdout.",
     )
+    parser.add_argument(
+        "--annotated-video",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Write annotated.mp4, the video with its overlays and statistics drawn in "
+        "(default). --no-annotated-video skips it, saving about a third of the time; the "
+        "desktop/web app draws the overlays live over the run's prepared.mp4 (made for non-MP4 "
+        "input or with --prepare), with its sound.",
+    )
     args = parser.parse_args(argv)
     destination = sys.stdout if args.stream else None
+    config = CONFIG
+    if not args.annotated_video:
+        config = deepcopy(CONFIG)
+        config["visual"]["annotated_video"] = False
     try:
         with contextlib.redirect_stdout(sys.stderr):
             stats = run_pipeline(
                 args.input,
                 args.output_dir,
                 args.recalibrate,
+                config=config,
                 reanalyze=args.reanalyze,
                 stream_output=destination,
                 prepare=args.prepare,

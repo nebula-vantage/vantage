@@ -9,7 +9,10 @@ import hashlib
 import json
 import math
 
+from vantage.config import is_coco_model
+
 MAX_STATS_BYTES = 2_000_000
+COCO_NOTE = "; COCO may miss pickleballs and paddles."
 MAX_EVENTS = 10_000
 FOCUSES = ("consistency", "placement", "review")
 
@@ -106,12 +109,19 @@ def validate_stats(stats):
         status = "insufficient_evidence"
     elif coverage < 0.3 and status == "heuristic":
         status = "limited_evidence"
+    # Analyses saved before the COCO note depended on the model carry it even when the trained
+    # pickleball model ran, where it isn't true. The model is only known here: the validated
+    # stats the page sends back for a report leave it out.
+    coco = is_coco_model(stats.get("model"))
     quality = {
         "status": status,
         "ball_detection_coverage": coverage,
         "warnings": [
-            _text(item, "quality.warnings")
-            for item in _array(raw_quality.get("warnings", []), "quality.warnings", 50)
+            warning if coco else warning.replace(COCO_NOTE, ".")
+            for warning in (
+                _text(item, "quality.warnings")
+                for item in _array(raw_quality.get("warnings", []), "quality.warnings", 50)
+            )
         ],
     }
     for key in ("observed_frames", "interpolated_frames", "coasted_frames"):
@@ -272,9 +282,18 @@ def validate_stats(stats):
     return canonical
 
 
+def _count(number, singular, plural=None):
+    """'1 estimated rally', '3 estimated rallies'."""
+    return f"{number} {singular if number == 1 else plural or singular + 's'}"
+
+
 def _clock(seconds):
     minutes, seconds = divmod(int(seconds), 60)
     return f"{minutes}:{seconds:02d}"
+
+
+# A count tile's caption when the ball was seen too little to count (see build_report).
+UNCOUNTED = "Too little ball tracking to count"
 
 
 def build_report(stats, focus="consistency"):
@@ -306,18 +325,24 @@ def build_report(stats, focus="consistency"):
             "Missing detections can hide play or split rallies; zero counts do not prove nothing happened.",
         )
     warnings = list(dict.fromkeys(warnings + q["warnings"]))
+
+    def count(value, detail):
+        """A count tile. With too little of the ball seen, zero would only mean it was missed (four
+        players rallying read "0 rallies"), so the tile says so instead, as on iPhone."""
+        if available and not (limited and value == 0):
+            return {"value": value, "unit": "", "detail": detail}
+        return {"value": None, "unit": "", "detail": UNCOUNTED}
+
     metrics = [
         {
             "label": "Estimated rallies",
-            "value": stats["rally_count"] if available else None,
-            "unit": "",
-            "detail": "Grouped by ball loss or inactivity; not official points.",
+            **count(
+                stats["rally_count"], "Grouped by ball loss or inactivity; not official points."
+            ),
         },
         {
             "label": "Net crossings",
-            "value": stats["shot_count"] if available else None,
-            "unit": "",
-            "detail": "Supported projected crossings; not paddle impacts.",
+            **count(stats["shot_count"], "Supported projected crossings; not paddle impacts."),
         },
         {
             "label": "Ball observed",
@@ -366,7 +391,7 @@ def build_report(stats, focus="consistency"):
         moments.append(
             {
                 "id": moment_id,
-                "title": f"Rally {best['id']} · {best['shots']} estimated crossings",
+                "title": f"Rally {best['id']} · {_count(best['shots'], 'estimated crossing')}",
                 "reason": "Use the longest supported exchange as a review reference."
                 if supported
                 else "Coverage is sparse; inspect this candidate exchange before interpreting it.",
@@ -383,7 +408,7 @@ def build_report(stats, focus="consistency"):
                 "title": "Find a repeatable exchange to study"
                 if supported
                 else "Check how missing detections affect an exchange",
-                "body": f"Rally {best['id']} contains {best['shots']} estimated net crossings over {best['duration_s']:.1f} seconds, with {best['ball_observation_coverage']:.0%} ball coverage. Watch the sequence and choose one repeatable pattern to practice. These measurements do not identify who played a shot or why the rally ended.",
+                "body": f"Rally {best['id']} contains {_count(best['shots'], 'estimated net crossing')} over {best['duration_s']:.1f} seconds, with {best['ball_observation_coverage']:.0%} ball coverage. Watch the sequence and choose one repeatable pattern to practice. These measurements do not identify who played a shot or why the rally ended.",
                 "evidence": [
                     {
                         "label": "Review window",
@@ -432,7 +457,7 @@ def build_report(stats, focus="consistency"):
             {
                 "id": "landing-review",
                 "title": "Review placement before changing your target",
-                "body": f"The tracker found {len(bounces)} bounce candidates: {len(bounces) - len(outside)} projected inside and {len(outside)} outside the court. {len(uncertain)} are marked near a boundary. Check these locations in the video; they are not verified line calls, an error rate, or a complete map of either player's shots.",
+                "body": f"The tracker found {_count(len(bounces), 'bounce candidate')}: {len(bounces) - len(outside)} projected inside and {len(outside)} outside the court. {len(uncertain)} {'is' if len(uncertain) == 1 else 'are'} marked near a boundary. Check these locations in the video; they are not verified line calls, an error rate, or a complete map of either player's shots.",
                 "evidence": [
                     {"label": "Bounce candidates", "value": len(bounces)},
                     {"label": "Near a boundary", "value": len(uncertain)},
@@ -452,7 +477,7 @@ def build_report(stats, focus="consistency"):
         summary = f"This {duration} recording does not contain enough ball evidence for play-specific coaching. Start with a short review and a cleaner recording."
     elif focus == "placement":
         headline = "Turn reviewed landings into a practice target"
-        summary = f"Review {len(bounces)} candidate landings from this {duration} session, then choose a controlled placement exercise. All suggestions are for practice; player-specific accuracy is not measured."
+        summary = f"Review {_count(len(bounces), 'candidate landing')} from this {duration} session, then choose a controlled placement exercise. All suggestions are for practice; player-specific accuracy is not measured."
     elif focus == "review":
         headline = "Find one useful pattern in the replay"
         summary = f"Use the timestamped evidence from this {duration} session to review an exchange, check the tracking, and choose one thing to repeat in practice."
@@ -470,7 +495,7 @@ def build_report(stats, focus="consistency"):
                 )
     else:
         headline = "Build your next session around a repeatable rally"
-        summary = f"This {duration} session contains {stats['rally_count']} estimated rallies and {stats['shot_count']} supported net crossings. Review a reference exchange, then practice keeping a controlled rally going."
+        summary = f"This {duration} session contains {_count(stats['rally_count'], 'estimated rally', 'estimated rallies')} and {_count(stats['shot_count'], 'supported net crossing')}. Review a reference exchange, then practice keeping a controlled rally going."
     if stats.get("synthetic"):
         summary = "Synthetic demo data — this is not an analysis of a real match. " + summary
     return {
@@ -532,7 +557,7 @@ def _practice_plan(focus, available, limited):
             "Count successful exchanges together, resetting the count when the rally stops.",
             "Complete three rounds and record your best controlled sequence.",
         ],
-        "target": "Aim for 10 consecutive controlled exchanges; adjust the target to your current level.",
+        "target": "10 consecutive controlled exchanges; adjust the target to your current level.",
     }
     placement = {
         "id": "large-target-placement",

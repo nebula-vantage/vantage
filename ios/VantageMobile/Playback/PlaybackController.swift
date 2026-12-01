@@ -13,6 +13,10 @@ final class PlaybackController {
     private(set) var duration: Double = 0
     private(set) var isPlaying = false
     private(set) var rate: Float = 1
+    /// True from a seek until the player has landed on it. A paused overlay redraws when this
+    /// turns false: otherwise its boxes stay on the frame from before the seek finished.
+    private(set) var isSeeking = false
+    @ObservationIgnored private var seeksInFlight = 0
 
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
@@ -50,7 +54,15 @@ final class PlaybackController {
         let upper = duration > 0 ? duration : seconds
         let time = CMTime(seconds: max(0, min(seconds, upper)), preferredTimescale: 600)
         let tolerance = precise ? CMTime.zero : CMTime(seconds: 0.1, preferredTimescale: 600)
-        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance)
+        seeksInFlight += 1
+        isSeeking = true
+        player.seek(to: time, toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.seeksInFlight -= 1
+                if self.seeksInFlight == 0 { self.isSeeking = false }
+            }
+        }
         currentTime = time.seconds
     }
 

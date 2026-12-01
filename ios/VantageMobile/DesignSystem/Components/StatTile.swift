@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// One stat: mono label, big value and an optional unit ("AVG SPEED · 31 · km/h"). Takes
+/// One stat: mono label, big value, an optional unit ("AVG SPEED · 31 · km/h") and an optional
+/// caption saying what it counts, as the web's tiles ("Grouped by ball loss or inactivity"). Takes
 /// formatted strings; a `Format.missing` value is read to VoiceOver as "Not measured".
 struct StatTile: View {
     let label: String
     let value: String
     var unit: String? = nil
+    var caption: String? = nil
 
     private var spokenValue: String {
         value == Format.missing ? "Not measured" : [value, unit].compactMap { $0 }.joined(separator: " ")
@@ -23,6 +25,13 @@ struct StatTile: View {
                     .font(Theme.Fonts.callout)
                     .foregroundStyle(Theme.Colors.inkSecondary)
             }
+            if let caption {
+                Text(caption)
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, Theme.Spacing.xxs)
+            }
         }
         // Fill the row so tiles side by side share a height.
         .frame(maxHeight: .infinity, alignment: .topLeading)
@@ -30,6 +39,7 @@ struct StatTile: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(spokenValue)
+        .accessibilityHint(caption ?? "")
     }
 }
 

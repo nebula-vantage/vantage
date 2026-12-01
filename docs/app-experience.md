@@ -24,22 +24,31 @@ differs.
 - **Type:** Bricolage Grotesque for headings and numbers, IBM Plex Sans for body text, and IBM
   Plex Mono capitals for eyebrows and labels.
 
-| Token | Value | Web (`app.css`) | iPhone (`Theme.swift`) |
-| --- | --- | --- | --- |
-| Background | `#F5F6F8` | `--bg` | `Colors.background` |
-| Surface | `#FFFFFF` | `--surface` | `Colors.surface` |
-| Ink | `#0F141A` | `--ink` | `Colors.ink` |
-| Secondary text | `#5B6573` | `--muted` | `Colors.inkSecondary` |
-| Tertiary text | `#9096A0` | `--faint` | `Colors.inkTertiary` |
-| Hairline | `#DCE0E6` | `--line` | `Colors.hairline` |
-| Track | `#E9ECF0` | `--track` | `Colors.track` |
-| Accent | `#E8590C` | `--accent` | `Colors.accent` |
-| Positive | `#0F766E` | `--positive` | `Colors.positive` |
-| Error | `#9D3027` | `--error` | `Colors.error` |
-| Error banner fill / border | `#FFF7F5` / `#E3BBB6` | `--error-surface` / `--error-line` | `Colors.errorSurface` / `Colors.errorLine` |
-| Text on the dark panel | `#C3CCD5` | `--ink-on-dark` | `Colors.inkOnDark` |
-| Brand panel, video | `#151B22` | `--video` | `Colors.videoBackground` |
-| Card radius | 18 | `--radius` | `Radius.card` |
+| Token | Value | Dark | Web (`app.css`) | iPhone (`Theme.swift`) |
+| --- | --- | --- | --- | --- |
+| Background | `#F5F6F8` | `#0E1116` | `--bg` | `Colors.background` |
+| Surface | `#FFFFFF` | `#161A20` | `--surface` | `Colors.surface` |
+| Ink | `#0F141A` | `#F1F4F7` | `--ink` | `Colors.ink` |
+| Secondary text | `#5B6573` | `#9DA5B0` | `--muted` | `Colors.inkSecondary` |
+| Tertiary text | `#9096A0` | `#666C75` | `--faint` | `Colors.inkTertiary` |
+| Hairline | `#DCE0E6` | `#2A2E34` | `--line` | `Colors.hairline` |
+| Track | `#E9ECF0` | `#23262B` | `--track` | `Colors.track` |
+| Accent | `#E8590C` | `#E8590C` | `--accent` | `Colors.accent` |
+| Positive | `#0F766E` | `#7EE2C9` | `--positive` | `Colors.positive` |
+| Error | `#9D3027` | `#EE7671` | `--error` | `Colors.error` |
+| Error banner fill / border | `#FFF7F5` / `#E3BBB6` | `#2F1614` / `#662F2C` | `--error-surface` / `--error-line` | `Colors.errorSurface` / `Colors.errorLine` |
+| Text on the dark panel | `#C3CCD5` | `#C3CCD5` | `--ink-on-dark` | `Colors.inkOnDark` |
+| Brand panel, video | `#151B22` | `#151B22` | `--video` | `Colors.videoBackground` |
+| Card radius | 18 | 18 | `--radius` | `Radius.card` |
+
+**Dark theme.** Blob's and Action's dark steps (page, raised surface, text) tinted with Vantage's
+cool grey; the accent, the brand panel and the video stay the same. Body text meets WCAG AA on both
+backgrounds (secondary text 7.6:1 on the page), and the accent reaches 5.3:1, better than on white.
+In dark, the primary button is light with dark text, and a chosen segment or the current page is
+lifted a step instead. The web follows the computer's setting unless Account's **Appearance**
+(System, Light, Dark) says otherwise; `theme.js` applies it before the first paint. The iPhone app
+follows the iPhone's appearance, as iPhone apps do, so it has no Appearance setting of its own.
+`test_design_parity.py` checks both palettes.
 
 `pipeline/tests/test_design_parity.py` fails if these colours drift apart.
 
@@ -55,12 +64,23 @@ Signed in    Games           Home: upload a video, open a game
 
 - **Upload video** is the one primary action. On the web it's the sidebar button and the Games
   upload tile. On iPhone it's the Games upload tile.
+- **Delete** removes a saved game (its video and analysis) after a confirmation, "Delete this
+  game?" / "The video and its analysis are removed from this iPhone." (web: "from this
+  computer"): on iPhone from a game's menu on Games (touch and hold), on the web with Delete game
+  in the game's header. The web never deletes a library that is itself a single game's folder.
 - **Account** opens from your initials: the sidebar account chip on the web, and the avatar
   button in the Games header on iPhone.
 - **Game header:** eyebrow `PICKLEBALL · ANALYZED <date>` (`PICKLEBALL · IMPORTED` for a browser
   import, `PICKLEBALL · SYNTHETIC FOOTAGE` for the sample, whose title already says "Sample
   game"), then the game's name as the page title. The web adds the Overview · 3D replay ·
-  Coaching tabs beneath it.
+  Coaching tabs beneath it. On a screen 500 px tall or less (a phone held sideways) the web's
+  header is one line, the name beside the export actions without the eyebrow and the sentence
+  under it, and the tabs stay pinned at the top: switching tabs, or turning the phone sideways
+  on a game, scrolls the header away so the video or the 3D court fills the rest of the screen.
+- **Review** on a game's moments plays that moment in its video. A game without a video, such as
+  the sample, shows it in the 3D replay instead (web); the sample's video card reads "Watch it in
+  3D" and opens the replay, since no video matches synthetic footage. Imported analyses, which
+  have no replay, still ask for their video.
 - Developer tools such as debug playback appear in debug builds only.
 
 ## Accounts
@@ -93,12 +113,14 @@ an accent-coloured line icon (upload arrow, target, check):
 - Take a focused plan into your next session.
 
 A perspective court outline (from the web's `auth-court` SVG, with an accent ball) sits at the
-bottom of the panel.
+bottom of the panel. At accessibility text sizes the iPhone panel keeps only the wordmark and
+the headline, so the form still starts on the first screen.
 
 **Form:** on the page background, not in a card. Eyebrow, title (display font), body, then
 fields. Field labels are sentence case in IBM Plex Sans SemiBold ("Email", not "EMAIL"). Inputs
 are white with a hairline border, 12-point corners and at least 48 points tall; an invalid
-field's border turns to the error colour and its message sits under it. Errors that belong to
+field's border turns to the error colour (and so does its focus ring while it's focused, in both
+apps) and its message sits under it. Errors that belong to
 the whole form ("That email and password don't match.") sit in a tinted banner above the
 fields. The primary button spans the form's width. **Forgot password?** sits at the right of
 the Password label row.
@@ -126,13 +148,24 @@ the Password label row.
 | Link | Forgot password? |
 | Empty fields | An empty email or password is never sent, so it can't count toward the lockout. The iPhone disables Sign in until both have text; the web keeps it enabled (browsers hide autofilled passwords from scripts until you interact) and focuses the empty field. |
 
-**Forgot password.** You can't recover a local account, so this resets it and keeps the games.
+**Forgot password.** You can't recover a local account, so this resets it and keeps the games. On
+iPhone you can delete the games too, for a phone a club or team shares.
 
 - **Web:** shows inline help: "Run `uv run vantage-app --reset-account` in the terminal where
   you start Vantage, then reload this page. Your games stay in your library."
 - **iPhone:** a confirmation titled "Reset your account?" with the message "This removes the
   account from this iPhone so you can create a new one. Your games stay on this iPhone." and a
-  destructive "Reset account" button.
+  destructive "Reset account" button, which keeps the games. With anything to delete (a game, even
+  one that couldn't be read, or a video still being analyzed) the message adds "On a shared iPhone,
+  you can delete them too." and a second destructive button, "Reset and delete games…", asks again
+  before anything goes: "Delete 3 games too?", counting every game on the iPhone that would go,
+  "Their videos and analyses are removed from this iPhone with the account. This can't be undone."
+  (with "The analysis still running stops." while one runs), with "Delete games and reset"
+  (destructive) and Cancel. That resets the account first, then stops an analysis still running
+  and deletes every game on the iPhone. If the account can't be reset, nothing is deleted and the
+  form says "Your account couldn't be reset. Try again."; if a game can't be deleted, Create
+  account says "Your games couldn't all be deleted. Delete any left on Games: touch and hold a
+  game.", as Games then does too.
 
 **Validation and errors.** Both apps show these exact strings under the field or form:
 
@@ -144,7 +177,7 @@ the Password label row.
 | Wrong email or password | That email and password don't match. |
 | Five wrong passwords within five minutes (at sign-in or as the current password when changing it) lock both for 60 seconds | Too many attempts. Wait a minute and try again. |
 | Current password is wrong when changing it | Your current password isn't right. |
-| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. |
+| iPhone storage failures | Your account couldn't be saved. Try again. / Your account couldn't be reset. Try again. / Your games couldn't all be deleted. Delete any left on Games: touch and hold a game. |
 | Web: the runs directory is read-only | Vantage can't save your account in this library folder. Start Vantage with a --runs-dir you can write to. |
 | Web: Vantage isn't running or can't say whether an account exists | Eyebrow VANTAGE, title "Vantage can't open your account", the error ("Couldn't reach Vantage. Check that it's running, then try again." or the account-file recovery message) and a Try again button instead of the form |
 
@@ -157,11 +190,43 @@ the Password label row.
 | Profile section | "Profile": Name and Email fields, Save changes button (secondary; enabled once something changes). Confirmation: "Profile saved." |
 | Password section | "Password": Current password, New password, Change password button (secondary; enabled once both have text). Confirmation: "Password changed." |
 | Storage section | "Where your games live". Web: "Your account and games are saved on this computer. Videos are analyzed here; AI coaching sends still frames only when you ask for a review." iPhone: "Your account and games are saved on this iPhone. Videos are analyzed on the device." |
+| Appearance (web) | "Appearance": System, Light and Dark as a segmented control, then "System follows this computer's light or dark setting. Saved on this browser." |
 | Sign out | Sign out (secondary button). You return to Sign in with your email filled in. |
 
 The Account screen has no primary button: none of its actions is the one thing you came to do.
 On the web it's a page (title "Account" in the page header); on iPhone it's a sheet (title in
 the navigation bar, with Done).
+
+## Game names
+
+A game is named from its video's file name, the same way in both apps
+(`pipeline/vantage/game_names.py` on the web, VantageKit's `GameName` on iPhone):
+
+- Names that phones and cameras give videos by counter or timestamp (`IMG_4021.MOV`,
+  `PXL_20261128_181502.mp4`, `GX010123.MP4`, `C0042.MP4`, `WhatsApp Video 2026-11-28 at
+  18.15.02.mp4`, a bare `video.mp4`, screen recordings, UUID exports) become
+  "<Weekday> <time of day> game", e.g. "Saturday evening game": morning 5–11, afternoon 12–16,
+  evening 17–20, night otherwise. The time comes from the file name when it has one (a Pixel's
+  `PXL_` time is UTC, so it's converted; a screen recording's "10.05.12 PM" is a 12-hour time), else from
+  when the video was recorded (the metadata phones store in it: an iPhone's
+  `com.apple.quicktime.creationdate`, else `creation_time`), else from when the game was analyzed.
+- So do long names that tools and datasets make rather than people: four or more parts joined by
+  underscores or dashes, one of them a code (a four-digit zero-padded number such as `0500`, or a
+  number of nine or more digits). `indoor_doubles_fwuks_0500_long_mid_baseline.mp4` read
+  "Indoor doubles fwuks 0500 long mid baseline"; it's now named by its day and time. The counters
+  people type themselves (`Game_01`, `league-night-week-03`), years and dates aren't codes.
+- Any other name is kept as written, without its suffix, with underscores (and dashes, when it
+  has no spaces) read as spaces and a capital first letter when it's all lowercase:
+  `tuesday-league-final.mov` reads "Tuesday league final", and `round_01.mov` "Round 01".
+- Names are at most 120 characters. The web applies the same reading to games saved before this
+  rule, so their camera file names read well too.
+- **Rename** gives a game a name of your own: on the web, the Rename button beside a saved game's
+  title edits it in place (Save, or Escape to cancel); on iPhone, Rename asks in an alert, from
+  the game screen's More menu (•••, beside Delete) or a game's menu on Games (touch and hold).
+  An empty name goes back to the automatic one. The web
+  keeps the name in `name.json` beside the analysis (`POST /api/sessions/:id/name`), never in
+  `stats.json`, whose contents the AI coach's evidence and reviews are tied to; the iPhone keeps it
+  in `run.json`. The sample game and browser imports can't be renamed.
 
 ## Games screen copy
 
@@ -172,6 +237,41 @@ the navigation bar, with Done).
 | Body | Your game. A clearer picture. A next step. |
 | Upload tile | "Bring your game into focus." / "Upload a match video. Review the play. Find your next practice focus." / action "Analyze a video" |
 | List heading | Your games, with the count ("2 games") |
-| Empty state | "Your next game starts here." / "Uploaded games and their analysis stay together in this library." |
-| Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration on a dark badge at the bottom right; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows the share of frames with the ball tracked and has no coaching yet. |
-| Sample | Named "Sample game" everywhere. On the web it's offered once: in the empty state when the library is empty, otherwise next to the game count. |
+| Empty state | "Your next game starts here." / "Uploaded games and their analysis stay together in this library." followed by three short filming setup tips on web and iPhone (steady baseline mount, four outer corners visible, 1080p 60 fps or club camera clip). |
+| Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration at the bottom right, each on a dark badge; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows detected rallies and net crossings once the court is marked ("4 rallies · 46 crossings detected"), then the share of frames with the ball tracked (adding "limited evidence" under 30%, or "No ball track" when none was established), and has no coaching yet. |
+| Sample | Named "Sample game" everywhere, with the eyebrow `PICKLEBALL · SYNTHETIC FOOTAGE`. Both apps offer it once: in the empty state when the library is empty ("Just looking around? Explore the sample game."), otherwise next to the game count. It's the same synthetic game in both: the web's `demo-stats.json`, which the iPhone bundles as `sample-game-stats.json` (`test_design_parity.py` keeps them identical). It has no video, so its video card shows the court on the video colour with "Synthetic footage · Not a recorded match." beneath. On iPhone it ends with Games' upload tile ("Bring your game into focus." … "Analyze a video"), which opens the same import from Photos and goes back to Games, where the import shows its progress. |
+
+## Game screen
+
+Both apps open a game on its Overview: the video with the detection overlays, then its stats.
+The web plays the game's own recording, with its sound, and draws the overlays over it as it
+plays (player boxes, the ball's fading trail, bounce calls), frame-accurate when paused or
+after a seek; its full-screen button (the video's top left) takes the overlays along.
+
+| Part | Text |
+| --- | --- |
+| Game tiles | The web shows estimated rallies, net crossings, ball coverage and projected speed. The iPhone shows **Clip stats** (length, frames analyzed, tracked ball frames and frames with a possible ball) even without court corners. After marking, **Court stats** shows detected rallies, net crossings and bounces, including zero detected events, with a separate warning when tracking is sparse. Projected speed and rally length stay unavailable when there are no usable observations to calculate them. These are detections, not official counts. |
+| Landing spots | "Landing spots", "Both sides". Filters All, Inside, Outside and Close calls with their counts; a close call (within the line tolerance either way) is only under Close calls, so the other three add up to All. Only marks within 0.8 m of the lines are drawn, with "3 of 7 estimated landings shown" under the court. Selecting a mark shows when and how it was called ("0:32 · Close call (projected OUT)") and where it landed ("Outside boundary · 0.1 m from line"), with a button to play it from a second before ("Watch at 0:31", the web adding ↗, or "Inspect in 3D ↗" without video). A filter that hides the selected mark selects its first one. Then the legend and "Estimated locations, not verified line calls." |
+| Where players stood (iPhone) | "Where players stood", "Both sides": a heat map of everyone's feet on the court, ten times a second, beside each side's share of time at the kitchen line (the coach's positioning zones: within the kitchen plus 0.9 m, transition, or 5.2 m or more from the net at the baseline), the transition and baseline shares, and with two on a side, "Both at the line 28% of the time". Footnote: "Feet of everyone on the court, ten times a second. Estimates: nobody is identified, and anyone standing on the court counts." |
+| Rallies (iPhone) | Each rally's shots, when it ran and the share of it with the ball seen; tapping one plays it from its start. |
+| Video (iPhone) | The video with its boxes and the ball's trail. Its controls float over the bottom of the picture in glass and fade three seconds into playback: Play, the scrubber, the time, the speed (1×, 0.5×, 0.25×) and, beside the speed, a switch for the boxes and the ball's trail, to see footwork and contact clean (filled while they're drawn; VoiceOver reads "Boxes and ball trail", Shown or Hidden). The choice holds from game to game and across launches. |
+| Estimates | "About these estimates", folded, labelled with the evidence ("Estimated observations", "Limited evidence" or "Insufficient evidence"): what that means for reading the numbers, "41% of video frames have an observed ball. Coverage describes visibility, not the accuracy of a shot or bounce call.", the analysis's caveats, and that the estimates don't identify anyone, diagnose technique or establish official points. With insufficient evidence the iPhone also says so under the tiles, which all read "—". |
+
+**Court marking.** Stats need the court's four outer corners, marked near-left, near-right,
+far-right, far-left, where "near" is the end closest to the camera. The web asks for them before
+analysis. The iPhone asks as soon as a video is imported, while it's analyzed. Both show the next
+corner on a mini court, place a corner where it's touched or clicked, move it by dragging with a
+magnifier, offer a frame picker for a clearer view, and refuse corners that cross or share a spot
+(flagging the corners concerned in the error colour). The video sits inside a dark border 12% of
+its shorter side wide, its own edge dashed: a corner that a steep or fence mount cuts off just out
+of view is marked there, where its two lines would meet ("A corner just out of view? Mark it in
+the dark border, where its two lines would meet."), and the analysis accepts it
+(`court.corner_margin_fraction` in `pipeline/vantage/config.py`).
+The iPhone's Skip analyzes without the court; the game screen then explains what marking it adds,
+with "Mark the court" (and "Adjust the court" in its More menu) to mark it later. The iPhone keeps
+the corners in `calibration.json` beside the detections and measures the game from them on the
+device (VantageKit's `GameStats.compute`, the desktop pipeline's court, trajectory, bounce and
+stats code ported with parity fixtures), writing `stats.json` as the desktop does, and where
+players stood (`positions.json`, VantageKit's `CourtPositions`, sampled as the desktop coach's
+positioning evidence). With the court marked, the video boxes only people on or beside the court,
+as on the web.

@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 from helpers import settings
-from vantage.records import FrameRecord, Rally
+from vantage.records import Detection, FrameRecord, Rally
 from vantage.visualize import Overlay
 
 
@@ -24,3 +24,19 @@ class OverlayTests(unittest.TestCase):
             self.assertIn(expected_current, lines[1])
             self.assertIn("21%", lines[-1])
             self.assertIn("limited evidence", lines[-1])
+
+    def test_panel_and_track_labels_can_be_left_out(self):
+        def draw(**visual):
+            config = settings()
+            config["visual"].update(visual)
+            frame = FrameRecord(0, 0.0, players=[Detection((300, 200, 360, 340), 0.9, 304, 0)])
+            image = np.zeros((360, 640, 3), dtype=np.uint8)
+            return Overlay(640, 360, [], [], config, 0.21).draw(image, frame, None, None)
+
+        full = draw()
+        self.assertTrue(full[:40, :200].any(), "statistics panel, top left")
+        self.assertTrue(full[150:195, 300:420].any(), "Player 304 label above the box")
+        plain = draw(stats_panel=False, track_labels=False)
+        self.assertFalse(plain[:40, :200].any())
+        self.assertFalse(plain[150:195, 300:420].any())
+        self.assertTrue(plain[200:341, 300:361].any(), "the box itself is still drawn")
