@@ -142,6 +142,7 @@ final class RunStore {
             return
         }
         courtByRun[id] = court
+        UsageReporter.shared.track("court_marked")
         if runs.contains(where: { $0.id == id }) { await measure(id) }
     }
 

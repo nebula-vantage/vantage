@@ -9,6 +9,7 @@ struct VantageMobileApp: App {
 
     init() {
         Theme.Fonts.register()
+        UsageReporter.shared.start()
         let accounts = AccountStore()
         #if DEBUG
         accounts.applyLaunchArguments()

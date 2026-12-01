@@ -149,6 +149,7 @@ final class AccountStore {
         self.profile = profile
         isSignedIn = true
         resetNotice = nil
+        UsageReporter.shared.track("account_created")
     }
 
     /// Throws `AccountError.wrongCredentials`, or `.tooManyAttempts` while sign-in is locked.
@@ -161,6 +162,7 @@ final class AccountStore {
         throttle.recordSuccess()
         markSignedIn()
         isSignedIn = true
+        UsageReporter.shared.track("signed_in")
     }
 
     /// Signing out takes two steps, so the Account sheet can close in between. This one ends the

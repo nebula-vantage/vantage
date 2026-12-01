@@ -78,6 +78,7 @@ final class RunImporter {
         let detections = folder.appending(path: AnalysisRun.detectionsFileName)
         notice = nil
         pending = Pending(id: id, sourceName: nil, progress: nil)
+        UsageReporter.shared.track("game_import_started", props: ["source": "photos"])
         UIApplication.shared.isIdleTimerDisabled = true
         job = Task {
             defer {
@@ -103,6 +104,7 @@ final class RunImporter {
                 pending?.progress = 0
                 pending?.analysisStartedAt = .now
                 pending?.progressAtStart = 0
+                let analysisStarted = Date.now
                 // The analysis also saves what the game's video draws (playback.bin) from its own
                 // tracking, so opening the game neither decodes every detection nor tracks the ball.
                 let result = try await VideoAnalyzer().analyze(
@@ -135,15 +137,31 @@ final class RunImporter {
                 // Cancelled at 100%, while the game was being measured or saved: it doesn't appear.
                 try Task.checkCancellation()
                 try store.add(run)
+                UsageReporter.shared.track(
+                    "analysis_completed", duration: Date.now.timeIntervalSince(analysisStarted),
+                    props: ["video_seconds": String(Int(result.durationSeconds.rounded())),
+                            "court_marked": store.court(for: run) == nil ? "no" : "yes"])
                 if store.court(for: run) != nil, store.stats(for: run) == nil { await store.measure(run.id) }
             } catch is CancellationError {
                 store.discard(id)
                 notice = "Analysis cancelled."
+                UsageReporter.shared.track("analysis_cancelled")
             } catch {
                 store.discard(id)
                 notice = Self.message(for: error)
+                UsageReporter.shared.track("analysis_failed", props: ["reason": Self.failureKind(error)])
             }
         }
+    }
+
+    /// What kind of failure it was, for the usage report: never the message itself, which can
+    /// name the video.
+    nonisolated static func failureKind(_ error: Error) -> String {
+        if error is AnalysisError { return "analysis" }
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError { return "no_space" }
+        if error.domain == AVFoundationErrorDomain { return "not_a_video" }
+        return "other"
     }
 
     /// What went wrong, in words people can act on. The analyzer's own errors already are;

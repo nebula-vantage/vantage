@@ -8,6 +8,12 @@
 DEVELOPMENT_TEAM =
 VANTAGE_BUNDLE_ID_SUFFIX =
 
+// Anonymous usage reporting (UsageReporter, ios/README.md): the host the app sends its events to
+// and the key it sends with them. Empty here, so a build reports nothing unless its
+// Local.xcconfig sets both, as the build that goes to TestFlight does.
+VANTAGE_USAGE_HOST =
+VANTAGE_USAGE_KEY =
+
 #include? "Local.xcconfig"
 
 PRODUCT_BUNDLE_IDENTIFIER = com.vantage.detectorprototype$(VANTAGE_BUNDLE_ID_SUFFIX)

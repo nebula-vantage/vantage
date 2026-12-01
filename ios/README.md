@@ -264,6 +264,37 @@ Debug builds also log, at launch, the font each bundled face name opens and its 
 so a face falling back to the system font shows up:
 `xcrun simctl spawn <sim> log show --last 5m --predicate 'subsystem == "Vantage" AND category == "Fonts"'`.
 
+### Usage reporting
+
+`UsageReporter` sends anonymous usage events to the team's rollout dashboard, so we can see how a
+TestFlight rollout is going: installs, daily and weekly active phones, retention, and how far
+people get (an account, a game added, a game analyzed). Each install is a random ID made on its
+first launch. It never sends a name, email, video, game name or stats.
+
+| Event | When |
+| --- | --- |
+| `first_open` | The first event an install sends |
+| `session_start` | The app comes to the front for the first time, or after 30 minutes away |
+| `app_backgrounded` | The app goes to the background, with how long it was in front (a session's add up to its length) |
+| `account_created` / `signed_in` | Create account / Sign in succeeds |
+| `game_import_started` | A video is picked in Photos |
+| `analysis_completed` / `analysis_failed` / `analysis_cancelled` | An import ends: with how long the analysis took and the video's length, or the kind of failure |
+| `court_marked` | A court's corners are saved |
+| `game_opened` / `sample_game_opened` | A game's screen opens |
+
+It's off unless the build sets `VANTAGE_USAGE_HOST` and `VANTAGE_USAGE_KEY`, which only the Mac
+that builds for TestFlight puts in its `Local.xcconfig` (the values come from the dashboard's
+owner), and off on a phone once Share anonymous usage is turned off in Account. Events wait in
+`Application Support/usage-queue.json` and go in batches of up to 50: at launch, every minute
+while the app is open, and as it goes to the background. Debug and Simulator builds label their
+events `debug` and `simulator`, which the dashboard leaves out of its TestFlight view. To try it
+locally, point a Debug build at any address with the `VANTAGE_USAGE_URL` and `VANTAGE_USAGE_KEY`
+environment variables (`SIMCTL_CHILD_VANTAGE_USAGE_URL=http://127.0.0.1:8899/api/ingest
+SIMCTL_CHILD_VANTAGE_USAGE_KEY=test xcrun simctl launch …`).
+
+To add an event for a new feature, call `UsageReporter.shared.track("recording_finished",
+duration: seconds)` where it happens: a snake_case name, and only plain words in `props`.
+
 ### Tests and Mac tools
 
 ```sh
