@@ -48,3 +48,24 @@ build-simulator/
 
 # Per-developer signing (copy ios/Config/Local.xcconfig.example).
 ios/Config/Local.xcconfig
+
+# Local provider credentials, Apple signing exports, and per-library account data.
+.env
+.env.*
+!.env.example
+!.env.*.example
+roboflow_api_key
+*.p8
+*.p12
+*.mobileprovision
+.vantage/
+
+# Xcode and Python build/test output created outside the standard build folders.
+DerivedData/
+*.xcresult/
+*.xcarchive/
+*.ipa
+*.egg-info/
+dist/
+.coverage
+htmlcov/

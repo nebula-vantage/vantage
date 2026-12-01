@@ -1,0 +1,17 @@
+name: Feature request
+description: Propose a change for players or developers.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe who has the problem and where the current workflow falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful change look like?
+      description: Give an example a reviewer could check.
+    validations:
+      required: true

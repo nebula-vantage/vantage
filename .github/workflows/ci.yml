@@ -1,4 +1,4 @@
-# Runs every test suite and builds the iOS app on each pull request and on main.
+# Runs the test suites and builds the iOS app and landing site on each PR and on main.
 # Xcode comes from .xcode-version, so CI builds with the same version as the team.
 name: CI
 
@@ -15,13 +15,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  site:
+    name: Landing site container
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the production site image
+        run: docker build --tag vantage-site:ci site
+
+      - name: Check the homepage and assets served by Caddy
+        working-directory: site
+        shell: bash
+        run: |
+          docker run --detach --name vantage-site --publish 127.0.0.1:8080:8080 vantage-site:ci
+          base=http://127.0.0.1:8080
+          # Docker can accept a connection before Caddy starts listening, then reset it.
+          if ! curl --fail --silent --show-error --retry 8 --retry-delay 1 --retry-all-errors \
+              --max-time 5 "$base/" --output "$RUNNER_TEMP/homepage"; then
+            docker logs vantage-site
+            exit 1
+          fi
+          cmp index.html "$RUNNER_TEMP/homepage"
+          for asset in styles.css script.js config.js assets/favicon.svg assets/fonts/*.woff2; do
+            curl --fail --silent --show-error "$base/$asset" | cmp - "$asset"
+          done
+
   test:
     name: Tests and iOS build
     # GitHub's Xcode 27 image (public preview); the macos-26 image only has Xcode 26.x.
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Select Xcode from .xcode-version
         run: |
@@ -34,15 +61,16 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
+          version: '0.13.10'
           enable-cache: true
           cache-dependency-glob: uv.lock
 
       - name: Install Python dependencies
         run: uv sync --locked
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
 
@@ -51,7 +79,7 @@ jobs:
 
       - name: Restore exported Core ML model
         id: model-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: artifacts/pickleball-v1-1280
           key: coreml-${{ hashFiles('ml/models/pickleball-v1.pt', 'tools/coreml/export_model.py', 'uv.lock') }}

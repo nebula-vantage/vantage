@@ -1,6 +1,6 @@
 # Vantage software design
 
-Both apps start with a pickleball recording from one stationary camera. The iPhone processes the recording where the player keeps it. The desktop adds court calibration and replay using a local Python server. Each keeps its own account and library. A player can wait until after play to analyze a match with the phone on a charger. [Requirements](requirements.md) · [Shared app experience](app-experience.md)
+Both apps start with a pickleball recording from one stationary camera. The iPhone processes the recording where the player keeps it. Both apps use four court corners to estimate match statistics. The desktop app also serves replay and coaching from a local Python server. Each keeps its own account and library. A player can wait until after play to analyze a match with the phone on a charger. [Requirements](requirements.md) · [Shared app experience](app-experience.md)
 
 ```mermaid
 flowchart TD
@@ -10,6 +10,8 @@ flowchart TD
     photo["Video selected from Photos"] --> ios
     ios --> run["Local video, detections and run metadata"]
     run --> overlay["Timestamped playback overlay"]
+    run --> court["Player marks four court corners on iPhone"]
+    court --> stats["On-device rally, landing and positioning estimates"]
 
     clip["Video selected in browser"] --> job["Local Python server prepares video"]
     job --> corners["Player marks four court corners"]
@@ -24,8 +26,8 @@ flowchart TD
 ## On-device analysis
 
 1. The SwiftUI importer copies one movie from Photos into a new run. AVFoundation decodes each frame and supplies its orientation and presentation timestamp. Vision passes a square, letterboxed frame to the bundled Core ML model, configured for CPU and Neural Engine. Class metadata maps the model outputs to player, ball and paddle boxes in source-image coordinates. [Importer](../ios/VantageMobile/Library/RunImporter.swift) · [Analyzer](../ios/VantageKit/Sources/VantageKit/VideoAnalyzer.swift) · [Detector](../ios/VantageKit/Sources/VantageKit/Detector.swift)
-2. The analyzer writes one raw detection record per frame to `detections.jsonl`. The ball tracker uses recent motion to choose among candidates and rejects stationary clutter. Playback reconstructs the track from the saved detections at the video player's timestamp. It can interpolate short gaps within one track for display. Only frames with an observed, selected ball count toward tracked coverage. [Detection timeline](../ios/VantageKit/Sources/VantageKit/DetectionTimeline.swift) · [Tracker parity fixtures and tests](../ios/VantageKit/Tests/VantageKitTests/BallTrackerParityTests.swift)
-3. The app writes `run.json` on completion. A saved run in `Documents/Runs/<id>/` holds the copied video, detections, metadata and a thumbnail when available. Cancellation discards unfinished work. A phone import currently produces tracking coverage and playback. Calibrated rallies, shots, speed and bounces require the desktop pipeline. [Run store](../ios/VantageMobile/Library/RunStore.swift) · [Game detail](../ios/VantageMobile/Features/GameDetail/GameDetailView.swift)
+2. The analyzer writes one raw detection record per frame to `detections.jsonl`. The ball tracker uses recent motion to choose among candidates and rejects stationary clutter. The app saves a timestamped playback track alongside the raw detections and rebuilds it when the cache is missing or incompatible. It can interpolate short gaps within one track for display. Only frames with an observed, selected ball count toward tracked coverage. [Detection timeline](../ios/VantageKit/Sources/VantageKit/DetectionTimeline.swift) · [Tracker parity fixtures and tests](../ios/VantageKit/Tests/VantageKitTests/BallTrackerParityTests.swift)
+3. The app writes `run.json` on completion. A saved run in `Documents/Runs/<id>/` holds the copied video, detections, metadata and a thumbnail when available. Cancellation discards unfinished work. An imported game shows tracking coverage and playback. Once the player marks the court, the phone computes rallies, net crossings, projected speed, bounce candidates and court positions from the saved detections. These estimates can be reopened offline. [Run store](../ios/VantageMobile/Library/RunStore.swift) · [Game detail](../ios/VantageMobile/Features/GameDetail/GameDetailView.swift)
 
 The phone and desktop web app use the same trained weights in different runtimes. The Core ML exporter records the checkpoint hash, class names and operating threshold. Tests replay fixed Python tracker decisions in Swift, while separate comparisons check differences introduced by model conversion. [Model card](../ml/models/pickleball-v1.json) · [Core ML export and comparison](../tools/coreml/README.md)
 
