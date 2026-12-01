@@ -1,0 +1,24 @@
+name: Project task
+type: Task
+description: Track work on requirements, design, testing or operations.
+title: "Task: "
+body:
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Deliverable and acceptance check
+      description: What needs to change, and what can a reviewer inspect to confirm it?
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: When does the team need this work?
+      options:
+        - Needs triage
+        - High — required for the current milestone
+        - Medium — planned after current commitments
+        - Low — can wait
+    validations:
+      required: true

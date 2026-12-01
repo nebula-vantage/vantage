@@ -1,9 +1,23 @@
 # Contributing to Vantage
 
-Start with the [project setup](README.md#try-the-sample-game). Create a topic branch from the
-current `main` and open a pull request targeting `main`. For a bug, include the
-component, the steps that reproduce it, and what you expected to see. For a
-feature, describe what a player or developer should be able to do when it works.
+Start with the [project setup](README.md#try-the-sample-game). Use the
+[issue tracker](https://github.com/nebula-vantage/vantage/issues) or an existing
+team Linear issue to track each work item.
+
+## From an issue to a merge
+
+1. Choose a bug, feature or project task. Document the expected result and an
+   acceptance check. Identify priority and, for a bug, severity and steps to
+   reproduce. Requirements, design and QA work can use the task form.
+2. At triage, resolve any “Needs triage” choices and put scheduled work in the
+   milestone it serves. Include the issue number or Linear key in a topic
+   branch created from the current `main`, such as `fix/42-court-overlay`.
+3. Open a PR against `main`, link the issue, and ask a teammate familiar with
+   the component to review the change and its verification. Use `Closes #42`
+   when merging the PR satisfies GitHub issue 42. If a device run or field
+   measurement is outstanding, use `Refs #42` and record the result on the
+   issue before closing it. For Linear, link the merged PR or commit in the
+   original issue and update its status when its acceptance checks are met.
 
 ## Before opening a pull request
 
@@ -20,7 +34,7 @@ feature, describe what a player or developer should be able to do when it works.
   [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock) in the same PR.
   The Core ML export group pins the versions used to validate the shipped model.
 - Use a conventional title such as `fix(ios): preserve court corners on rotation`.
-  Link the issue if there is one. For visible changes, include a screenshot or a
+  For visible changes, include a screenshot or a
   short recording made with footage you have permission to share.
 - When a change affects the SE 490 requirements, design or QA evidence, update
   the corresponding [project documents](docs/requirements.md). Record material

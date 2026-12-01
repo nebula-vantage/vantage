@@ -16,7 +16,8 @@ check a rally or a possible bounce against the video. The desktop app adds an es
 | Jacob Zhou | [zhoujacob](https://github.com/zhoujacob) |
 
 [Requirements](docs/requirements.md) · [Design and architecture](docs/design.md) ·
-[QA plan](docs/qa-plan.md) · [AI usage](docs/ai-usage.md) · [Contributing](CONTRIBUTING.md)
+[QA plan](docs/qa-plan.md) · [Fall work and milestones](docs/fall-work.md) ·
+[Capstone engineering evidence](docs/capstone-deliverables.md) · [AI usage](docs/ai-usage.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try the sample game
 
@@ -52,7 +53,7 @@ https://github.com/user-attachments/assets/172193ca-42d6-488d-ad7e-fb9f65463d10
   and `stats.json`. Team members can also download `sideview.MOV` into `assets/` from
   the [team Drive](https://drive.google.com/drive/folders/1SdQtkB20qAhdSWJeDpUTPMgY6hVcE1Hu).
   [CLI setup, offline use and outputs](pipeline/README.md)
-- **iPhone.** The app on `main` imports from Photos and runs the detector and ball tracker
+- **iPhone.** The app on `main` records with the rear camera or imports from Photos, then runs the detector and ball tracker
   on-device. Keep the app in the foreground during analysis. Open the saved game to
   check its overlays and mark the court for estimated statistics. The separately built
   TestFlight beta has its own release cycle. [iPhone guide](ios/README.md)

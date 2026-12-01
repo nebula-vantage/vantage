@@ -26,6 +26,9 @@ For repository evaluation preparation, OpenAI Codex updated the setup and
 contributor guides, GitHub templates, and CI configuration. The pull request
 records the checks run against these changes.
 
+OpenAI Codex compiled the [fall work timeline](fall-work.md) from Git, pull
+requests and the Mid 2 materials. It drafted the December QA schedule, capstone evidence index, issue forms and final presentation. The slide notes identify survey, model and rollout sources and distinguish measurements from proposed pilots.
+
 OpenAI Codex investigated the iOS camera dismissal freeze and wrote the preview
 teardown change and regression tests. Simulator checks exercised the camera
 and Account screens. A delayed preview disconnect and a synthetic take provided
