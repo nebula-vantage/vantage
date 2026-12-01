@@ -8,7 +8,6 @@ DEVELOPMENT_TEAM = ABCDE12345
 // com.vantage.detectorprototype; that keeps your installed app and its saved runs.
 VANTAGE_BUNDLE_ID_SUFFIX = .yourname
 
-// Only on the Mac that builds for TestFlight: where anonymous usage goes, from the team's rollout
-// dashboard (ios/README.md, Usage reporting). Leave them out everywhere else.
-// VANTAGE_USAGE_HOST = your-dashboard.example.com
-// VANTAGE_USAGE_KEY = the dashboard's ingest key
+// Only on the Mac that builds for TestFlight: the rollout dashboard's ingest key, which Peter
+// shares privately (ios/README.md, Usage reporting). Leave it out everywhere else.
+// VANTAGE_USAGE_KEY = <ingest key>

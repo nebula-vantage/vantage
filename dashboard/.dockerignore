@@ -1,0 +1,6 @@
+test
+data
+*.db
+*.db-*
+fly.toml
+README.md

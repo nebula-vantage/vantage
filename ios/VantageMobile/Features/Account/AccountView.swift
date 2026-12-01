@@ -78,6 +78,7 @@ struct AccountView: View {
                     .padding(.vertical, Theme.Spacing.l)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .onAppear { UsageReporter.shared.track("account_opened") }
                 #if DEBUG
                 .debugScrollAnchor("account")
                 #endif

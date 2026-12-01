@@ -228,6 +228,7 @@ final class RunStore {
         let data = try Self.encoder.encode(renamed)
         try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
         runs[index] = renamed
+        UsageReporter.shared.track("game_renamed")
     }
 
     func delete(_ run: AnalysisRun) async {
@@ -243,6 +244,7 @@ final class RunStore {
         }
         runs.removeAll { $0.id == run.id }
         statsByRun[run.id] = nil
+        UsageReporter.shared.track("game_deleted")
         courtByRun[run.id] = nil
         positionsByRun[run.id] = nil
     }

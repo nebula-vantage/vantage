@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Sign in: Vantage rollout</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="login">
+      <div class="brand"><span class="wordmark">vantage<b>.</b></span><h1>Rollout</h1></div>
+      <form method="post" action="/login">
+        <input type="password" name="password" placeholder="Team password" aria-label="Team password" autocomplete="current-password" required autofocus />
+        <p class="error" id="error" hidden></p>
+        <button type="submit">Sign in</button>
+      </form>
+    </main>
+    <script>
+      const query = new URLSearchParams(location.search);
+      const error = document.getElementById("error");
+      if (query.has("wrong")) { error.textContent = "That password isn't right."; error.hidden = false; }
+      if (query.has("wait")) { error.textContent = "Too many tries. Wait 15 minutes and try again."; error.hidden = false; }
+    </script>
+  </body>
+</html>

@@ -191,6 +191,7 @@ final class AccountStore {
     func signOut() {
         guard !hasSignedInMarker, !legacySignedIn else { return }
         isSignedIn = false
+        UsageReporter.shared.track("signed_out")
     }
 
     /// Throws `AccountError` for the first invalid field.
@@ -205,6 +206,7 @@ final class AccountStore {
             throw Failure.couldNotSave
         }
         self.profile = profile
+        UsageReporter.shared.track("profile_updated")
     }
 
     /// Checks the current password first, as the web app's server does, then the new one. A wrong
@@ -223,6 +225,7 @@ final class AccountStore {
             Self.log.error("Could not change password: \(String(describing: error), privacy: .public)")
             throw Failure.couldNotSave
         }
+        UsageReporter.shared.track("password_changed")
     }
 
     /// Removes the account from this iPhone so a new one can be created. Games stay.
@@ -247,6 +250,7 @@ final class AccountStore {
         isUnavailable = false
         legacySignedIn = false
         throttle = SignInThrottle(clock: clock)
+        UsageReporter.shared.track("account_reset")
     }
 
     /// The stored hash, or nil (which never matches) when the Keychain can't give it.

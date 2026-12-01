@@ -67,13 +67,15 @@ final class UsageReporter {
 
     private init() {
         let info = Bundle.main.infoDictionary ?? [:]
-        var address = (info["VantageUsageURL"] as? String) ?? ""
-        var key = (info["VantageUsageKey"] as? String) ?? ""
         #if DEBUG
-        // Local testing points a Debug build anywhere (ios/README.md, Usage reporting).
+        // Debug builds keep the team's own testing out of the dashboard: they report only when
+        // pointed somewhere for local testing (ios/README.md, Usage reporting).
         let overrides = ProcessInfo.processInfo.environment
-        if let override = overrides["VANTAGE_USAGE_URL"] { address = override }
-        if let override = overrides["VANTAGE_USAGE_KEY"] { key = override }
+        let address = overrides["VANTAGE_USAGE_URL"] ?? ""
+        let key = overrides["VANTAGE_USAGE_KEY"] ?? (info["VantageUsageKey"] as? String) ?? ""
+        #else
+        let address = (info["VantageUsageURL"] as? String) ?? ""
+        let key = (info["VantageUsageKey"] as? String) ?? ""
         #endif
         let url = URL(string: address)
         endpoint = (url?.host ?? "").isEmpty ? nil : url
@@ -90,6 +92,9 @@ final class UsageReporter {
             }
         }
     }
+
+    /// Whether someone is signed in, which each session_start says.
+    var signedIn = false
 
     /// Whether this build reports at all, so Account only offers the switch where it does something.
     var isConfigured: Bool { endpoint != nil && !key.isEmpty }
@@ -129,7 +134,7 @@ final class UsageReporter {
         if sessionStartedAt == nil || away > Self.sessionGap {
             sessionID = UUID().uuidString
             sessionStartedAt = .now
-            track("session_start")
+            track("session_start", props: ["signed_in": signedIn ? "yes" : "no"])
         }
         backgroundedAt = nil
         if activeSince == nil { activeSince = .now }
