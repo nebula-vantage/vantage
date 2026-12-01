@@ -213,6 +213,8 @@ After the first install, on the iPhone open Settings → General →
 **VPN & Device Management** → *Apple Development: your email* → **Trust**, then run
 the script again.
 
+For beta distribution from the paid team, see [TestFlight from GitHub Actions](TestFlight.md).
+
 Free-team limitations: the install expires after **7 days** (rerun the script),
 at most 3 sideloaded apps per device, and no TestFlight/push/iCloud capabilities.
 Core ML, AVFoundation, and file import all work.

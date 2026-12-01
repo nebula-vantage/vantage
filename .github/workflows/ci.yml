@@ -6,13 +6,15 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never interrupt an App Store Connect upload already in progress.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   site:
@@ -75,7 +77,9 @@ jobs:
           node-version: '24'
 
       - name: Run all tests (Python, JavaScript, signing check, VantageKit Swift)
-        run: scripts/test.sh
+        run: |
+          bash -n ios/scripts/upload_testflight.sh
+          scripts/test.sh
 
       - name: Restore exported Core ML model
         id: model-cache
@@ -96,3 +100,58 @@ jobs:
           xcodebuild -project ios/VantageMobile.xcodeproj -scheme VantageMobile
           -configuration Debug -destination 'generic/platform=iOS'
           -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet build
+
+  testflight:
+    name: Upload iOS build to TestFlight
+    needs: [test, site]
+    if: >-
+      github.repository == 'nebula-vantage/vantage' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.TESTFLIGHT_ENABLED == 'true'
+    environment: testflight
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode from .xcode-version
+        run: |
+          XCODE="/Applications/Xcode_$(<.xcode-version).app"
+          if [ ! -d "$XCODE" ]; then
+            echo "::error::Missing $XCODE"
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Restore exported Core ML model
+        id: model-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/pickleball-v1-1280
+          key: coreml-${{ hashFiles('ml/models/pickleball-v1.pt', 'tools/coreml/export_model.py', 'uv.lock') }}
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        with:
+          version: '0.13.10'
+
+      - name: Export Core ML model if cache is unavailable
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        run: >-
+          uv run --locked python tools/coreml/export_model.py
+          --weights ml/models/pickleball-v1.pt --ball-confidence 0.20
+          --output artifacts/pickleball-v1-1280
+
+      - name: Sign, archive and upload
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+        run: bash ios/scripts/upload_testflight.sh "$((100 + GITHUB_RUN_NUMBER))"
