@@ -25,3 +25,8 @@ The [SE 490 outline](https://outline.uwaterloo.ca/viewer/view/nv8bsm) asks teams
 For repository evaluation preparation, OpenAI Codex updated the setup and
 contributor guides, GitHub templates, and CI configuration. The pull request
 records the checks run against these changes.
+
+OpenAI Codex investigated the iOS camera dismissal freeze and wrote the preview
+teardown change and regression tests. Simulator checks exercised the camera
+and Account screens. A delayed preview disconnect and a synthetic take provided
+timing evidence for the fix. Physical camera recording remains a device check.
