@@ -7,7 +7,13 @@ check a rally or a possible bounce against the video. The desktop app adds an es
 
 **Team Nebula · Group 18 · University of Waterloo SE 490**
 
-Muneeb Farrukh, Faseeh Irfan, Derek Li, Peter Wang and Jacob Zhou.
+| Course name | GitHub username |
+| --- | --- |
+| Muneeb Farrukh | [Muneeb-F](https://github.com/Muneeb-F) |
+| Faseeh Irfan | [faseehirfan](https://github.com/faseehirfan) |
+| Derek Li | [rejieli](https://github.com/rejieli) |
+| Peter Wang | [petemango](https://github.com/petemango) |
+| Jacob Zhou | [zhoujacob](https://github.com/zhoujacob) |
 
 [Requirements](docs/requirements.md) · [Design and architecture](docs/design.md) ·
 [QA plan](docs/qa-plan.md) · [AI usage](docs/ai-usage.md) · [Contributing](CONTRIBUTING.md)
