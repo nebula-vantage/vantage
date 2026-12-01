@@ -11,14 +11,45 @@
 		000000000000000000000032 /* VantageKit in Frameworks */ = {isa = PBXBuildFile; productRef = 000000000000000000000031 /* VantageKit */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		000000000000000000000066 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000004;
+			remoteInfo = VantageMobile;
+		};
+		000000000000000000000056 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000000000004;
+			remoteInfo = VantageMobile;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		000000000000000000000060 /* VantageMobileTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VantageMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000050 /* VantageMobileUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VantageMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		00000000000000000000000D /* ../artifacts/pickleball-v1-1280/VantageDetector.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = "../artifacts/pickleball-v1-1280/VantageDetector.mlpackage"; sourceTree = "<group>"; };
 		00000000000000000000000E /* VantageMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VantageMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000033 /* VantageKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = VantageKit; sourceTree = "<group>"; };
 		000000000000000000000040 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		00000000000000000000005B /* UITestSigning.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = UITestSigning.xcconfig; sourceTree = "<group>"; };
+		00000000000000000000006B /* MobileTests.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = MobileTests.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		000000000000000000000061 /* VantageMobileTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = VantageMobileTests;
+			sourceTree = "<group>";
+		};
+		000000000000000000000051 /* VantageMobileUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = VantageMobileUITests;
+			sourceTree = "<group>";
+		};
 		00000000000000000000000F /* VantageMobile */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = VantageMobile;
@@ -42,6 +73,8 @@
 			isa = PBXGroup;
 			children = (
 				00000000000000000000000F /* VantageMobile */,
+				000000000000000000000061 /* VantageMobileTests */,
+				000000000000000000000051 /* VantageMobileUITests */,
 				000000000000000000000041 /* Config */,
 				000000000000000000000033 /* VantageKit */,
 				00000000000000000000000D /* ../artifacts/pickleball-v1-1280/VantageDetector.mlpackage */,
@@ -53,6 +86,8 @@
 			isa = PBXGroup;
 			children = (
 				00000000000000000000000E /* VantageMobile.app */,
+				000000000000000000000060 /* VantageMobileTests.xctest */,
+				000000000000000000000050 /* VantageMobileUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -61,6 +96,8 @@
 			isa = PBXGroup;
 			children = (
 				000000000000000000000040 /* Signing.xcconfig */,
+				00000000000000000000006B /* MobileTests.xcconfig */,
+				00000000000000000000005B /* UITestSigning.xcconfig */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -68,6 +105,42 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		000000000000000000000062 /* VantageMobileTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000068 /* Build configuration list for PBXNativeTarget "VantageMobileTests" */;
+			buildPhases = (
+				000000000000000000000063 /* Sources */,
+			);
+			buildRules = ();
+			dependencies = (
+				000000000000000000000067 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				000000000000000000000061 /* VantageMobileTests */,
+			);
+			name = VantageMobileTests;
+			productName = VantageMobileTests;
+			productReference = 000000000000000000000060 /* VantageMobileTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		000000000000000000000052 /* VantageMobileUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000000000058 /* Build configuration list for PBXNativeTarget "VantageMobileUITests" */;
+			buildPhases = (
+				000000000000000000000053 /* Sources */,
+			);
+			buildRules = ();
+			dependencies = (
+				000000000000000000000057 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				000000000000000000000051 /* VantageMobileUITests */,
+			);
+			name = VantageMobileUITests;
+			productName = VantageMobileUITests;
+			productReference = 000000000000000000000050 /* VantageMobileUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		000000000000000000000004 /* VantageMobile */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 000000000000000000000015 /* Build configuration list for PBXNativeTarget "VantageMobile" */;
@@ -98,6 +171,10 @@
 			isa = PBXProject;
 			attributes = {
 				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					000000000000000000000062 = { TestTargetID = 000000000000000000000004; };
+					000000000000000000000052 = { TestTargetID = 000000000000000000000004; };
+				};
 			};
 			buildConfigurationList = 000000000000000000000014 /* Build configuration list for PBXProject "VantageMobile" */;
 			developmentRegion = en;
@@ -116,6 +193,8 @@
 			projectRoot = "";
 			targets = (
 				000000000000000000000004 /* VantageMobile */,
+				000000000000000000000062 /* VantageMobileTests */,
+				000000000000000000000052 /* VantageMobileUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -131,6 +210,18 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		000000000000000000000063 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000053 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		000000000000000000000005 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -141,7 +232,56 @@
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		000000000000000000000067 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000004 /* VantageMobile */;
+			targetProxy = 000000000000000000000066 /* PBXContainerItemProxy */;
+		};
+		000000000000000000000057 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000000000004 /* VantageMobile */;
+			targetProxy = 000000000000000000000056 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		000000000000000000000069 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000006B /* MobileTests.xcconfig */;
+			buildSettings = {};
+			name = Debug;
+		};
+		00000000000000000000006A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000006B /* MobileTests.xcconfig */;
+			buildSettings = {};
+			name = Release;
+		};
+		000000000000000000000059 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000005B /* UITestSigning.xcconfig */;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = VantageMobile;
+			};
+			name = Debug;
+		};
+		00000000000000000000005A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 00000000000000000000005B /* UITestSigning.xcconfig */;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = VantageMobile;
+			};
+			name = Release;
+		};
 		000000000000000000000016 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -167,6 +307,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 000000000000000000000040 /* Signing.xcconfig */;
 			buildSettings = {
+				ENABLE_TESTABILITY = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -210,6 +351,24 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		000000000000000000000068 /* Build configuration list for PBXNativeTarget "VantageMobileTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000069 /* Debug */,
+				00000000000000000000006A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		000000000000000000000058 /* Build configuration list for PBXNativeTarget "VantageMobileUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000000000059 /* Debug */,
+				00000000000000000000005A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		000000000000000000000014 /* Build configuration list for PBXProject "VantageMobile" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

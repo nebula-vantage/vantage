@@ -207,13 +207,12 @@ private struct TakePlayer: View {
     }
 }
 
-private struct CameraPreview: UIViewRepresentable {
+struct CameraPreview: UIViewRepresentable {
     let camera: CameraSession
     let grid: Bool
 
     func makeUIView(context: Context) -> PreviewSurface {
-        let view = PreviewSurface()
-        view.preview.session = camera.session
+        let view = PreviewSurface(camera: camera)
         view.angleChanged = { [weak camera] in camera?.updatePreviewAngle($0) }
         camera.readPreviewAngle = { [weak view] in cameraAngle(in: view?.window?.windowScene) }
         view.subscription = camera.detections.sink { [weak view] in view?.setBoxes($0) }
@@ -231,7 +230,7 @@ private struct CameraPreview: UIViewRepresentable {
 
     static func dismantleUIView(_ view: PreviewSurface, coordinator: Coordinator) {
         coordinator.stopObserving()
-        view.preview.session = nil
+        view.dismantle()
     }
 
     @MainActor final class Coordinator {
@@ -252,9 +251,9 @@ private struct CameraPreview: UIViewRepresentable {
 }
 
 /// The UIKit layer owns its bounds; detection updates only change a path, not SwiftUI layout.
-private final class PreviewSurface: UIView {
-    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-    var preview: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+final class PreviewSurface: UIView {
+    private let preview: AVCaptureVideoPreviewLayer
+    private var disconnect: (() -> Void)?
     var subscription: AnyCancellable?
     var angleChanged: ((CGFloat) -> Void)?
     var gridEnabled = false { didSet { if oldValue != gridEnabled { draw() } } }
@@ -264,7 +263,8 @@ private final class PreviewSurface: UIView {
     private var boxes: [LiveBox] = []
     private var expiration: Task<Void, Never>?
 
-    init() {
+    init(camera: CameraSession, preview: AVCaptureVideoPreviewLayer = AVCaptureVideoPreviewLayer()) {
+        self.preview = preview
         super.init(frame: .zero)
         preview.videoGravity = .resizeAspect
         for overlay in [gridLayer, boxesLayer, ballsLayer] {
@@ -278,18 +278,38 @@ private final class PreviewSurface: UIView {
         boxesLayer.lineWidth = 1.5
         ballsLayer.lineWidth = 2
         isAccessibilityElement = false
+        disconnect = camera.connectPreview(preview) { [weak self] in
+            // Dismissal can finish while the capture queue is still opening the session.
+            guard let self, disconnect != nil else { return }
+            layer.insertSublayer(preview, at: 0)
+            setNeedsLayout()
+        }
+        camera.unmountPreview = { [weak self] in self?.dismantle() }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard preview.superlayer != nil else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        preview.frame = bounds
+        CATransaction.commit()
         let angle = cameraAngle(in: window?.windowScene)
         if let connection = preview.connection, connection.isVideoRotationAngleSupported(angle), connection.videoRotationAngle != angle {
             connection.videoRotationAngle = angle
         }
         angleChanged?(angle)
         draw()
+    }
+
+    func dismantle() {
+        subscription = nil
+        expiration?.cancel()
+        preview.removeFromSuperlayer()
+        disconnect?()
+        disconnect = nil
     }
 
     func setBoxes(_ boxes: [LiveBox]) {
@@ -308,7 +328,7 @@ private final class PreviewSurface: UIView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        guard preview.connection != nil else {
+        guard preview.superlayer != nil, preview.connection != nil else {
             for overlay in [boxesLayer, ballsLayer, gridLayer] { overlay.path = nil }
             return
         }

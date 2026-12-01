@@ -76,7 +76,7 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Run all tests (Python, JavaScript, signing check, VantageKit Swift)
+      - name: Run Python, JavaScript, signing and VantageKit checks
         run: |
           bash -n ios/scripts/upload_testflight.sh
           scripts/test.sh
@@ -100,6 +100,20 @@ jobs:
           xcodebuild -project ios/VantageMobile.xcodeproj -scheme VantageMobile
           -configuration Debug -destination 'generic/platform=iOS'
           -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet build
+
+      - name: Test camera dismissal on iPhone Simulator
+        shell: bash
+        run: |
+          iphone=$(xcrun simctl list devices available --json | jq -r '
+            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
+          if [[ -z "$iphone" ]]; then
+            echo "::error::No available iPhone Simulator for the selected Xcode."
+            exit 1
+          fi
+          xcodebuild test -project ios/VantageMobile.xcodeproj -scheme VantageMobile \
+            -configuration Debug -destination "platform=iOS Simulator,id=$iphone" \
+            -derivedDataPath build/DerivedData -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES \
+            -only-testing:VantageMobileTests -only-testing:VantageMobileUITests
 
   testflight:
     name: Upload iOS build to TestFlight

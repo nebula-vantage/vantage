@@ -39,13 +39,16 @@ final class CameraSession {
     private(set) var tracking = true
     private(set) var message: String?
     @ObservationIgnored var readPreviewAngle: (() -> CGFloat)?
+    @ObservationIgnored var unmountPreview: (() -> Void)?
     @ObservationIgnored let detections = PassthroughSubject<[LiveBox], Never>()
     @ObservationIgnored private var worker: CaptureWorker!
     @ObservationIgnored private var visible = false
     @ObservationIgnored private var backgrounded = false
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
-    var session: AVCaptureSession { worker.session }
+    func connectPreview(_ layer: AVCaptureVideoPreviewLayer, didConnect: @escaping @MainActor @Sendable () -> Void) -> () -> Void {
+        worker.connectPreview(layer, didConnect: didConnect)
+    }
     func updatePreviewAngle(_ angle: CGFloat) { worker.trackingAngle.value = angle }
     var inTake: Bool { [.starting, .recording, .finishing].contains(phase) }
 
@@ -84,7 +87,10 @@ final class CameraSession {
 
     func leave() {
         visible = false
-        detections.send([])
+        // SwiftUI can call onDisappear before dismantleUIView. Stop layout and detection
+        // updates from reading the preview connection once session shutdown has been queued.
+        unmountPreview?()
+        unmountPreview = nil
         worker.suspend()
     }
 
@@ -195,7 +201,7 @@ private final class CaptureWorker: NSObject, AVCaptureFileOutputRecordingDelegat
         case finished(CameraTake?, String?), boxes([LiveBox]), trackingUnavailable
     }
 
-    let session = AVCaptureSession()
+    private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "vantage.capture.session", qos: .userInitiated)
     private let movie = AVCaptureMovieFileOutput()
     private let frames = AVCaptureVideoDataOutput()
@@ -243,6 +249,18 @@ private final class CaptureWorker: NSObject, AVCaptureFileOutputRecordingDelegat
     }
 
     deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+
+    /// Bind and unbind the standalone preview layer on the same queue as configuration and
+    /// start/stopRunning. Either setter can synchronously change the capture graph.
+    func connectPreview(_ layer: AVCaptureVideoPreviewLayer, didConnect: @escaping @MainActor @Sendable () -> Void) -> () -> Void {
+        queue.async {
+            layer.session = self.session
+            DispatchQueue.main.async(execute: didConnect)
+        }
+        return { [queue] in
+            queue.async { layer.session = nil }
+        }
+    }
 
     func prepare(audio: Bool, tracking: Bool, running: Bool) {
         queue.async {
