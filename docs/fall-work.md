@@ -17,7 +17,7 @@ Dates use Toronto time. A commit dates a change to the code. Presentation feedba
 
 ## Proposed split for the December 4 checks
 
-The accuracy and phone measurements can run in parallel. Use the same candidate build on both tracks. The [QA plan](qa-plan.md) defines the protocol and acceptance criteria.
+The accuracy and phone measurements can run in parallel. Use the same candidate build on both tracks. The [QA plan](qa-plan.md) defines the protocol and acceptance criteria. Record results in the [field-recall issue](https://github.com/nebula-vantage/vantage/issues/35) and [physical-iPhone timing issue](https://github.com/nebula-vantage/vantage/issues/36).
 
 | Day | Ball accuracy | Physical iPhone speed |
 | --- | --- | --- |
