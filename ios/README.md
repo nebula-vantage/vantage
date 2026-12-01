@@ -265,6 +265,61 @@ Debug builds also log, at launch, the font each bundled face name opens and its 
 so a face falling back to the system font shows up:
 `xcrun simctl spawn <sim> log show --last 5m --predicate 'subsystem == "Vantage" AND category == "Fonts"'`.
 
+### Usage reporting
+
+`UsageReporter` sends anonymous usage events to the team's rollout dashboard
+([`dashboard/`](../dashboard/README.md), live at https://vantage-rollout.fly.dev), so we can see
+how a TestFlight rollout is going: installs, weekly active phones, retention by install week,
+how far people get, and which features they use. Each install is a random ID made on its first
+launch. It never sends a name, email, password, video, game name or stats; a failure sends only
+its kind, never its message.
+
+Every event other than the app opening and closing counts as a feature on the dashboard's
+Features tab, so a new event shows up there by itself.
+
+| Event | When |
+| --- | --- |
+| `first_open` | The first event an install sends |
+| `session_start` | The app comes to the front for the first time, or after 30 minutes away (`signed_in`: yes or no) |
+| `app_backgrounded` | The app goes to the background, with how long it was in front (a session's add up to its length) |
+| `account_created` / `signed_in` / `signed_out` | Create account, Sign in, or Sign out succeeds |
+| `forgot_password_opened` / `account_reset` | Forgot password? is tapped / the account is reset |
+| `account_opened` / `profile_updated` / `password_changed` | The Account sheet opens / a name, email or password change is saved |
+| `import_opened` | Photos opens to add a game (from Games or the sample game) |
+| `game_import_started` | A video is picked |
+| `analysis_completed` / `analysis_failed` / `analysis_cancelled` | An import ends: with the analysis time, the video's length and whether the court was marked, or the kind of failure |
+| `court_marking_opened` / `court_marked` / `court_marking_skipped` | Court marking opens / its corners are saved / Skip or Cancel |
+| `game_opened` / `sample_game_opened` | A game's screen opens |
+| `video_played` / `video_scrubbed` | Play is pressed on a game's video / the scrubber is let go |
+| `playback_speed_changed` / `overlay_toggled` | Another speed is picked (`rate`) / boxes and ball trail go on or off (`shown`) |
+| `rally_watched` | A rally is tapped to watch it |
+| `player_switched` | You or Opponent is picked (`side`) |
+| `landing_filter_changed` / `landing_spot_selected` / `landing_spot_watched` | A landing-spot filter (`filter`), a spot, or its Watch button |
+| `game_renamed` / `game_deleted` | A game is renamed or deleted (from Games or the game's menu) |
+
+Share video isn't counted: the system share link in the game's menu says nothing about being
+used. The live recording screens aren't on `main` yet; add these where they happen in that code:
+`recording_opened`, `recording_started`, `recording_saved` (with `duration`; it counts as adding
+a game), `recording_discarded` and `live_overlay_toggled` (`shown`).
+
+Release builds send to `VANTAGE_USAGE_HOST` (set to the dashboard in `Config/Signing.xcconfig`)
+with `VANTAGE_USAGE_KEY`, which only the Mac that builds for TestFlight puts in its
+`Local.xcconfig`; without the key, a build reports nothing. Debug builds never report there, and
+the dashboard drops any `debug` or `simulator` event that arrives anyway. On a phone, reporting
+stops once Share anonymous usage is turned off in Account. Events wait in
+`Application Support/usage-queue.json` and go in batches of up to 50: at launch, every minute
+while the app is open, and as it goes to the background.
+
+To try it locally, run the dashboard on your Mac (`dashboard/README.md`) and point a Debug build
+at it with the `VANTAGE_USAGE_URL` and `VANTAGE_USAGE_KEY` environment variables
+(`SIMCTL_CHILD_VANTAGE_USAGE_URL=http://127.0.0.1:8080/api/ingest
+SIMCTL_CHILD_VANTAGE_USAGE_KEY=local xcrun simctl launch …`). It keeps only TestFlight and App
+Store events, so a Debug build's show up as `ignored` in its answers.
+
+To add an event for a new feature, call `UsageReporter.shared.track("recording_saved",
+duration: seconds)` where it happens: a snake_case name, and only plain words in `props`. Give it
+a label in `dashboard/public/format.js`.
+
 ### Tests and Mac tools
 
 ```sh

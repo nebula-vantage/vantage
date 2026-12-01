@@ -111,6 +111,7 @@ struct GameVideoCard: View {
                 if controlsHidden {
                     withAnimation(.easeOut(duration: 0.2)) { controlsHidden = false }
                 } else {
+                    if !controller.isPlaying { UsageReporter.shared.track("video_played") }
                     controller.togglePlay()
                 }
                 touches += 1
@@ -130,6 +131,7 @@ struct GameVideoCard: View {
         return GlassGroup(spacing: Theme.Spacing.s) {
             HStack(spacing: Theme.Spacing.s) {
                 Button {
+                    if !controller.isPlaying { UsageReporter.shared.track("video_played") }
                     controller.togglePlay()
                     touches += 1
                 } label: {
@@ -160,6 +162,7 @@ struct GameVideoCard: View {
                     controller.seek(to: value, precise: false)
                 }), in: 0...max(length, 0.01)) { editing in
                 if !editing, let scrubTime {
+                    UsageReporter.shared.track("video_scrubbed")
                     controller.seek(to: scrubTime, precise: true)
                     self.scrubTime = nil
                 }
@@ -177,6 +180,7 @@ struct GameVideoCard: View {
             Menu {
                 ForEach(PlaybackController.rates, id: \.self) { rate in
                     Button {
+                        if rate != controller.rate { UsageReporter.shared.track("playback_speed_changed", props: ["rate": rateLabel(rate)]) }
                         controller.setRate(rate)
                         touches += 1
                     } label: {
@@ -217,6 +221,7 @@ struct GameVideoCard: View {
     private var overlayToggle: some View {
         Button {
             showsOverlay.toggle()
+            UsageReporter.shared.track("overlay_toggled", props: ["shown": showsOverlay ? "yes" : "no"])
             touches += 1
         } label: {
             Image(systemName: showsOverlay ? "person.crop.rectangle.fill" : "person.crop.rectangle")

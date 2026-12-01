@@ -8,6 +8,13 @@
 DEVELOPMENT_TEAM =
 VANTAGE_BUNDLE_ID_SUFFIX =
 
+// Anonymous usage reporting (UsageReporter, ios/README.md): the team's rollout dashboard on Fly,
+// and the key the app sends with its events. The key isn't in the repository: the Mac that builds
+// for TestFlight sets VANTAGE_USAGE_KEY in its Local.xcconfig, and a build without it reports
+// nothing. Debug builds never report here.
+VANTAGE_USAGE_HOST = vantage-rollout.fly.dev
+VANTAGE_USAGE_KEY =
+
 #include? "Local.xcconfig"
 
 PRODUCT_BUNDLE_IDENTIFIER = com.vantage.detectorprototype$(VANTAGE_BUNDLE_ID_SUFFIX)

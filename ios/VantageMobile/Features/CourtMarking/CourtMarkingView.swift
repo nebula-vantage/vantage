@@ -77,10 +77,12 @@ struct CourtMarkingView: View {
             .scrollDisabled(active != nil)
             .background(Theme.Colors.background)
             .navigationTitle("Mark the court")
+            .onAppear { UsageReporter.shared.track("court_marking_opened") }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(onSkip == nil ? "Cancel" : "Skip") {
+                        UsageReporter.shared.track("court_marking_skipped")
                         onSkip?()
                         dismiss()
                     }

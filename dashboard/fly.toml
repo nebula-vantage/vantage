@@ -1,0 +1,29 @@
+# Deploy from this folder: fly deploy --ha=false (the SQLite file lives on one volume, so one machine).
+app = "vantage-rollout"
+primary_region = "yyz"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[mounts]
+  source = "rollout_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[vm]]
+  memory = "256mb"
+  cpu_kind = "shared"
+  cpus = 1

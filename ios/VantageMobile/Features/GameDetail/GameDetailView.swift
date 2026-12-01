@@ -76,6 +76,7 @@ struct GameDetailView: View {
         .background(Theme.Colors.background)
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { UsageReporter.shared.track(run == nil ? "sample_game_opened" : "game_opened") }
         // The big title above the video stands in for the bar's own until it scrolls away.
         .toolbar(removing: titleInToolbar ? nil : .title)
         .modifier(GameMenu(run: run, store: store, markCourt: run == nil ? nil : { markingCourt = true }))
