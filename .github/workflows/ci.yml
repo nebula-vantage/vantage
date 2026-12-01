@@ -29,9 +29,14 @@ jobs:
         working-directory: site
         shell: bash
         run: |
-          docker run --detach --publish 127.0.0.1:8080:8080 vantage-site:ci
+          docker run --detach --name vantage-site --publish 127.0.0.1:8080:8080 vantage-site:ci
           base=http://127.0.0.1:8080
-          curl --fail --silent --show-error --retry 5 --retry-delay 1 --retry-connrefused "$base/" --output "$RUNNER_TEMP/homepage"
+          # Docker can accept a connection before Caddy starts listening, then reset it.
+          if ! curl --fail --silent --show-error --retry 8 --retry-delay 1 --retry-all-errors \
+              --max-time 5 "$base/" --output "$RUNNER_TEMP/homepage"; then
+            docker logs vantage-site
+            exit 1
+          fi
           cmp index.html "$RUNNER_TEMP/homepage"
           for asset in styles.css script.js config.js assets/favicon.svg assets/fonts/*.woff2; do
             curl --fail --silent --show-error "$base/$asset" | cmp - "$asset"
