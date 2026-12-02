@@ -100,8 +100,10 @@ jobs:
             -c 'touch /data/rollout.db && chown root:root /data /data/rollout.db'
           start
           # docker top needs a pid column to pick out the container's processes.
-          uid=$(docker top vantage-dashboard -eo pid,uid,comm | awk '$3 == "node" { print $2 }')
-          [[ $uid == 1000 ]] || fail "The server runs as uid '${uid:-unknown}', not node (1000)."
+          processes=$(docker top vantage-dashboard -eo pid,uid,args)
+          uid=$(awk '/server\.mjs/ && !/awk/ { print $2 }' <<< "$processes")
+          [[ $uid == 1000 ]] ||
+            fail "The server runs as uid '${uid:-unknown}', not node (1000). Processes: $processes"
           curl --fail --silent --show-error "$base/login" | cmp - public/login.html ||
             fail "/login is not public/login.html."
           [[ $(status "$base/") == 303 ]] || fail "The dashboard opened without a password."
