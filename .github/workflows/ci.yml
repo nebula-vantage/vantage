@@ -101,7 +101,8 @@ jobs:
           start
           # docker top needs a pid column to pick out the container's processes.
           processes=$(docker top vantage-dashboard -eo pid,uid,args)
-          uid=$(awk '/server\.mjs/ && !/awk/ { print $2 }' <<< "$processes")
+          # --init's docker-init (root) also has server.mjs in its arguments; the server is `node server.mjs`.
+          uid=$(awk '$3 == "node" && $4 == "server.mjs" { print $2 }' <<< "$processes")
           [[ $uid == 1000 ]] ||
             fail "The server runs as uid '${uid:-unknown}', not node (1000). Processes: $processes"
           curl --fail --silent --show-error "$base/login" | cmp - public/login.html ||
