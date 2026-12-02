@@ -97,13 +97,13 @@ secrets. `uvx pre-commit run --all-files` runs them on every file.
 the script, builds the unsigned iOS app with warnings as errors and tests it on the iPhone
 Simulator. It also checks the landing site and rollout dashboard containers over HTTP,
 validates both Fly configurations and scans both images for fixable critical
-vulnerabilities. Its **CI result** job fails if any of these fail. **Lint** runs the
-pre-commit hooks and scans the Git history for secrets. **CodeQL** scans the workflows,
-Python and JavaScript. **Dependency review** blocks a new dependency with a high-severity
-vulnerability or an unlisted license. **PR title** enforces Conventional Commits, which
-squash merges use as the commit message. **Scorecard** rates the supply-chain practices of
-`main`. See [Contributing](CONTRIBUTING.md) for the pull request workflow and how to run
-each check.
+vulnerabilities. Its **CI result** job fails if any of these jobs fail, so it is the one CI
+check to require. **Lint** runs the pre-commit hooks and scans the Git history for secrets.
+**CodeQL** scans the workflows, Python and JavaScript. **Dependency review** fails a pull
+request that adds a dependency with a high-severity vulnerability or a license outside its
+list. **PR title** checks for a Conventional Commits title, which the squash merge uses as
+the commit message. **Scorecard** rates the repository's supply-chain practices on `main`.
+See [Contributing](CONTRIBUTING.md) for the pull request workflow and how to run each check.
 
 ## Deploy
 

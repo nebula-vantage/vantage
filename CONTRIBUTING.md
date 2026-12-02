@@ -51,8 +51,8 @@ team Linear issue to track each work item.
 
 ## What CI checks
 
-Every pull request and push to `main` runs these workflows. Each item says how to
-repeat the check locally.
+Pull requests and pushes to `main` run these workflows. Where a check also runs
+locally, the item gives the command.
 
 - **CI** ([ci.yml](.github/workflows/ci.yml)). *Tests and iOS build* runs
   `scripts/test.sh`, then builds the unsigned iOS app with warnings as errors and
@@ -74,8 +74,8 @@ repeat the check locally.
 - **Dependency review** fails a PR that adds a dependency with a known high or
   critical vulnerability, or a license outside the list in
   [dependency-review.yml](.github/workflows/dependency-review.yml). Ultralytics is
-  the one AGPL-3.0 dependency allowed.
-- **PR title** checks the Conventional Commits title described above.
+  the only AGPL-3.0 dependency it allows. It runs on PRs only.
+- **PR title** checks the Conventional Commits title described above, on PRs only.
 - **Scorecard** ([scorecard.yml](.github/workflows/scorecard.yml)) rates the
   repository's supply-chain practices on `main` and weekly. It does not run on PRs.
 

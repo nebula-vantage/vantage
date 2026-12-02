@@ -43,4 +43,4 @@ jobs:
         run: uvx pre-commit@4.7.0 run --all-files --show-diff-on-failure --color=always
 
       - name: Scan the Git history for secrets
-        run: uvx pre-commit@4.7.0 run gitleaks-history --hook-stage manual --color=always
+        run: uvx pre-commit@4.7.0 run gitleaks-history --hook-stage manual --verbose --color=always

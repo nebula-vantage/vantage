@@ -148,8 +148,10 @@ jobs:
           # The site job tests its own copy of this image; this copy is only scanned.
           docker build --quiet --tag vantage-site:ci site > /dev/null
           for image in vantage-dashboard:ci vantage-site:ci; do
+            echo "== $image"
+            # Only the findings: the summary table lists every package.json in the image.
             "$RUNNER_TEMP/trivy" image --scanners vuln --severity CRITICAL --ignore-unfixed \
-              --exit-code 1 --no-progress "$image"
+              --exit-code 1 --no-progress --table-mode detailed "$image"
           done
 
   test:
