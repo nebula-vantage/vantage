@@ -7,7 +7,7 @@
 # SwiftPM's scratch path lives outside the iCloud-synced ~/Documents tree, where codesigning
 # the test bundle otherwise fails ("resource fork ... detritus").
 set -uo pipefail
-cd "$(dirname "$0")/.."  # repository root
+cd "$(dirname "$0")/.." || exit 1  # repository root
 status=0
 
 run() {
@@ -44,6 +44,7 @@ if grep -nE "DEVELOPMENT_TEAM|PRODUCT_BUNDLE_IDENTIFIER" ios/VantageMobile.xcode
     status=1
 fi
 
+# shellcheck disable=SC2016 # The single-quoted bash -c script expands $HOME itself.
 if [ "$(uname)" = "Darwin" ]; then
     # Prefer full Xcode over the Command Line Tools (no XCTest) unless DEVELOPER_DIR is set.
     if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then

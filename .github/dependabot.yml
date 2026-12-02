@@ -9,6 +9,9 @@ updates:
     groups:
       python:
         patterns: ["*"]
+    # Every ecosystem waits a week after a release, so a bad or compromised one can be pulled first.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(deps)"
 
@@ -19,13 +22,48 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci(deps)"
+
+  # The hook revisions in .pre-commit-config.yaml (local hooks are skipped).
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      pre-commit:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "ci(deps)"
 
   - package-ecosystem: "docker"
-    directory: "/site"
+    directories: ["/site", "/dashboard"]
     schedule:
       interval: "monthly"
+    # Wait a week before taking a new base image, so a bad or compromised release can be pulled.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      javascript:
+        patterns: ["*"]
+    ignore:
+      # Types for the Node that runs the dashboard and CI (24); they move with it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    # Wait a week after a release, like the other ecosystems, so a bad or compromised one can be pulled.
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(deps)"
 

@@ -28,5 +28,5 @@ for input in assets/backcorner60fps.mov assets/topcorner60fps.mov assets/sidevie
     fi
 done
 printf '\nBatch finished: %s failed. Results are under output/<video-name>/.\n' "$failures"
-read -r -p 'Press Enter to close this terminal job.' ignored
+read -r -p 'Press Enter to close this terminal job.' _
 exit "$failures"

@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Build the production site image
         run: docker build --tag vantage-site:ci site
@@ -44,6 +46,123 @@ jobs:
             curl --fail --silent --show-error "$base/$asset" | cmp - "$asset"
           done
 
+  dashboard:
+    name: Rollout dashboard container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the production dashboard image
+        run: docker build --tag vantage-dashboard:ci dashboard
+
+      - name: Check sign-in, ingest and storage across a restart
+        working-directory: dashboard
+        shell: bash
+        run: |
+          base=http://127.0.0.1:8080
+          key=ci-ingest-key
+          password=ci-dashboard-password
+          fail() {
+            echo "::error::$*"
+            docker logs vantage-dashboard || true
+            exit 1
+          }
+          start() {
+            # A new container on the same volume, as after a deploy. --init passes SIGTERM to Node.
+            docker run --detach --init --name vantage-dashboard --publish 127.0.0.1:8080:8080 \
+              --env INGEST_KEY="$key" --env DASHBOARD_PASSWORD="$password" \
+              --volume vantage-rollout-data:/data vantage-dashboard:ci > /dev/null
+            health=$(curl --fail --silent --show-error --retry 8 --retry-delay 1 --retry-all-errors \
+              --max-time 5 "$base/healthz") || fail "/healthz did not answer."
+            [[ $health == ok ]] || fail "/healthz answered '$health'."
+          }
+          status() { curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 "$@"; }
+          ingest() {
+            curl --silent --show-error --max-time 5 "$base/api/ingest" --data "$event" \
+              --header 'content-type: application/json' --header "x-vantage-key: $key"
+          }
+          shows_event() {
+            curl --fail --silent --show-error --max-time 5 --cookie "$cookie" "$base/api/dashboard" |
+              jq --exit-status --arg ts "$ts" '.kpis.installs == 1 and .lastEventAt == $ts' > /dev/null
+          }
+          ts=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+          event=$(jq --compact-output --null-input --arg ts "$ts" '{events: [{id: "ci-1",
+            name: "session_start", ts: $ts, install_id: "ci-phone", session_id: "ci-session",
+            app_version: "0.0.0", build: "1", os_version: "iOS 26.1", device: "iPhone18,1",
+            env: "testflight"}]}')
+
+          # Production's volume already holds a database that earlier images wrote as root.
+          docker run --rm --entrypoint sh --volume vantage-rollout-data:/data vantage-dashboard:ci \
+            -c 'touch /data/rollout.db && chown root:root /data /data/rollout.db'
+          start
+          # docker top needs a pid column to pick out the container's processes.
+          processes=$(docker top vantage-dashboard -eo pid,uid,args)
+          # --init's docker-init (root) also has server.mjs in its arguments; the server is `node server.mjs`.
+          uid=$(awk '$3 == "node" && $4 == "server.mjs" { print $2 }' <<< "$processes")
+          [[ $uid == 1000 ]] ||
+            fail "The server runs as uid '${uid:-unknown}', not node (1000). Processes: $processes"
+          curl --fail --silent --show-error "$base/login" | cmp - public/login.html ||
+            fail "/login is not public/login.html."
+          [[ $(status "$base/") == 303 ]] || fail "The dashboard opened without a password."
+          [[ $(status "$base/api/dashboard") == 401 ]] || fail "The data opened without a password."
+          [[ $(status "$base/api/ingest" --data "$event") == 401 ]] || fail "Ingest took no key."
+          [[ $(status "$base/api/ingest" --data "$event" --header 'x-vantage-key: wrong') == 401 ]] ||
+            fail "Ingest took a wrong key."
+          [[ $(ingest) == '{"accepted":1,"duplicates":0,"rejected":0,"ignored":0}' ]] ||
+            fail "Ingest did not keep the event."
+          cookie=$(curl --silent --show-error --max-time 5 --output /dev/null --dump-header - \
+            --data-urlencode "password=$password" "$base/login" |
+            awk -F '[ ;\r]' 'tolower($1) == "set-cookie:" { print $2 }')
+          [[ -n $cookie ]] || fail "Signing in set no cookie."
+          shows_event || fail "The dashboard does not show the event."
+
+          docker stop vantage-dashboard > /dev/null
+          docker rm vantage-dashboard > /dev/null
+          start
+          shows_event || fail "The event did not survive the restart."
+          [[ $(ingest) == '{"accepted":0,"duplicates":1,"rejected":0,"ignored":0}' ]] ||
+            fail "The resent event was stored twice."
+
+      - name: Validate both Fly app configs
+        shell: bash
+        env:
+          FLYCTL_VERSION: 0.5.19
+          FLYCTL_SHA256: 403d14a46d495d112c98dcf42aacd397833f5e471eb2b6c6f42cde4bbca45a0a
+          # Validation runs locally in flyctl, which only needs some token to start.
+          FLY_API_TOKEN: offline-validation-only
+          FLY_NO_UPDATE_CHECK: '1'
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/flyctl.tar.gz" \
+            "https://github.com/superfly/flyctl/releases/download/v$FLYCTL_VERSION/flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
+          echo "$FLYCTL_SHA256  $RUNNER_TEMP/flyctl.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/flyctl.tar.gz" -C "$RUNNER_TEMP" flyctl
+          for app in site dashboard; do
+            "$RUNNER_TEMP/flyctl" config validate --strict --config "$app/fly.toml"
+          done
+
+      - name: Scan both production images for fixable critical vulnerabilities
+        shell: bash
+        env:
+          TRIVY_VERSION: 0.76.2
+          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "$TRIVY_SHA256  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+          # The site job tests its own copy of this image; this copy is only scanned.
+          docker build --quiet --tag vantage-site:ci site > /dev/null
+          for image in vantage-dashboard:ci vantage-site:ci; do
+            echo "== $image"
+            # Only the findings: the summary table lists every package.json in the image.
+            "$RUNNER_TEMP/trivy" image --scanners vuln --severity CRITICAL --ignore-unfixed \
+              --exit-code 1 --no-progress --table-mode detailed "$image"
+          done
+
   test:
     name: Tests and iOS build
     # GitHub's Xcode 27 image (public preview); the macos-26 image only has Xcode 26.x.
@@ -52,6 +171,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Select Xcode from .xcode-version
         run: |
@@ -159,8 +280,10 @@ jobs:
             fi
             # "encountered an error" is how xcodebuild reports a test runner or app failing outside
             # any test (it never starts, fails to initialize for UI testing, or exits early);
-            # assertion failures are reported per test case instead.
-            if [[ $attempt != 3 ]] && grep -q -E "encountered an error|never finished bootstrapping|crashed while preparing|failed to initialize for UI testing|Timed out while launching|Failed to launch|Test crashed with signal|for simulator to boot" "$log"; then
+            # assertion failures are reported per test case instead. "Restarting after unexpected
+            # exit" means the app or simulator died or hung past the time allowance mid-test: when
+            # the simulator went down with it, XCTest's own retry runs nothing, so run again here.
+            if [[ $attempt != 3 ]] && grep -q -E "encountered an error|never finished bootstrapping|crashed while preparing|failed to initialize for UI testing|Timed out while launching|Failed to launch|Test crashed with signal|for simulator to boot|Restarting after unexpected exit" "$log"; then
               echo "::warning title=Simulator failed under the tests::The test runner couldn't start or the simulator went down (attempt $attempt of 3). Waiting for it to boot, then running the tests again."
               xcrun simctl bootstatus "$iphone" -b 2>&1 | tee "$RUNNER_TEMP/simulator-boot.log"
               continue
@@ -175,6 +298,27 @@ jobs:
           name: simulator-test-results
           path: ${{ runner.temp }}/simulator-*
           retention-days: 7
+
+  ci-result:
+    name: CI result
+    # The check to require on main: it fails if any job above failed or was cancelled.
+    if: always()
+    needs: [site, dashboard, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    cache-mode: none
+    steps:
+      - name: Check every CI job's result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          if jq --exit-status 'any(.[]; .result == "failure" or .result == "cancelled")' \
+              <<< "$NEEDS" > /dev/null; then
+            echo "::error::A CI job failed or was cancelled."
+            exit 1
+          fi
 
   testflight:
     name: Upload iOS build to TestFlight

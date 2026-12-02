@@ -199,4 +199,3 @@ This structural cost advantage unlocks **anti-minute-tax pricing**:
 > - Ball 3 actually cleared the net with plenty of margin; the pop-up came on ball 5 because your feet were still moving forward through contact.
 > - **10-min fix next session:** Split-step transition reset (stop both feet as your opponent's paddle starts forward; target 8/10 resets landing inside the kitchen before taking another step).
 > *(Attached: 12s overhead + sideline 3D clip)*
-

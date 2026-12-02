@@ -151,4 +151,3 @@ test("an unreachable server gets plain words instead of the browser's fetch erro
   });
   assert.equal(timers.size, 0);
 });
-

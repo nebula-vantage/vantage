@@ -1,0 +1,94 @@
+# Checks that run on every commit after `uvx pre-commit install`, and on every pull request
+# in CI (.github/workflows/lint.yml). Run them all by hand with
+# `uvx pre-commit run --all-files`.
+# Each rev is a commit SHA because tags can move. `uvx pre-commit autoupdate --freeze`
+# updates them.
+minimum_pre_commit_version: "4.0.0"
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+        # TypeScript's project files are JSON with comments, which TypeScript itself checks.
+        exclude: (^|/)[jt]sconfig\.json$
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+        # 6 MB admits the committed detector weights (ml/models/*.pt, about 5.5 MB).
+        # --enforce-all also checks files already in the repository, so CI catches them.
+        args: [--maxkb=6000, --enforce-all]
+        # Print-ready poster PDFs (up to 7.7 MB) are deliberate deliverables.
+        exclude: ^marketing/print/exports/.*\.pdf$
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: mixed-line-ending
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+
+  - repo: https://github.com/Mateusz-Grzelinski/actionlint-py
+    rev: 805f85e558841bf4d852335e036b33d2b26be1cc  # frozen: v1.7.12.25
+    hooks:
+      - id: actionlint
+        # actionlint also runs ShellCheck on each run: script when it is installed.
+        additional_dependencies: [shellcheck-py==0.11.0.1]
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: 745eface02aef23e168a8afb6b5737818efbea95  # frozen: v0.11.0.1
+    hooks:
+      - id: shellcheck
+
+  - repo: https://github.com/AleksaC/hadolint-py
+    rev: 6e7504451511eaeb62a3e7f14d63b0296cbf86eb  # frozen: v2.15.1
+    hooks:
+      - id: hadolint
+
+  - repo: https://github.com/crate-ci/typos
+    rev: 276087d9a4f06398b3e04825487805e2d7375888  # frozen: v1.52.2
+    hooks:
+      - id: typos
+
+  - repo: local
+    hooks:
+      # Ruff from uv.lock, so the hook and scripts/test.sh run the same version. The dev
+      # group alone keeps this fast without installing the ML dependencies.
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked --only-group dev ruff check --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --locked --only-group dev ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
+        require_serial: true
+
+      # Gitleaks, built from the Go module proxy, whose checksum database fixes what
+      # v8.30.1 contains. The first hook checks what you are about to commit. CI runs the
+      # second over every commit reachable from HEAD (gitleaks' default would add every
+      # branch): uvx pre-commit run gitleaks-history --hook-stage manual
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --verbose --no-banner
+        language: golang
+        additional_dependencies: [github.com/zricethezav/gitleaks/v8@v8.30.1]
+        pass_filenames: false
+      - id: gitleaks-history
+        name: gitleaks (Git history)
+        entry: gitleaks git --redact --verbose --no-banner "--log-opts=--full-history --diff-filter=tuxdb HEAD"
+        language: golang
+        additional_dependencies: [github.com/zricethezav/gitleaks/v8@v8.30.1]
+        pass_filenames: false
+        always_run: true
+        stages: [manual]

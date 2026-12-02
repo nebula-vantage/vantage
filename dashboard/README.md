@@ -73,7 +73,7 @@ To remove a test phone's events (hover its name on the Users tab for its install
 `usage.installID` in the app's `UserDefaults`):
 
 ```sh
-fly ssh console -a vantage-rollout -C "node scripts/delete-install.mjs <install_id>"
+fly ssh console -a vantage-rollout -C "setpriv --reuid=node --regid=node --init-groups node scripts/delete-install.mjs <install_id>"
 ```
 
 To look at the data yourself: `fly ssh sftp get /data/rollout.db -a vantage-rollout`.

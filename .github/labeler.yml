@@ -1,0 +1,40 @@
+# Area labels for pull requests, applied from the changed paths by .github/workflows/labeler.yml.
+ios:
+  - changed-files:
+      - any-glob-to-any-file: ["ios/**", ".xcode-version"]
+
+pipeline:
+  - changed-files:
+      - all-globs-to-any-file: ["pipeline/**", "!pipeline/vantage/web/**", "!pipeline/tests/web/**"]
+
+web:
+  - changed-files:
+      - any-glob-to-any-file: ["pipeline/vantage/web/**", "pipeline/tests/web/**"]
+
+ml:
+  - changed-files:
+      - any-glob-to-any-file: ["ml/**"]
+
+coreml:
+  - changed-files:
+      - any-glob-to-any-file: ["tools/coreml/**"]
+
+site:
+  - changed-files:
+      - any-glob-to-any-file: ["site/**"]
+
+dashboard:
+  - changed-files:
+      - any-glob-to-any-file: ["dashboard/**"]
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["docs/**", "**/*.md"]
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", "scripts/**", ".pre-commit-config.yaml", "_typos.toml"]
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: ["uv.lock", "pyproject.toml", "**/package.json", "**/package-lock.json"]
