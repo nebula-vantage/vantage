@@ -29,6 +29,10 @@ from vantage.court import load_calibration
 from vantage.records import BounceEvent, FrameRecord, TrajectorySample
 from vantage.stats import aggregate
 
+# Every wait below ends as soon as its condition holds; the limit only bounds a real failure.
+# Short limits (4-8 s) failed on CI runners busy with other work.
+WAIT_S = 30.0
+
 
 def fake_pipeline(source, output, *, config, progress_callback):
     """A deterministic test boundary, never selected by production code."""
@@ -116,13 +120,13 @@ class AnalysisJobsTests(unittest.TestCase):
 
     def close_jobs(self):
         self.jobs.close()
-        self.jobs._worker.join(timeout=5)
+        self.jobs._worker.join(timeout=WAIT_S)
 
     def upload(self, name="Weekend match.mp4"):
         return self.jobs.create_upload(name, io.BytesIO(self.data), len(self.data))
 
     def wait_for(self, identity, statuses):
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + WAIT_S
         while time.monotonic() < deadline:
             result = self.jobs.get(identity)
             if result["status"] in statuses:
@@ -326,20 +330,20 @@ class AnalysisJobsTests(unittest.TestCase):
         def wait_pipeline(source, output, *, config, progress_callback):
             progress_callback("Detecting", 1, 12)
             started.set()
-            proceed.wait(timeout=4)
+            proceed.wait(timeout=WAIT_S)
             progress_callback("Detecting", 2, 12)
             self.fail("Cancelled inference must not continue")
 
         self.pipeline.side_effect = wait_pipeline
         job = self.calibrated()
-        self.assertTrue(started.wait(timeout=4))
+        self.assertTrue(started.wait(timeout=WAIT_S))
         during = self.jobs.get(job["id"])
         self.assertEqual(during["status"], "analyzing")
         self.assertEqual(during["frames_done"], 1)
         self.assertAlmostEqual(during["progress"], 1 / 12)
         self.assertEqual(self.jobs.cancel(job["id"])["status"], "cancelled")
         proceed.set()
-        deadline = time.monotonic() + 4
+        deadline = time.monotonic() + WAIT_S
         while (self.jobs.uploads / job["id"]).exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         self.assertFalse((self.jobs.uploads / job["id"]).exists())
@@ -351,16 +355,16 @@ class AnalysisJobsTests(unittest.TestCase):
 
         def waiting_prepare(source, destination):
             entered.set()
-            proceed.wait(timeout=4)
+            proceed.wait(timeout=WAIT_S)
             return prepare_video(source, destination)
 
         with patch("vantage.coaching_jobs.prepare_video", side_effect=waiting_prepare):
             job = self.upload()
-            self.assertTrue(entered.wait(timeout=4))
+            self.assertTrue(entered.wait(timeout=WAIT_S))
             self.assertEqual(self.jobs.cancel(job["id"])["status"], "cancelled")
             proceed.set()
             self.jobs.close()
-            self.jobs._worker.join(timeout=5)
+            self.jobs._worker.join(timeout=WAIT_S)
         self.assertFalse((self.jobs.uploads / job["id"]).exists())
         with self.assertRaisesRegex(ValueError, "stopped"):
             self.upload()
@@ -372,16 +376,16 @@ class AnalysisJobsTests(unittest.TestCase):
         def hold_after_ready(job):
             original(job)
             ready.set()
-            proceed.wait(timeout=4)
+            proceed.wait(timeout=WAIT_S)
 
         with patch.object(self.jobs, "_prepare", side_effect=hold_after_ready):
             job = self.upload()
-            self.assertTrue(ready.wait(timeout=4))
+            self.assertTrue(ready.wait(timeout=WAIT_S))
             self.assertEqual(self.jobs.get(job["id"])["status"], "awaiting_calibration")
             self.jobs.cancel(job["id"])
             proceed.set()
             self.jobs.close()
-            self.jobs._worker.join(timeout=5)
+            self.jobs._worker.join(timeout=WAIT_S)
         self.assertFalse((self.jobs.uploads / job["id"]).exists())
 
     def test_aggregation_and_finalization_report_indeterminate_progress(self):
