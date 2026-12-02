@@ -99,7 +99,8 @@ jobs:
           docker run --rm --entrypoint sh --volume vantage-rollout-data:/data vantage-dashboard:ci \
             -c 'touch /data/rollout.db && chown root:root /data /data/rollout.db'
           start
-          uid=$(docker top vantage-dashboard -eo uid,comm | awk '$2 == "node" { print $1 }')
+          # docker top needs a pid column to pick out the container's processes.
+          uid=$(docker top vantage-dashboard -eo pid,uid,comm | awk '$3 == "node" { print $2 }')
           [[ $uid == 1000 ]] || fail "The server runs as uid '${uid:-unknown}', not node (1000)."
           curl --fail --silent --show-error "$base/login" | cmp - public/login.html ||
             fail "/login is not public/login.html."
