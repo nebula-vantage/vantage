@@ -37,16 +37,21 @@ final class RunImporter {
 
     private let store: RunStore
     private var job: Task<Void, Never>?
+    @ObservationIgnored private var foregroundObserver: NSObjectProtocol?
 
     var isRunning: Bool { job != nil }
 
     init(store: RunStore) {
         self.store = store
-        NotificationCenter.default.addObserver(
+        foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.restartPaceClock() }
         }
+    }
+
+    deinit {
+        if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
     }
 
     /// Back in the foreground: time the pace from now, so the paused minutes don't count.

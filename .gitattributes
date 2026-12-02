@@ -1,0 +1,26 @@
+# Check text files out with LF line endings on every platform.
+* text=auto eol=lf
+
+# Binary assets: never diff, merge or convert line endings.
+*.pt binary
+*.onnx binary
+*.mlmodel binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.mp4 binary
+*.mov binary
+*.zip binary
+
+# Generated lockfiles: collapse them in pull request diffs.
+uv.lock linguist-generated=true
+package-lock.json linguist-generated=true

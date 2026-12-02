@@ -1,5 +1,6 @@
 """Evidence packs for the AI coach: on-court positions, key moments, and still frames."""
 
+import itertools
 import json
 import math
 import os
@@ -27,6 +28,13 @@ from vantage.coach_evidence import (
 )
 
 
+def read_image(path: Path) -> cv2.typing.MatLike:
+    """Decode an image the test expects to exist."""
+    image = cv2.imread(str(path))
+    assert image is not None, f"OpenCV could not read {path}"
+    return image
+
+
 class CoachEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -52,7 +60,7 @@ class CoachEvidenceTests(unittest.TestCase):
         )
         times = [m["time_s"] for m in moments]
         self.assertEqual(times, sorted(times))
-        self.assertTrue(all(b - a >= 1.0 for a, b in zip(times, times[1:], strict=False)))
+        self.assertTrue(all(b - a >= 1.0 for a, b in itertools.pairwise(times)))
         for moment in moments:
             self.assertEqual(moment["frame"], f"{moment['id']}.jpg")
             self.assertEqual(
@@ -235,9 +243,9 @@ class CoachEvidenceTests(unittest.TestCase):
 
     def test_frames_are_cropped_labelled_jpegs_inside_the_coach_folder(self):
         run = self.run_dir(duration_s=12.0)
-        before = {p for p in run.rglob("*")}
+        before = set(run.rglob("*"))
         evidence = build_evidence(run)
-        added = {p for p in run.rglob("*")} - before
+        added = set(run.rglob("*")) - before
         self.assertTrue(added)
         self.assertTrue(all(p.is_relative_to(run / COACH_DIR) for p in added))
         self.assertEqual(
@@ -248,7 +256,7 @@ class CoachEvidenceTests(unittest.TestCase):
                 path = self.frames(run) / moment["frame"]
                 self.assertTrue(FRAME_NAME.fullmatch(path.name))
                 self.assertEqual(path.read_bytes()[:3], b"\xff\xd8\xff")
-                image = cv2.imread(str(path))
+                image = read_image(path)
                 height, width = image.shape[:2]
                 if moment["layout"] == "single":
                     self.assertLessEqual(max(height, width), 1280)
@@ -337,8 +345,7 @@ class CoachEvidenceTests(unittest.TestCase):
             result["caption"],
         )
         path = self.frames(run) / "t-000020.jpg"
-        image = cv2.imread(str(path))
-        self.assertEqual(image.shape[2], 3)
+        self.assertEqual(read_image(path).shape[2], 3)
         with patch(
             "cv2.VideoCapture", side_effect=AssertionError("Reused frames are not decoded again")
         ):
@@ -368,7 +375,7 @@ class CoachEvidenceTests(unittest.TestCase):
         run = self.run_dir()
         with self.assertRaisesRegex(EvidenceError, "^Cancelled.$"):
             build_evidence(run, cancelled=lambda: True)
-        stages = []
+        stages: list[str] = []
         with self.assertRaisesRegex(EvidenceError, "^Cancelled.$"):
             build_evidence(
                 run,
@@ -401,11 +408,11 @@ class CoachEvidenceTests(unittest.TestCase):
             self.assertIn("Player positions unavailable", moment["caption"])
             self.assertTrue((self.frames(run) / moment["frame"]).is_file())
         single = next(m for m in evidence["moments"] if m["layout"] == "single")
-        self.assertLess(cv2.imread(str(self.frames(run) / single["frame"])).shape[1], 320)
+        self.assertLess(read_image(self.frames(run) / single["frame"]).shape[1], 320)
         (run / "calibration.json").unlink()
         (run / "tracks.jsonl").unlink()
         evidence = build_evidence(run)
-        self.assertEqual(cv2.imread(str(self.frames(run) / single["frame"])).shape[1], 320)
+        self.assertEqual(read_image(self.frames(run) / single["frame"]).shape[1], 320)
         self.assertFalse(evidence["positioning"]["available"])
 
     def test_missing_tracks_or_players_explain_unavailable_positions(self):

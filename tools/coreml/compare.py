@@ -9,6 +9,10 @@ import math
 import os
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ultralytics.engine.results import Boxes, Results
 
 ROOT = Path(__file__).resolve().parents[2]
 os.environ.setdefault("YOLO_AUTOINSTALL", "false")
@@ -21,6 +25,20 @@ def iou(a, b):
     )
     union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - intersection
     return intersection / union if union > 0 else 0.0
+
+
+def first_detection(results: object) -> "tuple[Results, Boxes]":
+    """Results and boxes for the one image passed to a detection model's predict().
+
+    Without stream=True, predict returns a list with one Results per image; only detection
+    models fill in boxes.
+    """
+    from ultralytics.engine.results import Boxes, Results
+
+    result = results[0] if isinstance(results, list) and results else None
+    if not isinstance(result, Results) or not isinstance(result.boxes, Boxes):
+        raise TypeError(f"Expected detection Results, got {type(result).__name__}")
+    return result, result.boxes
 
 
 def agreement(reference, candidate, threshold=0.5):
@@ -97,25 +115,24 @@ def main():
         record = {"frame_index": index, "time_s": index / fps, "detections": {}, "elapsed_ms": {}}
         for name, model in models.items():
             start = time.perf_counter()
-            result = model.predict(
-                frame,
-                imgsz=args.size,
-                conf=0.10,
-                iou=0.70,
-                classes=[0, 32, 38],
-                max_det=100,
-                device="cpu",
-                rect=name == "desktop",
-                verbose=False,
-            )[0]
+            result, boxes = first_detection(
+                model.predict(
+                    frame,
+                    imgsz=args.size,
+                    conf=0.10,
+                    iou=0.70,
+                    classes=[0, 32, 38],
+                    max_det=100,
+                    device="cpu",
+                    rect=name == "desktop",
+                    verbose=False,
+                )
+            )
             record["elapsed_ms"][name] = (time.perf_counter() - start) * 1000
             record["detections"][name] = [
                 {"box": box, "confidence": score, "class_id": int(cls)}
                 for box, score, cls in zip(
-                    result.boxes.xyxy.tolist(),
-                    result.boxes.conf.tolist(),
-                    result.boxes.cls.tolist(),
-                    strict=True,
+                    boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.tolist(), strict=True
                 )
             ]
             if index == indices[0]:
@@ -132,7 +149,7 @@ def main():
         "median_elapsed_ms": {},
     }
     for reference in ("desktop", "square"):
-        result = {}
+        by_class = {}
         for label, cls in (("player", 0), ("ball", 32), ("paddle", 38)):
             comparisons = [
                 agreement(
@@ -153,8 +170,8 @@ def main():
             totals["mean_confidence_delta"] = (
                 float(np.mean([m["confidence_delta"] for m in matches])) if matches else None
             )
-            result[label] = totals
-        report["comparisons"][f"{reference}_vs_coreml"] = result
+            by_class[label] = totals
+        report["comparisons"][f"{reference}_vs_coreml"] = by_class
     for name in models:
         report["median_elapsed_ms"][name] = (
             float(np.median([r["elapsed_ms"][name] for r in records[1:]]))

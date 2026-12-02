@@ -57,7 +57,7 @@ private struct GlassButton: ViewModifier {
 /// Glass shapes that sit close together, grouped so they blend and morph into each other
 /// (`GlassEffectContainer`, iOS 26); laid out as given before.
 struct GlassGroup<Content: View>: View {
-    var spacing: CGFloat? = nil
+    var spacing: CGFloat?
     @ViewBuilder var content: Content
 
     var body: some View {

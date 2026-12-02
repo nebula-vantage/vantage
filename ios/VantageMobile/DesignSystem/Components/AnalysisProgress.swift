@@ -6,7 +6,7 @@ import VantageKit
 /// video is still being copied) and reads "Preparing…".
 struct AnalysisProgressView: View {
     let fraction: Double?
-    var startedAt: Date? = nil
+    var startedAt: Date?
     /// The progress when `startedAt` was taken.
     var startProgress: Double = 0
 

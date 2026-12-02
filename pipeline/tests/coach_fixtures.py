@@ -156,10 +156,10 @@ def make_run(directory: Path, *, rallies=True, with_video=True, duration_s=4.0, 
 
 
 def write_video(path, records, fps, inverse):
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (WIDTH, HEIGHT))
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"mp4v"), fps, (WIDTH, HEIGHT))
     if not writer.isOpened():
         raise RuntimeError("OpenCV could not open an MP4 writer for the coach fixture.")
-    court = np.int32(CORNERS)
+    court = np.array(CORNERS, dtype=np.int32)
     net = [tuple(round(v) for v in project((x, NET_Y), inverse)) for x in (-0.3, 6.4)]
     try:
         for record in records:

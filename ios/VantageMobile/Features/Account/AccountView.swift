@@ -232,7 +232,10 @@ struct AccountView: View {
                         Text("Share anonymous usage")
                             .font(Theme.Fonts.body)
                             .foregroundStyle(Theme.Colors.ink)
-                        Text("Tells the Vantage team when the app is opened and what was done in it, such as analyzing a game. Never your name, email, videos or games.")
+                        Text("""
+                            Tells the Vantage team when the app is opened and what was done in it, such as analyzing \
+                            a game. Never your name, email, videos or games.
+                            """)
                             .font(Theme.Fonts.footnote)
                             .foregroundStyle(Theme.Colors.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -36,7 +36,7 @@ from eval_data import (
 
 def runs(frames):
     """Group frame indices into runs of consecutive frames, in order."""
-    grouped = []
+    grouped: list[list[int]] = []
     for frame in sorted(frames):
         if grouped and grouped[-1][-1] == frame - 1:
             grouped[-1].append(frame)
@@ -89,8 +89,12 @@ def fetch_arnav_pickleball(root):
     for stem in ARNAV_PICKLEBALL_CLIPS:
         clip = stem[3:]
         with zipfile.ZipFile(root / "download" / clip / "cvat_for_video_1.1.zip") as archive:
-            annotations = ElementTree.fromstring(archive.read("annotations.xml"))
+            # CVAT export from a pinned commit. ElementTree never resolves external entities and
+            # expat >= 2.4.1 rejects entity-expansion bombs, the attacks defusedxml guards against.
+            annotations = ElementTree.fromstring(archive.read("annotations.xml"))  # noqa: S314
         task = annotations.find("meta/task")
+        if task is None:
+            raise ValueError(f"{clip}: annotations.xml has no meta/task")
         if (
             int(task.findtext("start_frame") or 0) != 0
             or (task.findtext("frame_filter") or "").strip()
@@ -98,21 +102,21 @@ def fetch_arnav_pickleball(root):
             raise ValueError(f"{clip}: CVAT task has a start_frame or frame_filter offset")
         video = link_video(root / "download" / clip / "source.mp4", root / "clips" / f"{clip}.mp4")
         frame_count = video_info(video)[1]
-        shapes = {}
+        shapes: dict[int, list[ElementTree.Element]] = {}
         for track in annotations.iter("track"):
             if track.get("label") != "ball":
                 continue
             next_key_outside = None  # walking backwards: is the next keyframe outside?
-            for shape in sorted(track.iter("ellipse"), key=lambda e: -int(e.get("frame"))):
+            for shape in sorted(track.iter("ellipse"), key=lambda e: -int(e.attrib["frame"])):
                 if shape.get("keyframe") == "1":
                     next_key_outside = shape.get("outside") == "1"
                 if shape.get("outside") != "1" and (
                     shape.get("keyframe") == "1" or next_key_outside is False
                 ):
-                    shapes.setdefault(int(shape.get("frame")), []).append(shape)
+                    shapes.setdefault(int(shape.attrib["frame"]), []).append(shape)
         points = {
             frame: {
-                "ball": (float(found[0].get("cx")), float(found[0].get("cy"))),
+                "ball": (float(found[0].attrib["cx"]), float(found[0].attrib["cy"])),
                 "interpolated": found[0].get("keyframe") != "1" or None,
             }
             for frame, found in shapes.items()
@@ -227,8 +231,8 @@ def fetch_tnv2pic_pickleball(root):
     only in runs of TNV2PIC_DEAD_BALL_FRAMES or more (between points)."""
     pairs = []
     for split, clip in TNV2PIC_CLIPS:
-        for path in (f"{split}/match1/csv/{clip}_ball.csv", f"{split}/match1/video/{clip}.mp4"):
-            path = f"TrackNetV2_Dataset/{path}"
+        for part in (f"{split}/match1/csv/{clip}_ball.csv", f"{split}/match1/video/{clip}.mp4"):
+            path = f"TrackNetV2_Dataset/{part}"
             pairs.append(
                 (TNV2PIC_URL.format(urllib.parse.quote(path, safe="")), root / "download" / path)
             )
@@ -442,7 +446,7 @@ def fetch_yonggest_tennis(root):
                 for image in images
             ]
         )
-        balls = {}
+        balls: dict[int, list[tuple[float, float]]] = {}
         for box in coco["annotations"]:
             if box["category_id"] == YONGGEST_TENNIS_BALL:
                 x, y, w, h = box["bbox"]
@@ -626,7 +630,7 @@ def racketvision_clips(root, sport):
         video = link_video(
             download_dir / sport / "videos" / f"{match}_{rally}.mp4", root / "clips" / f"{name}.mp4"
         )
-        points = {}
+        points: dict[int, tuple[float, float] | None] = {}
         for row in read_csv(download_dir / sport / "all" / match / "csv" / f"{rally}_ball.csv"):
             x, y = float(row["X"]), float(row["Y"])
             if row["Visibility"] != "1":

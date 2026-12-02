@@ -22,8 +22,10 @@ import subprocess
 import tempfile
 import threading
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, TypeVar
 
 ENGINE_ORDER = ("claude-cli", "codex-cli", "anthropic-api")
 MAX_IMAGES = 20
@@ -87,7 +89,10 @@ class EngineRequest:
     stable_parts: int = 0  # leading parts identical across this session's requests
 
 
-def _model(value, variable, default):
+_Default = TypeVar("_Default", str, None)
+
+
+def _model(value: object, variable: str, default: _Default) -> str | _Default:
     """An explicit override must be valid; an invalid environment value falls back to the default."""
     if value is not None:
         if not isinstance(value, str) or not MODEL_NAME.fullmatch(value):
@@ -97,15 +102,18 @@ def _model(value, variable, default):
     return configured if MODEL_NAME.fullmatch(configured) else default
 
 
-def _prepare(request):
-    """Validate a request and read its images once; returns [(part, jpeg bytes or None)]."""
+def _prepare(request: object) -> list[tuple[str | Image, bytes | None]]:
+    """Validate a request and read its images once; returns [(part, jpeg bytes or None)].
+
+    Each field is checked as an object: a dataclass doesn't enforce its annotations."""
     if not isinstance(request, EngineRequest):
         raise ValueError("Coach requests must be EngineRequest objects.")
-    if not isinstance(request.system, str) or not request.system.strip():
+    system: object = request.system
+    if not isinstance(system, str) or not system.strip():
         raise ValueError("The coach request needs a system prompt.")
     if request.purpose not in ("analysis", "chat"):
         raise ValueError("The coach request purpose must be analysis or chat.")
-    timeout = request.timeout_s
+    timeout: object = request.timeout_s
     if (
         isinstance(timeout, bool)
         or not isinstance(timeout, (int, float))
@@ -113,26 +121,29 @@ def _prepare(request):
         or timeout <= 0
     ):
         raise ValueError("The coach timeout must be a positive number of seconds.")
-    if not isinstance(request.schema, dict):
+    schema: object = request.schema
+    if not isinstance(schema, dict):
         raise ValueError("The coach response schema must be a JSON object.")
     try:
-        json.dumps(request.schema, allow_nan=False)
+        json.dumps(schema, allow_nan=False)
     except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError("The coach response schema must be valid JSON.") from exc
-    parts = request.parts
-    stable = request.stable_parts
+    parts: object = request.parts
+    stable: object = request.stable_parts
     if not isinstance(parts, list) or not parts:
         raise ValueError("The coach request needs at least one part.")
     if isinstance(stable, bool) or not isinstance(stable, int) or not 0 <= stable <= len(parts):
         raise ValueError("The coach request's stable prefix is out of range.")
     if sum(isinstance(part, Image) for part in parts) > MAX_IMAGES:
         raise ValueError(f"A coach request can include at most {MAX_IMAGES} images.")
-    items, total = [], 0
+    items: list[tuple[str | Image, bytes | None]] = []
+    total = 0
     for part in parts:
         if isinstance(part, str):
             items.append((part, None))
             continue
-        if not isinstance(part, Image) or not isinstance(part.label, str):
+        label: object = part.label if isinstance(part, Image) else None
+        if not isinstance(part, Image) or not isinstance(label, str):
             raise ValueError("Coach request parts must be text or images.")
         try:
             with Path(part.path).open("rb") as stream:
@@ -147,7 +158,9 @@ def _prepare(request):
         if not data.startswith(b"\xff\xd8\xff"):
             raise ValueError("Coach images must be JPEG files.")
         items.append((part, data))
-    if not any(data is not None or part.strip() for part, data in items):
+    if not any(
+        data is not None or (isinstance(part, str) and part.strip()) for part, data in items
+    ):
         raise ValueError("The coach request has no content.")
     return items
 
@@ -217,10 +230,8 @@ def _feed(stream, data):
     except (OSError, ValueError):
         pass  # The process exited or stopped reading; its exit status explains why.
     finally:
-        try:
+        with suppress(OSError):
             stream.close()
-        except OSError:
-            pass
 
 
 def _drain(stream, chunks, limit, overflow):
@@ -237,10 +248,8 @@ def _drain(stream, chunks, limit, overflow):
 
 
 def _signal_group(process, sig):
-    try:
+    with suppress(ProcessLookupError, PermissionError):  # The whole group has already exited.
         os.killpg(process.pid, sig)
-    except (ProcessLookupError, PermissionError):
-        pass  # The whole group has already exited.
 
 
 def _terminate(process):
@@ -271,7 +280,9 @@ def _run_process(argv, stdin, cwd, deadline, cancel, label, failure):
         raise EngineError(
             f"{label} couldn't be started. Check that it is installed, then try again."
         ) from exc
-    stdout, stderr, overflow = [], [], threading.Event()
+    stdout: list[bytes] = []
+    stderr: list[bytes] = []
+    overflow = threading.Event()
     readers = [
         threading.Thread(
             target=_drain, args=(process.stdout, stdout, MAX_OUTPUT_BYTES, overflow), daemon=True
@@ -296,10 +307,9 @@ def _run_process(argv, stdin, cwd, deadline, cancel, label, failure):
         for thread in threads:
             thread.join(timeout=1)
         for stream in (process.stdout, process.stderr):
-            try:
-                stream.close()
-            except OSError:
-                pass
+            if stream is not None:
+                with suppress(OSError):
+                    stream.close()
     return process.returncode, b"".join(stdout), b"".join(stderr)
 
 
@@ -540,11 +550,12 @@ class CodexCLIEngine(_CLIEngine):
         LOGGER.warning("Codex failed (exit %s)", code)
         raise EngineError(self._failure(prompt, stdout + b"\n" + stderr))
 
-    def _failure(self, prompt, output):
-        with _LOGIN_LOCK:
-            _LOGIN_CACHE.pop(self.binary, None)  # A failure is a good time to re-check sign-in.
-        if _login_state(self.binary) is False:
-            return self.sign_in
+    def _failure(self, prompt: str, output: bytes) -> str:
+        if self.binary is not None:
+            with _LOGIN_LOCK:
+                _LOGIN_CACHE.pop(self.binary, None)  # A failure is a good time to re-check sign-in.
+            if _login_state(self.binary) is False:
+                return self.sign_in
         # Codex echoes the prompt; only its own error lines may decide the message.
         echoed = set(prompt.splitlines())
         lines = [
@@ -568,6 +579,7 @@ class AnthropicAPIEngine(Engine):
 
     id = "anthropic-api"
     label = "Claude API"
+    model: str
     failed = "The Claude API couldn't finish the review. Try again."
 
     def __init__(self, client_factory=None, model=None):
@@ -594,31 +606,32 @@ class AnthropicAPIEngine(Engine):
         import anthropic
 
         factory = self.client_factory or anthropic.Anthropic
-        # No thinking or sampling parameters: Opus 5.5 rejects disabled thinking and
-        # sampling overrides. Effort is the depth control.
-        arguments = {
-            "model": self.model,
-            "max_tokens": ANTHROPIC_MAX_TOKENS,
-            "system": [{"type": "text", "text": request.system}],
-            "messages": [
-                {"role": "user", "content": _blocks(items, request.stable_parts, cache=True)}
-            ],
-            "output_config": {
-                "effort": "high" if request.purpose == "analysis" else "medium",
-                "format": {"type": "json_schema", "schema": request.schema},
-            },
-            "betas": [FALLBACK_BETA],
-            "fallbacks": "default",
-        }
+        content = _blocks(items, request.stable_parts, cache=True)
         deadline = time.monotonic() + request.timeout_s
         _acquire(deadline, cancel)
-        outcome, clients, finished = {}, [], threading.Event()
+        outcome: dict[str, Any] = {}
+        clients: list[anthropic.Anthropic] = []
+        finished = threading.Event()
 
         def call():
             try:
                 clients.append(factory(timeout=request.timeout_s, max_retries=2))
-                outcome["response"] = clients[0].beta.messages.create(**arguments)
-            except Exception as exc:  # Mapped to a safe message below.
+                # No thinking or sampling parameters: Opus 5.5 rejects disabled thinking and
+                # sampling overrides. Effort is the depth control.
+                outcome["response"] = clients[0].beta.messages.create(
+                    model=self.model,
+                    max_tokens=ANTHROPIC_MAX_TOKENS,
+                    system=[{"type": "text", "text": request.system}],
+                    messages=[{"role": "user", "content": content}],
+                    output_config={
+                        "effort": "high" if request.purpose == "analysis" else "medium",
+                        "format": {"type": "json_schema", "schema": request.schema},
+                    },
+                    betas=[FALLBACK_BETA],
+                    fallbacks="default",
+                )
+            # Not swallowed: the waiting thread logs its type and maps it to a safe message.
+            except Exception as exc:  # noqa: BLE001
                 outcome["error"] = exc
             finally:
                 _SLOTS.release()  # Held until the HTTP call really ends, even after cancel.
@@ -634,10 +647,8 @@ class AnthropicAPIEngine(Engine):
                 _check(deadline, cancel)
             except EngineError:
                 for client in clients:
-                    try:
-                        client.close()  # Best effort: abandon the in-flight request.
-                    except Exception:
-                        pass
+                    with suppress(Exception):  # Best effort: abandon the in-flight request.
+                        client.close()
                 raise
         if "error" in outcome:
             LOGGER.warning("Claude API request failed: %s", type(outcome["error"]).__name__)
@@ -704,7 +715,7 @@ def configuration() -> dict:
     return {"engines": [statuses[identity] for identity in ENGINE_ORDER], "default": default}
 
 
-def select_engine(engine_id: str | None) -> Engine:
+def select_engine(engine_id: object) -> Engine:
     """The named engine, or VANTAGE_COACH_ENGINE / the first available one when None or empty."""
     if engine_id is not None and not isinstance(engine_id, str):
         raise ValueError("Choose a valid coach engine.")

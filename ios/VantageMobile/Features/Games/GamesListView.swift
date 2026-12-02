@@ -96,16 +96,16 @@ struct GamesListView: View {
                     importer.start(take)
                     cameraTake = nil
                 }
-            }) {
+            }, content: {
                 CameraView { take in
                     cameraTake = take
                     showingCamera = false
                 }
-            }
+            })
             .fullScreenCover(item: $courtRequest) { request in
-                CourtMarkingView(video: request.video, onSkip: {}) { court in
+                CourtMarkingView(video: request.video, onSkip: {}, onSave: { court in
                     Task { await store.saveCourt(court, for: request.id) }
-                }
+                })
                 .interactiveDismissDisabled()
             }
             .onChange(of: importer.pending?.video) { _, video in
@@ -340,7 +340,8 @@ private struct PendingGameRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text("Pickleball · Analyzing").monoLabel()
-                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now, recordedAt: pending.recordedAt) } ?? "Video from Photos")
+                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now, recordedAt: pending.recordedAt) }
+                     ?? "Video from Photos")
                     .font(Theme.Fonts.title)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
             }

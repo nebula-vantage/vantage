@@ -12,7 +12,12 @@ final class BallTrackerParityTests: XCTestCase {
             let candidates: [[Double]]
             /// [x1, y1, x2, y2, confidence, trackID]
             let ball: [Double]?
-            let interpolated_track: Int?
+            let interpolatedTrack: Int?
+
+            enum CodingKeys: String, CodingKey {
+                case t, candidates, ball
+                case interpolatedTrack = "interpolated_track"
+            }
         }
         let name: String
         let width: Double
@@ -69,7 +74,7 @@ final class BallTrackerParityTests: XCTestCase {
             }
             let samples = BallTrajectory.samples(frames: frames, tracked: BallTrajectory.track(frames))
             let swift = samples.map { $0?.source == .interpolated ? $0?.trackID : nil }
-            XCTAssertEqual(swift, fixture.frames.map(\.interpolated_track), fixture.name)
+            XCTAssertEqual(swift, fixture.frames.map(\.interpolatedTrack), fixture.name)
         }
     }
 }

@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: If you use Vantage in your work, please cite it as below.
+title: "Vantage: pickleball match review from one phone camera"
+type: software
+authors:
+  - given-names: Muneeb
+    family-names: Farrukh
+    affiliation: University of Waterloo
+  - given-names: Faseeh
+    family-names: Irfan
+    affiliation: University of Waterloo
+  - given-names: Derek
+    family-names: Li
+    affiliation: University of Waterloo
+  - given-names: Peter
+    family-names: Wang
+    affiliation: University of Waterloo
+  - given-names: Jacob
+    family-names: Zhou
+    affiliation: University of Waterloo
+repository-code: https://github.com/nebula-vantage/vantage
+url: https://vantage-landing.fly.dev
+license: MIT
+abstract: >-
+  Vantage reviews a pickleball match recorded with one fixed phone camera. A
+  fine-tuned YOLO detector and a ball tracker find the players and the ball,
+  a calibrated court projection estimates shots, rallies and landing spots,
+  and an AI coach reviews the game. Analysis runs on the iPhone with Core ML
+  or on a desktop with Python.
+keywords:
+  - pickleball
+  - sports analytics
+  - computer vision
+  - object tracking
+  - Core ML
+  - iOS

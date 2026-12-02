@@ -17,9 +17,9 @@ struct GameVideoCard: View {
     /// the first time an older game is opened.
     let playbackURL: URL
     let trackedFraction: Double?
-    var court: CourtCalibration? = nil
+    var court: CourtCalibration?
     /// Set by the screen to play from a moment (a rally, a landing spot).
-    var seek: VideoSeek? = nil
+    var seek: VideoSeek?
 
     /// Created once in `.task`, not in `init`: the parent rebuilds this view often (toggle taps,
     /// import progress), and each init would otherwise build and drop a whole AVPlayer.
@@ -96,6 +96,7 @@ struct GameVideoCard: View {
                         .glass(in: .circle, tint: Theme.Colors.videoGlass, fallback: Theme.Colors.scrim)
                         .environment(\.colorScheme, .dark)
                         .transition(.opacity)
+                        .accessibilityHidden(true)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -154,6 +155,7 @@ struct GameVideoCard: View {
     }
 
     private func scrubber(_ controller: PlaybackController, time: Double, length: Double) -> some View {
+        // swiftlint:disable:next accessibility_trait_for_button - its tap only keeps stray touches off the video
         HStack(spacing: Theme.Spacing.s) {
             Slider(value: Binding(
                 get: { time },
@@ -180,7 +182,9 @@ struct GameVideoCard: View {
             Menu {
                 ForEach(PlaybackController.rates, id: \.self) { rate in
                     Button {
-                        if rate != controller.rate { UsageReporter.shared.track("playback_speed_changed", props: ["rate": rateLabel(rate)]) }
+                        if rate != controller.rate {
+                            UsageReporter.shared.track("playback_speed_changed", props: ["rate": rateLabel(rate)])
+                        }
                         controller.setRate(rate)
                         touches += 1
                     } label: {

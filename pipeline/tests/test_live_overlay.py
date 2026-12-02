@@ -70,7 +70,7 @@ def web_settings(annotated_video=True):
 
 def make_run(root: Path, config, detector=ParityDetector):
     clip = root / "clip.mp4"
-    writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (WIDTH, HEIGHT))
+    writer = cv2.VideoWriter(str(clip), cv2.VideoWriter.fourcc(*"mp4v"), FPS, (WIDTH, HEIGHT))
     for _ in range(FRAMES):
         writer.write(np.full((HEIGHT, WIDTH, 3), 40, dtype=np.uint8))
     writer.release()
@@ -85,6 +85,7 @@ def make_run(root: Path, config, detector=ParityDetector):
 
 def browser_commands(data):
     """What overlay.js draws for every frame of `data`, computed by overlay.js itself."""
+    assert NODE is not None, "needs Node.js"
     script = """
     const fs = require("fs"), vm = require("vm");
     const context = {};
@@ -114,7 +115,7 @@ class LiveOverlayParityTests(unittest.TestCase):
 
     @unittest.skipUnless(NODE, "needs Node.js, as scripts/test.sh's JavaScript tests do")
     def test_the_browser_draws_what_annotated_mp4_had_burnt_in_frame_for_frame(self):
-        frames = []
+        frames: list[list[tuple[str, tuple[object, ...]]]] = []
         drawing = threading.local()
         original = Overlay.draw
 
@@ -204,6 +205,7 @@ class LiveOverlayParityTests(unittest.TestCase):
         self.assertEqual(build_overlay(run), json.loads(json.dumps(in_memory)))
         # The analysis saved that same overlay beside the run, keyed by what it was drawn from.
         saved = saved_overlay(run, overlay_key(run, json.loads((run / "stats.json").read_text())))
+        assert saved is not None
         self.assertEqual(json.loads(gzip.decompress(saved)), build_overlay(run))
 
     def test_a_saved_overlay_stays_current_until_what_it_was_drawn_from_changes(self):
@@ -284,9 +286,9 @@ class ServerTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
-        clip, self.run, _ = make_run(self.root, web_settings(annotated_video=False))
+        clip, self.run_dir, _ = make_run(self.root, web_settings(annotated_video=False))
         # As an upload's run has it: the analyzed video beside its analysis.
-        shutil.copy2(clip, self.run / "source.mp4")
+        shutil.copy2(clip, self.run_dir / "source.mp4")
         jobs = patch("vantage.coaching_server.AnalysisJobs", return_value=Mock())
         jobs.start()
         self.addCleanup(jobs.stop)
@@ -319,11 +321,11 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(session["overlay_url"], f"/api/sessions/{self.sid}/overlay")
         status, body, headers = self.request(session["video_url"], {"Range": "bytes=0-9"})
         self.assertEqual((status, headers["Content-Type"]), (206, "video/mp4"))
-        self.assertEqual(body, (self.run / "source.mp4").read_bytes()[:10])
+        self.assertEqual(body, (self.run_dir / "source.mp4").read_bytes()[:10])
         status, plain, headers = self.request(session["overlay_url"])
         self.assertEqual(status, 200)
         self.assertNotIn("Content-Encoding", headers)
-        self.assertEqual(json.loads(plain), build_overlay(self.run))
+        self.assertEqual(json.loads(plain), build_overlay(self.run_dir))
         status, packed, headers = self.request(
             session["overlay_url"], {"Accept-Encoding": "br, gzip;q=0.8"}
         )
@@ -341,33 +343,34 @@ class ServerTests(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(self.request(overlay)[0], 200)
             self.assertEqual(built.call_count, 0)  # nothing read from tracks.jsonl
-            os.utime(self.run / "tracks.jsonl", ns=(1, 1))  # tracking data newer than the overlay
+            # Tracking data newer than the overlay.
+            os.utime(self.run_dir / "tracks.jsonl", ns=(1, 1))
             for _ in range(2):
                 self.assertEqual(self.request(overlay)[0], 200)
             self.assertEqual(built.call_count, 1)  # rebuilt, saved, then served from the file
 
     def test_a_game_analyzed_before_gets_its_overlay_built_once_and_saved(self):
-        (self.run / OVERLAY_FILE).unlink()
-        (self.run / OVERLAY_KEY_FILE).unlink()
-        shutil.copy2(self.run / "source.mp4", self.run / "annotated.mp4")
+        (self.run_dir / OVERLAY_FILE).unlink()
+        (self.run_dir / OVERLAY_KEY_FILE).unlink()
+        shutil.copy2(self.run_dir / "source.mp4", self.run_dir / "annotated.mp4")
         # At startup, before it's opened, it keeps its annotated video's playback copy.
-        self.assertEqual(self.server.library.videos(), [self.run / "annotated.mp4"])
+        self.assertEqual(self.server.library.videos(), [self.run_dir / "annotated.mp4"])
         with patch("vantage.coaching_server.build_overlay", wraps=build_overlay) as built:
             self.assertEqual(self.session()["overlay_url"], f"/api/sessions/{self.sid}/overlay")
             self.assertEqual(self.request(f"/api/sessions/{self.sid}/overlay")[0], 200)
             self.session()
             self.assertEqual(built.call_count, 1)
-        self.assertTrue((self.run / OVERLAY_FILE).is_file())
+        self.assertTrue((self.run_dir / OVERLAY_FILE).is_file())
         # Opened once, it plays its recording from then on, and its copy goes at the next start.
         self.assertEqual(self.server.library.videos(), [])
 
     def test_a_game_whose_overlay_cant_be_built_plays_its_annotated_video(self):
         # An older game with annotated.mp4 beside a tracks.jsonl that was cut short.
-        shutil.copy2(self.run / "source.mp4", self.run / "annotated.mp4")
-        (self.run / OVERLAY_FILE).unlink()
-        (self.run / OVERLAY_KEY_FILE).unlink()
-        tracks = (self.run / "tracks.jsonl").read_text().splitlines(keepends=True)
-        (self.run / "tracks.jsonl").write_text("".join(tracks[:-5]))
+        shutil.copy2(self.run_dir / "source.mp4", self.run_dir / "annotated.mp4")
+        (self.run_dir / OVERLAY_FILE).unlink()
+        (self.run_dir / OVERLAY_KEY_FILE).unlink()
+        tracks = (self.run_dir / "tracks.jsonl").read_text().splitlines(keepends=True)
+        (self.run_dir / "tracks.jsonl").write_text("".join(tracks[:-5]))
         with patch("vantage.coaching_server.build_overlay", wraps=build_overlay) as built:
             for _ in range(3):
                 session = self.session()
@@ -377,30 +380,30 @@ class ServerTests(unittest.TestCase):
             # The failure is remembered: tracks.jsonl isn't read again on every request.
             self.assertEqual(built.call_count, 1)
         # Its playback copy is kept at startup, as it still plays it.
-        self.assertEqual(self.server.library.videos(), [self.run / "annotated.mp4"])
+        self.assertEqual(self.server.library.videos(), [self.run_dir / "annotated.mp4"])
 
     def test_older_games_keep_playing(self):
-        shutil.copy2(self.run / "source.mp4", self.run / "annotated.mp4")
+        shutil.copy2(self.run_dir / "source.mp4", self.run_dir / "annotated.mp4")
         # A game analyzed before: its recording and annotated.mp4 both. It plays the recording.
         self.assertEqual(self.session()["video_url"], f"/media/{self.sid}/source.mp4")
         self.assertEqual(self.server.library.videos(), [])
         # A command-line run has annotated.mp4 alone, with its overlay burnt in: that, no live one.
-        (self.run / "source.mp4").unlink()
+        (self.run_dir / "source.mp4").unlink()
         session = self.session()
         self.assertEqual(session["video_url"], f"/media/{self.sid}/playback.mp4")
         self.assertIsNone(session["overlay_url"])
-        self.assertEqual(self.server.library.videos(), [self.run / "annotated.mp4"])
+        self.assertEqual(self.server.library.videos(), [self.run_dir / "annotated.mp4"])
         # One whose prepared.mp4 isn't the video it analyzed (a folder reused for another clip)
         # plays the annotated video rather than boxes over the wrong frames.
-        (self.run / "prepared.mp4").write_bytes(b"another recording")
+        (self.run_dir / "prepared.mp4").write_bytes(b"another recording")
         self.assertEqual(self.session()["video_url"], f"/media/{self.sid}/playback.mp4")
-        (self.run / "annotated.mp4").unlink()
+        (self.run_dir / "annotated.mp4").unlink()
         session = self.session()
         self.assertEqual(session["video_url"], f"/media/{self.sid}/prepared.mp4")
         self.assertIsNone(session["overlay_url"])
 
     def test_a_game_without_its_tracking_plays_without_an_overlay(self):
-        (self.run / "tracks.jsonl").unlink()
+        (self.run_dir / "tracks.jsonl").unlink()
         session = self.session()
         self.assertEqual(session["video_url"], f"/media/{self.sid}/source.mp4")
         self.assertIsNone(session["overlay_url"])
@@ -414,7 +417,7 @@ class ServerTests(unittest.TestCase):
             patch.object(self.server.playback, "get", side_effect=AssertionError("converted")),
             patch("vantage.coaching_server.build_overlay", side_effect=AssertionError("built")),
         ):
-            self.server._prepare_playback(self.run)
+            self.server._prepare_playback(self.run_dir)
             self.assertEqual(self.request(f"/api/sessions/{self.sid}/overlay")[0], 200)
 
 

@@ -1,13 +1,20 @@
 """One YOLO inference pass, player ByteTrack, and independent ball motion tracking."""
 
+from __future__ import annotations
+
 import contextlib
 import math
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 from vantage.ball_tracker import BallTracker
 from vantage.records import Detection, FrameRecord
+
+if TYPE_CHECKING:
+    import numpy as np
+    from ultralytics.engine.results import Results
 
 
 def precision_arguments(config: dict) -> dict:
@@ -55,10 +62,12 @@ class Detector:
             raise RuntimeError("Model class IDs do not match CONFIG['model']['classes'].")
         self.precision = precision_arguments(config)
 
-    def process(self, frame, index: int, time_s: float) -> FrameRecord:
+    def process(self, frame: np.ndarray, index: int, time_s: float) -> FrameRecord:
         return self.process_batch([frame], [index], [time_s])[0]
 
-    def process_batch(self, frames, indices, times) -> list[FrameRecord]:
+    def process_batch(
+        self, frames: list[np.ndarray], indices: list[int], times: list[float]
+    ) -> list[FrameRecord]:
         """Detect consecutive frames in one model call (faster on a GPU), then track them one by
         one in order, exactly as if each had been processed alone."""
         results = self._detect(list(frames))
@@ -67,7 +76,7 @@ class Detector:
             for result, frame, index, time_s in zip(results, frames, indices, times, strict=True)
         ]
 
-    def _detect(self, frames: list) -> list:
+    def _detect(self, frames: list) -> list[Results]:
         results = self._predict(frames)
         # An Apple GPU can return nothing at all for a large half-precision batch (8 frames at
         # 1536 px gave no boxes in 4 of 5 runs), which would leave a game without players or
@@ -78,24 +87,28 @@ class Detector:
             results = [self._predict([frame])[0] for frame in frames]
         return results
 
-    def _predict(self, frames: list) -> list:
+    def _predict(self, frames: list) -> list[Results]:
         cfg = self.config["detection"]
         classes = self.config["model"]["classes"]
         with contextlib.redirect_stdout(sys.stderr):
-            return self.model.predict(
-                frames,
-                classes=list(classes.values()),
-                conf=cfg["confidence"],
-                iou=cfg["iou"],
-                imgsz=cfg["image_size"],
-                device=cfg["device"],
-                max_det=cfg["max_detections"],
-                verbose=False,
-                save=False,
-                **self.precision,
+            # Without stream=True, predict() returns one Results per frame, in a list.
+            return cast(
+                "list[Results]",
+                self.model.predict(
+                    frames,
+                    classes=list(classes.values()),
+                    conf=cfg["confidence"],
+                    iou=cfg["iou"],
+                    imgsz=cfg["image_size"],
+                    device=cfg["device"],
+                    max_det=cfg["max_detections"],
+                    verbose=False,
+                    save=False,
+                    **self.precision,
+                ),
             )
 
-    def _track(self, result, frame, index: int, time_s: float) -> FrameRecord:
+    def _track(self, result: Results, frame: np.ndarray, index: int, time_s: float) -> FrameRecord:
         cfg = self.config["detection"]
         classes = self.config["model"]["classes"]
         record = FrameRecord(index, time_s)

@@ -23,11 +23,12 @@ import threading
 import time
 import traceback
 import uuid
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, Protocol
 
 from vantage.coaching import build_report, validate_stats
 from vantage.config import CONFIG
@@ -57,6 +58,12 @@ class AnalysisCancelled(RuntimeError):
 
 class UploadError(ValueError):
     """An actionable input problem that can safely be shown in the browser."""
+
+
+class ByteStream(Protocol):
+    """Where an upload is read from: the request body, or a file in tests."""
+
+    def read(self, size: int, /) -> bytes: ...
 
 
 @dataclass
@@ -218,6 +225,7 @@ def _analysis_process(connection, cancelled, pipeline, source, result, model, co
         except (OSError, EOFError, ValueError) as exc:
             raise AnalysisCancelled("The server stopped listening.") from exc
 
+    outcome: tuple[Any, ...]
     try:
         module, _, name = pipeline.partition(":")
         run = getattr(importlib.import_module(module), name)
@@ -229,7 +237,8 @@ def _analysis_process(connection, cancelled, pipeline, source, result, model, co
         outcome = ("cancelled",)
     except UploadError as exc:
         outcome = ("upload_error", str(exc))
-    except BaseException:  # Details stay in the server's log, never in the browser.
+    # The traceback goes to the server, which logs it; details never reach the browser.
+    except BaseException:  # noqa: BLE001
         outcome = ("error", traceback.format_exc())
     try:
         connection.send(outcome)
@@ -256,11 +265,12 @@ class AnalysisJobs:
         self._isolate = isolate
         # What a worker process runs and with what settings (None: _pipeline_config of the model).
         self.pipeline = PIPELINE
-        self.pipeline_config = None
+        self.pipeline_config: dict[str, Any] | None = None
         self.uploads = self.root / ".uploads"
         self._jobs: dict[str, _Job] = {}
         self._lock = threading.RLock()
-        self._tasks = queue.Queue()
+        # (job ID, "prepare" or "analyze"); None stops the worker.
+        self._tasks: queue.Queue[tuple[str, str] | None] = queue.Queue()
         self._closed = False
         self._remove_stale_uploads()
         self._worker = threading.Thread(target=self._work, name="vantage-analysis", daemon=True)
@@ -286,7 +296,9 @@ class AnalysisJobs:
             )
         return result
 
-    def create_upload(self, filename: str, stream: BinaryIO, length: int):
+    def create_upload(self, filename: object, stream: ByteStream, length: object):
+        """Save an upload and queue its preparation. The name and length come from the request
+        as sent, so both are checked here."""
         if (
             not isinstance(filename, str)
             or not filename
@@ -332,7 +344,7 @@ class AnalysisJobs:
             destination = self.root / f"{slug}-{identity[:8]}"
             public = {
                 "id": identity,
-                "name": game_name(name, datetime.now()),
+                "name": game_name(name, datetime.now().astimezone()),
                 "status": "preparing",
                 "stage": "Uploading video",
                 "progress": None,
@@ -357,7 +369,7 @@ class AnalysisJobs:
                 while remaining:
                     self._check_cancel(job)
                     chunk = stream.read(min(1024 * 1024, remaining))
-                    if not chunk or not isinstance(chunk, bytes) or len(chunk) > remaining:
+                    if not chunk or len(chunk) > remaining:
                         raise UploadError(
                             "The upload was interrupted. Choose the video and try again."
                         )
@@ -417,7 +429,7 @@ class AnalysisJobs:
             clamped = min(
                 seconds, max(0.0, duration - 1.0 / max(1.0, float(video.get("fps") or 30)))
             )
-            stamp_ms = int(round(clamped * 1000))
+            stamp_ms = round(clamped * 1000)
             if stamp_ms <= 0:
                 path = job.directory / "preview.png"
                 return path if path.is_file() else None
@@ -694,7 +706,7 @@ class AnalysisJobs:
         recorded = recorded_time(job.source)
         if recorded is not None:
             with self._lock:
-                job.public["name"] = game_name(job.filename, datetime.now(), recorded)
+                job.public["name"] = game_name(job.filename, datetime.now().astimezone(), recorded)
         self._check_cancel(job)
         prepared = prepare_video(job.source, job.directory / "prepared")
         self._check_cancel(job)
@@ -712,12 +724,10 @@ class AnalysisJobs:
             first, (max(1, round(first.shape[1] * scale)), max(1, round(first.shape[0] * scale)))
         )
         # A thumbnail is optional; preparation and analysis still work if encoding it fails.
-        try:
+        with suppress(cv2.error):
             cv2.imwrite(
                 str(job.result / "thumbnail.png"), thumbnail, [cv2.IMWRITE_PNG_COMPRESSION, 6]
             )
-        except cv2.error:
-            pass
         shutil.copy2(prepared, job.result / "source.mp4")
         with self._lock:
             self._check_cancel(job)
