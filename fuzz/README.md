@@ -8,6 +8,7 @@ Coverage-guided fuzz targets for the desktop app's Python code, written with
 | --- | --- |
 | `game_names_fuzzer.py` | Every video file name gets a game name of at most 120 characters, and that name reads back unchanged (the games list reads saved names again). |
 | `coaching_fuzzer.py` | Statistics sent for a coaching report are refused with a `ValueError`, or become a report and offline answers without any other exception. |
+| `coach_answers_fuzzer.py` | Whatever an AI coach engine answers is cleaned to this game's moment ids and times inside the video, or refused with `EngineError`, without any other exception. |
 
 The [Fuzz workflow](../.github/workflows/fuzz.yml) builds them in OSS-Fuzz's Python image
 ([.clusterfuzzlite/](../.clusterfuzzlite)) and runs them for five minutes on each pull
@@ -35,4 +36,5 @@ what CI runs, use OSS-Fuzz's helper on a checkout of
 Add `fuzz/<name>_fuzzer.py` with a `test_one_input(data: bytes)` function that raises on
 behavior that is wrong for any input, and seeds for it in `seed_corpora.py`. `build.sh`
 builds every `*_fuzzer.py`. Keep targets to modules that import without PyTorch or OpenCV,
-which the fuzzing image doesn't install.
+which the fuzzing image doesn't install; add anything else they need to
+`requirements.txt`, pinned with its wheel's hash.
