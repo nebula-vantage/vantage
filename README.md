@@ -78,20 +78,32 @@ on one held-out clip, the iPhone tracker recovered 61.6% of visible labeled ball
 ## Build and test
 
 Python 3.13 is pinned in [.python-version](.python-version). `uv sync --locked` installs
-the shared environment, including Ruff, from [uv.lock](uv.lock). Install Node.js 24 for
-the browser tests. On macOS, install the full Xcode version pinned in
-[.xcode-version](.xcode-version) for the Swift package and iOS build.
+the shared environment, including Ruff and mypy, from [uv.lock](uv.lock). Install Node.js
+24 and run `npm ci` for the JavaScript checks. On macOS, install the full Xcode version
+pinned in [.xcode-version](.xcode-version) for the Swift package and iOS build.
 
 ```sh
+uvx pre-commit install   # once per clone: checks each commit
 scripts/test.sh
 ```
 
-The script runs Ruff lint and format checks, Python tests for the pipeline, ML and Core ML
-tools, JavaScript tests and syntax checks, and a check on iOS signing settings. On macOS it
-also runs the VantageKit Swift tests. [GitHub Actions](.github/workflows/ci.yml) runs on
-pull requests and pushes to `main`. It builds the unsigned iOS app and checks that the
-landing page container serves its HTML, scripts and assets. See
-[Contributing](CONTRIBUTING.md) for the pull request workflow.
+The script runs Ruff and mypy, the Python tests for the pipeline, ML and Core ML tools with
+a coverage floor, ESLint and the JavaScript tests, and a check on iOS signing settings. On
+macOS it also runs SwiftLint and the VantageKit Swift tests with warnings as errors. The
+pre-commit hooks check formatting, workflows, shell scripts, Dockerfiles, spelling and
+secrets. `uvx pre-commit run --all-files` runs them on every file.
+
+[GitHub Actions](.github/workflows) runs on pull requests and pushes to `main`. **CI** runs
+the script, builds the unsigned iOS app with warnings as errors and tests it on the iPhone
+Simulator. It also checks the landing site and rollout dashboard containers over HTTP,
+validates both Fly configurations and scans both images for fixable critical
+vulnerabilities. Its **CI result** job fails if any of these fail. **Lint** runs the
+pre-commit hooks and scans the Git history for secrets. **CodeQL** scans the workflows,
+Python and JavaScript. **Dependency review** blocks a new dependency with a high-severity
+vulnerability or an unlisted license. **PR title** enforces Conventional Commits, which
+squash merges use as the commit message. **Scorecard** rates the supply-chain practices of
+`main`. See [Contributing](CONTRIBUTING.md) for the pull request workflow and how to run
+each check.
 
 ## Deploy
 

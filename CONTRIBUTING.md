@@ -21,11 +21,17 @@ team Linear issue to track each work item.
 
 ## Before opening a pull request
 
-- Run `uv sync --locked` and `scripts/test.sh` from the repository root. The
-  script runs Ruff, the Python and browser tests, and the Xcode signing-config
-  check. On macOS it also runs the Swift suite using the Xcode version in
-  [.xcode-version](.xcode-version). In the PR, record which checks you ran and
-  any device or dataset the reviewer needs to reproduce the result.
+- Once per clone, run `uvx pre-commit install`. Each commit then runs the hooks in
+  [.pre-commit-config.yaml](.pre-commit-config.yaml): file hygiene, Ruff, actionlint
+  and zizmor for workflows, ShellCheck, Hadolint, typos and Gitleaks. Run them on
+  every file with `uvx pre-commit run --all-files`. When typos flags a domain term
+  or an external name, add it to [_typos.toml](_typos.toml) instead of renaming code.
+- Run `uv sync --locked`, `npm ci` and `scripts/test.sh` from the repository root.
+  The script runs Ruff and mypy, the Python tests with their coverage floor, ESLint
+  and the JavaScript tests, and the Xcode signing-config check. On macOS it also
+  runs SwiftLint and the Swift suite with warnings as errors, using the Xcode
+  version in [.xcode-version](.xcode-version). In the PR, record which checks you
+  ran and any device or dataset the reviewer needs to reproduce the result.
 - When changing tracking or calibrated statistics, compare the Python and
   Swift results on the same detections. The [iOS guide](ios/README.md) explains
   how to regenerate the shared test fixtures. For a detector change, update
@@ -34,11 +40,44 @@ team Linear issue to track each work item.
   [pyproject.toml](pyproject.toml) and [uv.lock](uv.lock) in the same PR.
   The Core ML export group pins the versions used to validate the shipped model.
 - Use a conventional title such as `fix(ios): preserve court corners on rotation`.
+  The squash merge takes its commit message from the title, so the PR title check
+  requires `type(scope): summary`. The type is one of feat, fix, perf, refactor,
+  docs, test, build, ci, chore, revert or style, and the scope is optional.
   For visible changes, include a screenshot or a
   short recording made with footage you have permission to share.
 - When a change affects the SE 490 requirements, design or QA evidence, update
   the corresponding [project documents](docs/requirements.md). Record material
   AI assistance in the PR and in the [AI usage notes](docs/ai-usage.md).
+
+## What CI checks
+
+Every pull request and push to `main` runs these workflows. Each item says how to
+repeat the check locally.
+
+- **CI** ([ci.yml](.github/workflows/ci.yml)). *Tests and iOS build* runs
+  `scripts/test.sh`, then builds the unsigned iOS app with warnings as errors and
+  runs the app's tests on the iPhone Simulator. *Landing site container* builds
+  `site/` and checks that Caddy serves each file. *Rollout dashboard container*
+  starts `dashboard/` with a volume and checks its health, sign-in, ingest key and
+  storage across a restart. It also validates both `fly.toml` files with flyctl and
+  fails on any critical vulnerability with a fix in either image (Trivy). With
+  Docker, `docker build site` and `docker build dashboard` build the same images.
+  *CI result* fails if any of these jobs failed or was cancelled, so it is the one
+  CI check to require.
+- **Lint** ([lint.yml](.github/workflows/lint.yml)) runs every pre-commit hook on
+  all files and Gitleaks over the history:
+  `uvx pre-commit run --all-files` and
+  `uvx pre-commit run gitleaks-history --hook-stage manual`.
+- **CodeQL** ([codeql.yml](.github/workflows/codeql.yml)) scans the workflows,
+  Python and JavaScript, also weekly. Alerts appear under Security, and a PR that
+  adds a high-severity alert fails the *CodeQL* check.
+- **Dependency review** fails a PR that adds a dependency with a known high or
+  critical vulnerability, or a license outside the list in
+  [dependency-review.yml](.github/workflows/dependency-review.yml). Ultralytics is
+  the one AGPL-3.0 dependency allowed.
+- **PR title** checks the Conventional Commits title described above.
+- **Scorecard** ([scorecard.yml](.github/workflows/scorecard.yml)) rates the
+  repository's supply-chain practices on `main` and weekly. It does not run on PRs.
 
 ## Local data and credentials
 

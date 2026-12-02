@@ -68,6 +68,9 @@ identity=$(security find-identity -v -p codesigning "$keychain" | awk '/"Apple D
 [[ $identity =~ ^[A-F0-9]{40}$ ]] || fail 'No valid Apple Distribution identity found. Export the certificate and private key as a .p12.'
 
 archive="$scratch/Vantage.xcarchive"
+# '$(CI_VANTAGE_USAGE_KEY)' stays unexpanded: xcodebuild reads the key from the environment,
+# so it never appears in the command line or the log.
+# shellcheck disable=SC2016
 xcodebuild -project ios/VantageMobile.xcodeproj -scheme VantageMobile -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$archive" -derivedDataPath "$scratch/DerivedData" \
     "CURRENT_PROJECT_VERSION=$build_number" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" \

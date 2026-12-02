@@ -1,0 +1,11 @@
+# actionlint settings, used by the pre-commit hook. Both entries cover GitHub Actions features
+# newer than actionlint 1.7.12, the latest release.
+self-hosted-runner:
+  labels:
+    # GitHub's hosted Xcode 27 image (public preview), used by ci.yml.
+    - xcode-27
+paths:
+  .github/workflows/**/*.{yml,yaml}:
+    ignore:
+      # cache-mode, which limits a workflow's or job's cache access (September 2026).
+      - 'unexpected key "cache-mode" for "(job|workflow)" section'

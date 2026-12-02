@@ -33,3 +33,9 @@ OpenAI Codex investigated the iOS camera dismissal freeze and wrote the preview
 teardown change and regression tests. Simulator checks exercised the camera
 and Account screens. A delayed preview disconnect and a synthetic take provided
 timing evidence for the fix. Physical camera recording remains a device check.
+
+Claude Code (Opus 5.5) added the repository's quality gates: the MIT license and
+community files; Ruff, mypy and a coverage floor for Python; ESLint for JavaScript;
+SwiftLint and warnings as errors for Swift; and CodeQL, dependency review, OpenSSF
+Scorecard, pre-commit hooks with secret scanning, and CI checks of the site and dashboard
+containers. Each pull request records the checks it ran and what it left unverified.
