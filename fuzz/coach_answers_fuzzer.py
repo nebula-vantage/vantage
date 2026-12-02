@@ -13,8 +13,8 @@ import sys
 
 import atheris
 
-# Imported before instrumentation: Atheris's import hook breaks NumPy's C extensions in the
-# bundled fuzzer ("No module named 'numpy._core._exceptions'").
+# Imported before instrumentation, which only covers the vantage package. build.sh bundles
+# NumPy's hidden numpy._core._exceptions module for fuzzers that import NumPy at the top.
 import numpy  # noqa: F401
 
 with atheris.instrument_imports(include=["vantage"]):
