@@ -25,6 +25,12 @@ declare var VantageReplay: {
 
 declare var VantageOverlay: Record<string, any>;
 
+// replay.js announces the player picked in a game's 3D replay (id null when cleared), and app.js
+// fills in the AI coach's player description with it.
+interface WindowEventMap {
+  "vantage:player-chosen": CustomEvent<{ sessionId: string; id: string | null; label: string }>;
+}
+
 interface Window {
   vantageTheme: {
     choices: readonly string[];
