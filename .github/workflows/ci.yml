@@ -93,22 +93,6 @@ jobs:
           bash -n ios/scripts/upload_testflight.sh
           scripts/test.sh
 
-      - name: Start booting an iPhone Simulator
-        shell: bash
-        run: |
-          iphone=$(xcrun simctl list devices available --json | jq -r '
-            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
-          if [[ -z "$iphone" ]]; then
-            echo "::error::No available iPhone Simulator for the selected Xcode."
-            exit 1
-          fi
-          echo "IPHONE_SIMULATOR=$iphone" >> "$GITHUB_ENV"
-          # A cold boot on the runner can take several minutes, so it runs in the background
-          # during the model export and the app build; the simulator test step waits for it.
-          # It starts only after the test suites, whose timing-based waits fail when a boot
-          # competes with them for the runner's CPU.
-          nohup xcrun simctl bootstatus "$iphone" -b > "$RUNNER_TEMP/simulator-boot.log" 2>&1 &
-
       - name: Restore exported Core ML model
         id: model-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -135,14 +119,18 @@ jobs:
         id: simulator-tests
         shell: bash
         run: |
-          iphone="$IPHONE_SIMULATOR"
-          # Wait for the boot started earlier: a test runner started during a cold boot can crash
-          # while bootstrapping ("Early unexpected exit") or time out launching the app.
-          xcrun simctl bootstatus "$iphone" -b
+          iphone=$(xcrun simctl list devices available --json | jq -r '
+            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
+          if [[ -z "$iphone" ]]; then
+            echo "::error::No available iPhone Simulator for the selected Xcode."
+            exit 1
+          fi
           # A hung test fails after its time allowance (rounded up to whole minutes) instead of
           # stalling the job, and XCTest saves a spindump of the app in the result bundle. A failed
-          # test is retried once, and a runner that never started gets one more attempt on a
-          # rebooted simulator. Both pass the step but are reported as flaky, with the results kept.
+          # test is retried once. xcodebuild boots the simulator itself, which is quick but can
+          # leave a test runner launching before the simulator is ready ("Early unexpected exit");
+          # then the step waits until the simulator has fully booted and runs the tests once more.
+          # Either retry passes the step but is reported as flaky, with the results kept.
           for attempt in 1 2; do
             results="$RUNNER_TEMP/simulator-tests-$attempt.xcresult"
             log="$RUNNER_TEMP/simulator-tests-$attempt.log"
@@ -161,9 +149,8 @@ jobs:
               exit 0
             fi
             if [[ $attempt == 1 ]] && grep -q -E "never finished bootstrapping|crashed while preparing|Timed out while launching|Failed to launch" "$log"; then
-              echo "::warning title=Simulator test runner didn't start::Rebooting the simulator and running the tests once more."
-              xcrun simctl shutdown "$iphone" || true
-              xcrun simctl bootstatus "$iphone" -b
+              echo "::warning title=Simulator test runner didn't start::Waiting for the simulator to finish booting, then running the tests once more."
+              xcrun simctl bootstatus "$iphone" -b 2>&1 | tee "$RUNNER_TEMP/simulator-boot.log"
               continue
             fi
             exit 1
