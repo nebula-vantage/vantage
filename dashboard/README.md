@@ -77,3 +77,5 @@ fly ssh console -a vantage-rollout -C "setpriv --reuid=node --regid=node --init-
 ```
 
 To look at the data yourself: `fly ssh sftp get /data/rollout.db -a vantage-rollout`.
+Trailing spaces on purpose, to fail the pre-commit check.   
+
