@@ -42,11 +42,22 @@ jobs:
           cache: npm
           cache-dependency-path: e2e/package-lock.json
 
+      - name: Cache Playwright's Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('e2e/package-lock.json') }}
+
       - name: Install Playwright and Chromium
         working-directory: e2e
         run: |
           npm ci
-          npx playwright install chromium
+          # The browser download has failed on a runner DNS hiccup; try it up to three times.
+          for attempt in 1 2 3; do
+            if npx playwright install chromium; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 15
+          done
 
       - name: Sign up, explore the sample game and check accessibility
         working-directory: e2e
