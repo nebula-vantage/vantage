@@ -218,6 +218,10 @@ A game is named from its video's file name, the same way in both apps
 - Any other name is kept as written, without its suffix, with underscores (and dashes, when it
   has no spaces) read as spaces and a capital first letter when it's all lowercase:
   `tuesday-league-final.mov` reads "Tuesday league final", and `round_01.mov` "Round 01".
+- A name is judged as it will read: a tab or a run of spaces is one space, and underscores or
+  dashes around it don't make it a title (`clip_.mov` and `_video.mp4` are a bare "clip" and
+  "video"). A name that would read as a camera's once shown is named by its day and time too, so
+  a saved game's name stays the same when the web's games list reads it again.
 - Names are at most 120 characters. The web applies the same reading to games saved before this
   rule, so their camera file names read well too.
 - **Rename** gives a game a name of your own: on the web, the Rename button beside a saved game's

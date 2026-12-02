@@ -147,18 +147,40 @@ def recorded_time(video: str | Path) -> datetime | None:
     return found if found is not None and found.year >= 2000 else None
 
 
-def readable_name(stem: str, analyzed_at: datetime) -> str:
-    """A game's name as shown: a device name becomes the day and time, anything else is kept,
-    read as words. Names it already made come back unchanged."""
-    stem = stem.strip()
-    if not stem or _DEVICE_NAME.match(stem) or _coded_slug(stem):
-        return time_name(_recorded_at(stem) or analyzed_at)
+def _reads_as_camera_name(text: str) -> bool:
+    """Whether a name, as written or as shown, is one a camera or a tool made rather than a title.
+    Separators around it aren't part of it: "clip_" and "_video" are a bare "clip" and "video"."""
+    core = text.strip(" _-")
+    return not core or bool(_DEVICE_NAME.match(core)) or _coded_slug(core)
+
+
+def _shown_name(stem: str) -> str | None:
+    """How a name reads once shown, or None when a camera or a tool made it."""
+    stem = " ".join(stem.split())  # A tab or a run of spaces reads as one space.
+    if _reads_as_camera_name(stem):
+        return None
     words = stem.replace("_", " ")
     if " " not in words.strip():
         words = words.replace("-", " ")
     name = re.sub(r"\s+", " ", words).strip()
-    if not name:
-        return time_name(analyzed_at)
     if name == name.lower():
         name = name[0].upper() + name[1:]
     return name[:MAX_LENGTH].rstrip()
+
+
+def readable_name(stem: str, analyzed_at: datetime) -> str:
+    """A game's name as shown: a device name becomes the day and time, anything else is kept,
+    read as words. Names it already made come back unchanged."""
+    name = _shown_name(stem)
+    # A saved game keeps this name and the games list reads it again, so it's read until reading
+    # changes nothing: "clip_" shows as "Clip", which reads as a camera's name, and cutting a long
+    # name to MAX_LENGTH can drop the only space, after which its dashes read as spaces. A read
+    # only drops separators, shortens the name or capitalizes it, so it settles in a few reads.
+    for _ in range(MAX_LENGTH):
+        if name is None:
+            break
+        again = _shown_name(name)
+        if again == name:
+            return name
+        name = again
+    return time_name(_recorded_at(" ".join(stem.split())) or analyzed_at)
