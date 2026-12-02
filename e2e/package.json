@@ -1,0 +1,16 @@
+{
+  "name": "vantage-e2e",
+  "private": true,
+  "description": "Browser tests for the Vantage desktop web app.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2"
+  }
+}

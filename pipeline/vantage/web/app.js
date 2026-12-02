@@ -533,8 +533,6 @@ function renderAccount() {
   if (!me) return;
   $("account-initials").textContent = me.initials;
   $("account-name").textContent = me.name;
-  // On phones the chip shows only the initials, so its name comes from this label.
-  $("account-chip").setAttribute("aria-label", `Account, ${me.name}`);
   $("account-page-initials").textContent = me.initials;
   $("account-page-name").textContent = me.name;
   $("account-page-email").textContent = me.email;
