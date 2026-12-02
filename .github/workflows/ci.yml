@@ -63,6 +63,20 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
+      - name: Start booting an iPhone Simulator
+        shell: bash
+        run: |
+          iphone=$(xcrun simctl list devices available --json | jq -r '
+            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
+          if [[ -z "$iphone" ]]; then
+            echo "::error::No available iPhone Simulator for the selected Xcode."
+            exit 1
+          fi
+          echo "IPHONE_SIMULATOR=$iphone" >> "$GITHUB_ENV"
+          # A cold boot on the runner can take several minutes, so it runs in the background
+          # while the checks and builds below run; the simulator test step waits for it.
+          nohup xcrun simctl bootstatus "$iphone" -b > "$RUNNER_TEMP/simulator-boot.log" 2>&1 &
+
       - name: Lint Swift with SwiftLint
         env:
           # Must match swiftlint_version in .swiftlint.yml, which stops any other version.
@@ -119,14 +133,9 @@ jobs:
         id: simulator-tests
         shell: bash
         run: |
-          iphone=$(xcrun simctl list devices available --json | jq -r '
-            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
-          if [[ -z "$iphone" ]]; then
-            echo "::error::No available iPhone Simulator for the selected Xcode."
-            exit 1
-          fi
-          # Boot first: a test runner started during a cold boot can crash while bootstrapping
-          # ("Early unexpected exit") or time out launching the app.
+          iphone="$IPHONE_SIMULATOR"
+          # Wait for the boot started earlier: a test runner started during a cold boot can crash
+          # while bootstrapping ("Early unexpected exit") or time out launching the app.
           xcrun simctl bootstatus "$iphone" -b
           # A hung test fails after its time allowance (rounded up to whole minutes) instead of
           # stalling the job, and XCTest saves a spindump of the app in the result bundle. A failed
@@ -163,7 +172,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: simulator-test-results
-          path: ${{ runner.temp }}/simulator-tests-*
+          path: ${{ runner.temp }}/simulator-*
           retention-days: 7
 
   testflight:
