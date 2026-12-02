@@ -267,17 +267,28 @@ def _ids(value, allowed):
     return result[:4]
 
 
+def _finite_number(value: object) -> float | None:
+    """A JSON number as a finite float, else None. JSON allows integers of any length, and one
+    too large for a float (10**400) is refused here rather than raising OverflowError."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _times(value, duration):
     result: list[float] = []
     for item in value if isinstance(value, list) else []:
+        number = _finite_number(item)
         if (
-            not isinstance(item, bool)
-            and isinstance(item, (int, float))
-            and math.isfinite(item)
-            and 0 <= item <= duration
-            and all(abs(item - t) >= 0.05 for t in result)
+            number is not None
+            and 0 <= number <= duration
+            and all(abs(number - t) >= 0.05 for t in result)
         ):
-            result.append(round(float(item), 2))
+            result.append(round(number, 2))
     return result[:4]
 
 
@@ -416,9 +427,10 @@ def _engine_id(value):
 def _at(value):
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    number = _finite_number(value)
+    if number is None:
         raise ValueError("Choose a valid video time.")
-    return float(value)
+    return number
 
 
 def _session_data(evidence, stats):

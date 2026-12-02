@@ -113,7 +113,12 @@ def _run_lock(run_dir: Path):
 
 
 def _finite(value: object) -> TypeGuard[float]:
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # An integer too large for a float, which JSON allows.
+        return False
 
 
 def _clock(seconds):

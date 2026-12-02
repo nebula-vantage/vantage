@@ -380,7 +380,7 @@ class CoachServiceTests(CoachTestCase):
                     "title": "Kept",
                     "detail": "x" * 900,
                     "moment_ids": ["m01", "m09", "m01", 3, "m02"],
-                    "time_s": [1.0, -1, 11, float("nan"), True, "2", 9.999],
+                    "time_s": [1.0, -1, 11, float("nan"), True, "2", 10**400, 9.999],
                 },
             ],
             improvements=[
@@ -434,7 +434,7 @@ class CoachServiceTests(CoachTestCase):
             {
                 "answer": "Line one.\r\nLine two.\x07\n\n\n\nEnd.",
                 "moment_ids": ["t-000020", "m09"],
-                "time_s": [3.5, 99],
+                "time_s": [3.5, 99, 10**400],
                 "follow_ups": ["Why?", "Why?", "q" * 200, "", "A", "B"],
             },
             ["m01", "t-000020"],
@@ -543,6 +543,7 @@ class CoachServiceTests(CoachTestCase):
             {"message": "Hi", "at_s": float("nan")},
             {"message": "Hi", "at_s": True},
             {"message": "Hi", "at_s": "1"},
+            {"message": "Hi", "at_s": 10**400},  # valid JSON, too large for a float
             {"message": "Hi", "player": "p" * 201},
             {"message": "Hi", "engine": ["fake-cli"]},
         ]
@@ -692,6 +693,8 @@ class CoachHTTPTests(CoachTestCase):
         self.assertEqual(status, 400)
         self.assertIn("Question", body["error"])
         self.assertEqual(self.request("POST", f"{base}/analyze", {"engine": "nope"})[0], 400)
+        status, body, _ = self.request("POST", f"{base}/chat", {"message": "Hi", "at_s": 10**400})
+        self.assertEqual((status, body["error"]), (400, "Choose a valid video time."))
         status, body, _ = self.request("POST", f"{base}/chat", {"message": "Hi", "at_s": 99})
         self.assertEqual((status, body["error"]), (422, "Choose a moment within the video."))
         self.engine.error = EngineError(
