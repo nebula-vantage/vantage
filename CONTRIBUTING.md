@@ -70,8 +70,9 @@ locally, the item gives the command.
   `uvx pre-commit run --all-files` and
   `uvx pre-commit run gitleaks-history --hook-stage manual`.
 - **CodeQL** ([codeql.yml](.github/workflows/codeql.yml)) scans the workflows,
-  Python and JavaScript, also weekly. Alerts appear under Security, and a PR that
-  adds a high-severity alert fails the *CodeQL* check.
+  Python and JavaScript, also weekly. Alerts appear under Security. A PR that
+  adds an alert of high severity or above fails the *CodeQL* check, and `main`'s
+  merge rules refuse it until the alert is fixed or dismissed with a reason.
 - **Dependency review** fails a PR that adds a dependency with a known high or
   critical vulnerability, or a license outside the list in
   [dependency-review.yml](.github/workflows/dependency-review.yml). Ultralytics is
