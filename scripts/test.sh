@@ -27,6 +27,8 @@ run "rollout dashboard (JavaScript)" node --test dashboard/test/*.test.mjs
 for script in pipeline/vantage/web/*.js site/*.js dashboard/public/*.js; do
     run "JavaScript syntax: $script" node --check "$script"
 done
+# The JavaScript tools are pinned in package-lock.json: run `npm ci` first (CI does).
+run "JavaScript lint" npm run --silent lint
 
 # Signing lives in ios/Config/Local.xcconfig. A team or bundle ID in the shared project file
 # (e.g. from Xcode's Signing & Capabilities tab) would override everyone's local settings.

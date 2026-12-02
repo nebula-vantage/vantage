@@ -1,0 +1,16 @@
+{
+  "name": "vantage",
+  "private": true,
+  "description": "Checks for the repository's JavaScript. The web app, landing site and rollout dashboard ship without npm packages; these are development tools only.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "eslint --max-warnings 0"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0"
+  }
+}

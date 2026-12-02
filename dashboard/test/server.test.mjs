@@ -1,6 +1,7 @@
 // The server end to end on a throwaway database: the ingest key, keeping a resent event once,
 // leaving out Debug and Simulator builds, and the password in front of the dashboard.
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +12,8 @@ const folder = mkdtempSync(join(tmpdir(), "vantage-rollout-"));
 const app = createApp({ dbPath: join(folder, "rollout.db"), ingestKey: "test-key", password: "test-password" });
 let base;
 before(async () => {
-  await new Promise((resolve) => app.server.listen(0, "127.0.0.1", resolve));
+  app.server.listen(0, "127.0.0.1");
+  await once(app.server, "listening");
   base = `http://127.0.0.1:${app.server.address().port}`;
 });
 after(() => {

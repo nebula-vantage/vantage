@@ -25,7 +25,9 @@
       } catch (error) {
         if (controller.signal.aborted) throw error;
         // fetch rejects with a bare "Failed to fetch" / "Load failed" when the server is gone.
-        throw new Error("Couldn't reach Vantage. Check that it's running, then try again.");
+        throw new Error("Couldn't reach Vantage. Check that it's running, then try again.", {
+          cause: error,
+        });
       }
       let payload;
       try {
@@ -48,7 +50,9 @@
       return payload;
     } catch (error) {
       if (controller.signal.aborted) {
-        throw new Error("The request took too long. Check the current status before trying again.");
+        throw new Error("The request took too long. Check the current status before trying again.", {
+          cause: error,
+        });
       }
       throw error;
     } finally {

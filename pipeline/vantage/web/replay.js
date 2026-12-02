@@ -1407,7 +1407,7 @@
       items.push(
         `Ball flight is drawn for ${share}% of the video: ${quality.ball_fitted_s.toFixed(1)} s fitted to gravity, ${quality.ball_approximate_s.toFixed(1)} s approximate, ${quality.ball_bridged_s.toFixed(1)} s bridged across gaps.`,
       );
-      const [x, y, z] = camera.position_m;
+      const [, y, z] = camera.position_m;
       const back = y < 0 ? `${(-y).toFixed(1)} m behind the near baseline` : `${y.toFixed(1)} m along the court`;
       items.push(
         `Your camera was about ${z.toFixed(1)} m high and ${back}${camera.focal_estimated ? ", recovered from the four court corners" : "; its lens was assumed"}.`,
@@ -1745,13 +1745,13 @@
 
   function once(target, events, timeoutMs) {
     return new Promise((resolve) => {
-      const done = () => {
+      const timer = setTimeout(done, timeoutMs);
+      for (const name of events) target.addEventListener(name, done);
+      function done() {
         clearTimeout(timer);
         for (const name of events) target.removeEventListener(name, done);
         resolve();
-      };
-      const timer = setTimeout(done, timeoutMs);
-      for (const name of events) target.addEventListener(name, done);
+      }
     });
   }
 

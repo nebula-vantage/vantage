@@ -830,7 +830,7 @@
       $("session-errors").hidden = !library.errors?.length;
       renderLibrary();
       return true;
-    } catch (error) {
+    } catch {
       state.libraryError = true;
       // There's no Refresh button any more, so the message carries its own retry.
       const retry = element("button", "text-button", "Try again");
@@ -1723,13 +1723,14 @@
     // A replay opened for the first time starts at `start` once it's built; one already built
     // seeks there now. Either way, the moment plays.
     const replay = globalThis.VantageReplay;
+    if (!replay) return;
     const deadline = performance.now() + 15000;
-    while (replay && !replay.ready() && performance.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    while (!replay.ready() && performance.now() < deadline) {
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
     }
     // Only in this game's replay: someone may have opened another game while it was building.
     const route = readRoute();
-    if (!replay?.ready() || route.tab !== "replay" || route.id !== id) return;
+    if (!replay.ready() || route.tab !== "replay" || route.id !== id) return;
     replay.seek(start);
     replay.play(true);
   }

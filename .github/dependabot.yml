@@ -28,3 +28,17 @@ updates:
       interval: "monthly"
     commit-message:
       prefix: "chore(deps)"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      javascript:
+        patterns: ["*"]
+    ignore:
+      # Types for the Node that runs the dashboard and CI (24); they move with it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    commit-message:
+      prefix: "chore(deps)"
