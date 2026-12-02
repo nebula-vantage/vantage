@@ -10,7 +10,7 @@ from datetime import datetime
 
 import atheris
 
-with atheris.instrument_imports():
+with atheris.instrument_imports(include=["vantage"]):
     from vantage.game_names import MAX_LENGTH, game_name, readable_name
 
 # Game names use local wall-clock times, so these are naive on purpose.

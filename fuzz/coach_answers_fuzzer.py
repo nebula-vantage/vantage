@@ -13,7 +13,11 @@ import sys
 
 import atheris
 
-with atheris.instrument_imports():
+# Imported before instrumentation: Atheris's import hook breaks NumPy's C extensions in the
+# bundled fuzzer ("No module named 'numpy._core._exceptions'").
+import numpy  # noqa: F401
+
+with atheris.instrument_imports(include=["vantage"]):
     from vantage.coach_engines import EngineError
     from vantage.video_coach import sanitize_analysis, sanitize_chat
 

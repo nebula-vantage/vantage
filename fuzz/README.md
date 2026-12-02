@@ -34,7 +34,9 @@ what CI runs, use OSS-Fuzz's helper on a checkout of
 ## Adding a target
 
 Add `fuzz/<name>_fuzzer.py` with a `test_one_input(data: bytes)` function that raises on
-behavior that is wrong for any input, and seeds for it in `seed_corpora.py`. `build.sh`
+behavior that is wrong for any input, and seeds for it in `seed_corpora.py`. Import the
+`vantage` modules under `atheris.instrument_imports(include=["vantage"])`, and NumPy before
+it (see `coach_answers_fuzzer.py`). `build.sh`
 builds every `*_fuzzer.py`. Keep targets to modules that import without PyTorch or OpenCV,
 which the fuzzing image doesn't install; add anything else they need to
 `requirements.txt`, pinned with its wheel's hash.

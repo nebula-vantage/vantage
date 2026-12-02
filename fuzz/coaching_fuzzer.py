@@ -12,7 +12,7 @@ import sys
 
 import atheris
 
-with atheris.instrument_imports():
+with atheris.instrument_imports(include=["vantage"]):
     from vantage.coaching import FOCUSES, build_report, local_answer, validate_stats
 
 
