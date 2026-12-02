@@ -15,10 +15,8 @@
 # Detector training and evaluation data.
 /ml/ @Muneeb-F @petemango
 
-# Landing site, rollout dashboard and marketing material.
-/site/ @petemango
+# Rollout dashboard.
 /dashboard/ @petemango
-/marketing/ @rejieli @petemango
 
 # CI, repository automation and community files.
 /.github/ @petemango @faseehirfan

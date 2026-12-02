@@ -52,14 +52,14 @@ Vantage owns the **upper-right quadrant**: **Private, local-first match and dril
 3. **Privacy by Default for Crowded Indoor Clubs:** Many indoor clubs restrict uploading video of neighboring courts or unconsenting club members to third-party cloud servers. Because Vantage keeps full recordings on the player's own iPhone or Mac, clubs can permit personal film study without cloud surveillance pushback.
 
 ### Honest Product Bridge: iPhone vs. Desktop Today
-Marketing must match shipped reality (`site/README.md`, `docs/app-experience.md`):
+Marketing must match shipped reality (the [website README](https://github.com/nebula-vantage/website#readme), `docs/app-experience.md`):
 - **On iPhone today:** On-device player, paddle, and ball tracking (`pickleball-v1` Core ML), ball trajectory trail, slow-motion (`0.5×` / `0.25×`), and frame-by-frame courtside review — completely offline right after a game.
 - **On Mac / Desktop Web today:** Full 4-corner court calibration, interactive **3D multi-angle replay** (Original, Angled, Overhead, Sideline, Behind you), kitchen/transition/baseline zone breakdown, clickable bounce landing map, multimodal **AI Video Coach**, and checkable practice plans.
 - **Near-term unification milestone:** Porting 4-corner calibration + `replay.py` projection into `VantageKit` brings 3D replay and landing maps onto the iPhone immediately after courtside recording. Until that lands, position the pair honestly as **"Courtside slow-mo tracking on iPhone · Deep 3D film room & AI coaching on Mac."**
 
 ---
 
-## 4. Landing Page Copy & Structure (`site/`)
+## 4. Landing Page Copy & Structure ([nebula-vantage/website](https://github.com/nebula-vantage/website))
 
 The landing page has one job: convert a curious 3.0–4.5 player (arriving from a club poster QR code, Reddit thread, or friend's shared report) into **trying a sample review in 15 seconds** or **joining the iOS + Desktop beta**.
 
@@ -144,7 +144,7 @@ This structural cost advantage unlocks **anti-minute-tax pricing**:
 ## 7. Launch Channels (Ranked by CAC & Speed to First 100 Active Players)
 
 1. **Local Indoor Pickleball Clubs + Printable QR Posters (Waterloo / Kitchener / Cambridge / GTA Beachhead)**
-   - *Why #1:* Indoor club players play year-round through Ontario winters, book 2-hour court blocks, and stand right next to court fences waiting between games. We already have print-ready letter posters (`marketing/print/exports/`).
+   - *Why #1:* Indoor club players play year-round through Ontario winters, book 2-hour court blocks, and stand right next to court fences waiting between games. We already have print-ready letter posters ([`print/exports/` in nebula-vantage/marketing](https://github.com/nebula-vantage/marketing/tree/main/print/exports)).
    - *Playbook:* Partner with 5 Waterloo/GTA indoor venues & university clubs (UW Pickleball Club, Corte, Greystone, Fairgrounds, local rec leagues). Offer a free **"Film & 3D Breakdown Night"**: set up two phone tripods on Court 1 for 2 hours, hand players their 3D overhead clip + 1-page practice plan on the spot via AirDrop / QR link.
 2. **The "Save My Play / PodPlay" Club Replay Wedge**
    - *Why #2:* Thousands of players already receive emailed links to raw MP4 court recordings from Save My Play or PodPlay cameras after league night — and never watch past the first 90 seconds.
@@ -165,7 +165,7 @@ This structural cost advantage unlocks **anti-minute-tax pricing**:
 
 ### Days 1–30: Beachhead Validation (Waterloo + UW + 3 Indoor Clubs — Target: 50 Weekly Active Analysers)
 - **Week 1:** Ship UX activation fixes (interactive Sample 3D replay, guided 4-corner calibration, clickable landing spots, return-visit practice continuity) and updated landing page (`vantage-landing.fly.dev`) with instant Sample demo GIF/video.
-- **Week 2:** Run 2 live **"3D Court Lab"** pop-up nights at UW Pickleball Club + 1 Waterloo indoor facility using the monochrome & color QR posters (`marketing/print/exports/`). Watch 15 players upload & calibrate their own clips over their shoulder; log every misclick.
+- **Week 2:** Run 2 live **"3D Court Lab"** pop-up nights at UW Pickleball Club + 1 Waterloo indoor facility using the monochrome & color QR posters ([nebula-vantage/marketing](https://github.com/nebula-vantage/marketing/tree/main/print/exports)). Watch 15 players upload & calibrate their own clips over their shoulder; log every misclick.
 - **Week 3–4:** Onboard 5 local coaches with free Coach accounts; ship one-tap shareable 15-second 3D rally MP4 export (watermarked `vantage.`) optimized for iMessage / WhatsApp doubles partner chats.
 - **Gate metric to pass Day 30:** ≥60% of signups who upload 1 clip upload a **second clip within 14 days**, and ≥40% check off at least 1 practice drill.
 
@@ -184,7 +184,7 @@ This structural cost advantage unlocks **anti-minute-tax pricing**:
 
 ## 9. Ready-to-Use Channel Copy Kit
 
-### A. Indoor Club Fence / Lobby QR Poster Copy (pairs with `marketing/print/exports/`)
+### A. Indoor Club Fence / Lobby QR Poster Copy (pairs with [the posters in nebula-vantage/marketing](https://github.com/nebula-vantage/marketing/tree/main/print/exports))
 > **Headline:** Think you made it to the kitchen line? Check the 3D replay.  
 > **Body:** Prop your phone behind the baseline (or grab your court's replay clip). Vantage tracks the ball on your device, redraws the rally in 3D, and builds a 20-minute drill plan for your next session. Works on matches *and* 5-minute drills.  
 > **Footer beside QR:** Scan for early iPhone & Mac beta access · Built at Waterloo · Videos stay on your device.

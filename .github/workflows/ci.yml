@@ -1,4 +1,4 @@
-# Runs the test suites and builds the iOS app and landing site on each PR and on main.
+# Runs the test suites and builds the iOS app on each PR and on main.
 # Xcode comes from .xcode-version, so CI builds with the same version as the team.
 name: CI
 
@@ -70,35 +70,6 @@ jobs:
           name: web-e2e-traces
           path: e2e/test-results/
           retention-days: 7
-
-  site:
-    name: Landing site container
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Build the production site image
-        run: docker build --tag vantage-site:ci site
-
-      - name: Check the homepage and assets served by Caddy
-        working-directory: site
-        shell: bash
-        run: |
-          docker run --detach --name vantage-site --publish 127.0.0.1:8080:8080 vantage-site:ci
-          base=http://127.0.0.1:8080
-          # Docker can accept a connection before Caddy starts listening, then reset it.
-          if ! curl --fail --silent --show-error --retry 8 --retry-delay 1 --retry-all-errors \
-              --max-time 5 "$base/" --output "$RUNNER_TEMP/homepage"; then
-            docker logs vantage-site
-            exit 1
-          fi
-          cmp index.html "$RUNNER_TEMP/homepage"
-          for asset in styles.css script.js config.js assets/favicon.svg assets/fonts/*.woff2; do
-            curl --fail --silent --show-error "$base/$asset" | cmp - "$asset"
-          done
 
   dashboard:
     name: Rollout dashboard container
@@ -181,7 +152,7 @@ jobs:
           [[ $(ingest) == '{"accepted":0,"duplicates":1,"rejected":0,"ignored":0}' ]] ||
             fail "The resent event was stored twice."
 
-      - name: Validate both Fly app configs
+      - name: Validate the dashboard's Fly app config
         shell: bash
         env:
           FLYCTL_VERSION: 0.5.19
@@ -194,11 +165,9 @@ jobs:
             "https://github.com/superfly/flyctl/releases/download/v$FLYCTL_VERSION/flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
           echo "$FLYCTL_SHA256  $RUNNER_TEMP/flyctl.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/flyctl.tar.gz" -C "$RUNNER_TEMP" flyctl
-          for app in site dashboard; do
-            "$RUNNER_TEMP/flyctl" config validate --strict --config "$app/fly.toml"
-          done
+          "$RUNNER_TEMP/flyctl" config validate --strict --config dashboard/fly.toml
 
-      - name: Scan both production images for fixable critical vulnerabilities
+      - name: Scan the production image for fixable critical vulnerabilities
         shell: bash
         env:
           TRIVY_VERSION: 0.76.2
@@ -208,14 +177,9 @@ jobs:
             "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
           echo "$TRIVY_SHA256  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
-          # The site job tests its own copy of this image; this copy is only scanned.
-          docker build --quiet --tag vantage-site:ci site > /dev/null
-          for image in vantage-dashboard:ci vantage-site:ci; do
-            echo "== $image"
-            # Only the findings: the summary table lists every package.json in the image.
-            "$RUNNER_TEMP/trivy" image --scanners vuln --severity CRITICAL --ignore-unfixed \
-              --exit-code 1 --no-progress --table-mode detailed "$image"
-          done
+          # Only the findings: the summary table lists every package.json in the image.
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress --table-mode detailed vantage-dashboard:ci
 
   test:
     name: Tests and iOS build
@@ -357,7 +321,7 @@ jobs:
     name: CI result
     # The check to require on main: it fails if any job above failed or was cancelled.
     if: always()
-    needs: [web-e2e, site, dashboard, test]
+    needs: [web-e2e, dashboard, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -376,7 +340,7 @@ jobs:
 
   testflight:
     name: Upload iOS build to TestFlight
-    needs: [test, site]
+    needs: [test]
     if: >-
       github.repository == 'nebula-vantage/vantage' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&

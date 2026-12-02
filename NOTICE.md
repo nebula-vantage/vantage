@@ -29,8 +29,7 @@ locally for measurement and are not redistributed here.
 
 Bricolage Grotesque, IBM Plex Sans and IBM Plex Mono are licensed under the
 SIL Open Font License 1.1. A copy of each license sits beside the font files in
-`site/assets/fonts/`, `pipeline/vantage/web/fonts/` and
-`ios/VantageMobile/Resources/Fonts/`.
+`pipeline/vantage/web/fonts/` and `ios/VantageMobile/Resources/Fonts/`.
 
 ## Other dependencies
 

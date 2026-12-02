@@ -41,7 +41,7 @@ updates:
       prefix: "ci(deps)"
 
   - package-ecosystem: "docker"
-    directories: ["/site", "/dashboard"]
+    directory: "/dashboard"
     schedule:
       interval: "monthly"
     # Wait a week before taking a new base image, so a bad or compromised release can be pulled.

@@ -40,7 +40,7 @@ Each completed game has a run directory containing `tracks.jsonl`, `events.jsonl
 
 ## Recording, coaching and storage
 
-Routine tracking and the desktop session guide run locally. A requested AI video review sends selected court stills and measurements to the configured provider. Follow-up questions can send additional stills, player descriptions and chat context. The public landing site links to early access and runs separately from the analysis server. [Coaching data sent](../pipeline/COACHING.md#what-is-sent) · [Public site](../site/README.md)
+Routine tracking and the desktop session guide run locally. A requested AI video review sends selected court stills and measurements to the configured provider. Follow-up questions can send additional stills, player descriptions and chat context. The public landing site links to early access and runs separately from the analysis server. [Coaching data sent](../pipeline/COACHING.md#what-is-sent) · [Public site](https://github.com/nebula-vantage/website)
 
 ### Open decisions from the Mid 2 review
 

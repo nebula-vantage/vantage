@@ -72,7 +72,7 @@ https://github.com/user-attachments/assets/172193ca-42d6-488d-ad7e-fb9f65463d10
 | [Model training and evaluation](ml/README.md) | Labels, training scripts and evaluations for the pickleball detector. The repository includes its trained weights and [model card](ml/models/pickleball-v1.json). |
 | [Core ML tools](tools/coreml/README.md) | Convert the trained weights into an iOS model under `artifacts/` and generate parity fixtures from the Python tracker and statistics engine. |
 | [iPhone app](ios/README.md) | The `VantageMobile` SwiftUI app uses the `VantageKit` Swift package for on-device analysis. Tests compare Swift output with the Python fixtures. |
-| [Public site](site/README.md) | Standalone static landing page and signup link, hosted separately from the local analysis app. |
+| [Public site](https://github.com/nebula-vantage/website) | Standalone static landing page and signup link, in its own repository and hosted separately from the local analysis app. |
 | [Rollout dashboard](dashboard/README.md) | Takes the iPhone app's anonymous usage events and shows the TestFlight rollout by week: installs, active people, retention and feature use. Runs on Fly as `vantage-rollout`. |
 
 The web and iPhone apps share a [screen and interaction guide](docs/app-experience.md).
@@ -100,9 +100,8 @@ secrets. `uvx pre-commit run --all-files` runs them on every file.
 
 [GitHub Actions](.github/workflows) runs on pull requests and pushes to `main`. **CI** runs
 the script, builds the unsigned iOS app with warnings as errors and tests it on the iPhone
-Simulator. It also checks the landing site and rollout dashboard containers over HTTP,
-validates both Fly configurations and scans both images for fixable critical
-vulnerabilities. Its **CI result** job fails if any of these jobs fail, so it is the one CI
+Simulator. It also checks the rollout dashboard's container over HTTP, validates its Fly
+configuration and scans its image for fixable critical vulnerabilities. Its **CI result** job fails if any of these jobs fail, so it is the one CI
 check to require. **Lint** runs the pre-commit hooks and scans the Git history for secrets.
 **CodeQL** scans the workflows, Python and JavaScript. **Dependency review** fails a pull
 request that adds a dependency with a high-severity vulnerability or a license outside its
@@ -118,10 +117,9 @@ See [Contributing](CONTRIBUTING.md) for the pull request workflow and how to run
   Apple team ID and bundle ID suffix. Connect and unlock a development-enabled iPhone,
   then run `ios/scripts/run_on_iphone.sh` to build, sign, install and launch the app.
   [Device and Simulator instructions](ios/README.md#run-on-your-iphone-free-apple-id-no-paid-developer-program)
-- **Public landing page.** Maintainers signed in to the Fly.io account that owns
-  `vantage-landing` can publish `site/` from the repository root with
-  `fly deploy ./site --remote-only --ha=false`. For preview and deployment checks,
-  see the [site guide](site/README.md#publish).
+- **Public landing page.** The site lives in [nebula-vantage/website](https://github.com/nebula-vantage/website), whose
+  CI checks it and deploys `main` to the Fly.io app `vantage-landing`; its
+  [README](https://github.com/nebula-vantage/website#publish) covers previews and manual deploys.
 - **Rollout dashboard.** Maintainers signed in to the Fly.io account that owns
   `vantage-rollout` can publish `dashboard/` from the repository root with
   `fly deploy ./dashboard --remote-only --ha=false`. Its secrets and removing a test

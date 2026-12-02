@@ -19,10 +19,6 @@ coreml:
   - changed-files:
       - any-glob-to-any-file: ["tools/coreml/**"]
 
-site:
-  - changed-files:
-      - any-glob-to-any-file: ["site/**"]
-
 dashboard:
   - changed-files:
       - any-glob-to-any-file: ["dashboard/**"]

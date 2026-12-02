@@ -56,12 +56,13 @@ locally, the item gives the command.
 
 - **CI** ([ci.yml](.github/workflows/ci.yml)). *Tests and iOS build* runs
   `scripts/test.sh`, then builds the unsigned iOS app with warnings as errors and
-  runs the app's tests on the iPhone Simulator. *Landing site container* builds
-  `site/` and checks that Caddy serves each file. *Rollout dashboard container*
-  starts `dashboard/` with a volume and checks its health, sign-in, ingest key and
-  storage across a restart. It also validates both `fly.toml` files with flyctl and
-  fails on any critical vulnerability with a fix in either image (Trivy). With
-  Docker, `docker build site` and `docker build dashboard` build the same images.
+  runs the app's tests on the iPhone Simulator. *Rollout dashboard container*
+  starts `dashboard/` with a volume and checks its health, sign-in, ingest key,
+  storage across a restart and that it runs as an unprivileged user. It also
+  validates `dashboard/fly.toml` with flyctl and fails on any critical
+  vulnerability with a fix in the image (Trivy). With Docker,
+  `docker build dashboard` builds the same image. The landing site's checks live
+  in its own repository, nebula-vantage/website.
   *CI result* fails if any of these jobs failed or was cancelled, so it is the one
   CI check to require.
 - **Lint** ([lint.yml](.github/workflows/lint.yml)) runs every pre-commit hook on

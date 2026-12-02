@@ -9,7 +9,7 @@ Start with the guide for the part you're using:
 - [Web app, coaching setup and privacy](pipeline/COACHING.md)
 - [iPhone app, Simulator and device builds](ios/README.md)
 - [Model training and evaluation](ml/README.md) and [Core ML export](tools/coreml/README.md)
-- [Landing site](site/README.md) and [rollout dashboard](dashboard/README.md)
+- [Rollout dashboard](dashboard/README.md); the landing site has its own repository, [nebula-vantage/website](https://github.com/nebula-vantage/website)
 
 ## Bugs and feature requests
 
