@@ -1,6 +1,4 @@
 {
-  // api.js, theme.js and overlay.js are also checked strictly: null safety and typed parameters.
-  // app.js and replay.js run only the standard check in jsconfig.json until they get there too.
   "extends": "./jsconfig.json",
   "compilerOptions": {
     "strict": true
