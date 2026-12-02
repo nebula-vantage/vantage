@@ -16,31 +16,37 @@ class BallTrackerTests(unittest.TestCase):
         self.cfg = settings()
         self.tracker = BallTracker(self.cfg, 640, 360)
 
+    def selected(self, candidates: list[Detection], time_s: float) -> Detection:
+        """The tracker's selection at a step where the test expects one."""
+        selection = self.tracker.select(candidates, time_s)
+        assert selection is not None, f"no ball selected at {time_s:.3f} s"
+        return selection
+
     def test_low_confidence_fast_ball_needs_no_box_overlap(self):
         self.assertIsNone(self.tracker.select([ball(100, confidence=0.11)], 0))
+        # Every step selects a ball (selected() fails the test otherwise).
         observed = [
-            self.tracker.select([ball(100 + i * 25, confidence=0.11)], i / 30) for i in range(1, 6)
+            self.selected([ball(100 + i * 25, confidence=0.11)], i / 30) for i in range(1, 6)
         ]
-        self.assertTrue(all(b is not None for b in observed))
         self.assertEqual(len({b.track_id for b in observed}), 1)
         self.assertEqual(observed[-1].center, (225, 100))
         self.assertEqual(observed[-1].confidence, 0.11)
 
     def test_short_loss_returns_no_fabricated_detection_and_rejoins(self):
         self.tracker.select([ball(100)], 0)
-        first = self.tracker.select([ball(110)], 1 / 30)
+        first = self.selected([ball(110)], 1 / 30)
         self.assertIsNone(self.tracker.select([], 2 / 30))
         self.assertIsNone(self.tracker.select([], 3 / 30))
-        last = self.tracker.select([ball(140)], 4 / 30)
+        last = self.selected([ball(140)], 4 / 30)
         self.assertEqual(first.track_id, last.track_id)
         self.assertEqual(last.center, (140, 100))
 
     def test_long_loss_requires_confirmation_and_new_identity(self):
         self.tracker.select([ball(100)], 0)
-        first = self.tracker.select([ball(110)], 1 / 30)
+        first = self.selected([ball(110)], 1 / 30)
         self.assertIsNone(self.tracker.select([], 0.5))
         self.assertIsNone(self.tracker.select([ball(400)], 0.6))
-        last = self.tracker.select([ball(410)], 0.6 + 1 / 30)
+        last = self.selected([ball(410)], 0.6 + 1 / 30)
         self.assertNotEqual(first.track_id, last.track_id)
 
     def test_stationary_high_confidence_sign_cannot_block_acquisition(self):
@@ -48,21 +54,20 @@ class BallTrackerTests(unittest.TestCase):
         for i in range(10):
             self.assertIsNone(self.tracker.select([sign], i / 30))
         self.assertIsNone(self.tracker.select([sign, ball(100)], 10 / 30))
-        selected = self.tracker.select([sign, ball(110)], 11 / 30)
-        self.assertEqual(selected.center, (110, 100))
+        self.assertEqual(self.selected([sign, ball(110)], 11 / 30).center, (110, 100))
 
     def test_motion_wins_over_higher_confidence_distractor(self):
         self.tracker.select([ball(100)], 0)
         self.tracker.select([ball(120)], 1 / 30)
-        selected = self.tracker.select([ball(140), ball(110, confidence=0.99)], 2 / 30)
+        selected = self.selected([ball(140), ball(110, confidence=0.99)], 2 / 30)
         self.assertEqual(selected.center, (140, 100))
 
     def test_abrupt_reversal_keeps_identity(self):
         self.tracker.select([ball(100)], 0)
-        before = self.tracker.select([ball(130)], 1 / 30)
-        after = self.tracker.select([ball(100)], 2 / 30)
+        before = self.selected([ball(130)], 1 / 30)
+        after = self.selected([ball(100)], 2 / 30)
         self.assertEqual(before.track_id, after.track_id)
-        self.assertEqual(self.tracker.select([ball(70)], 3 / 30).track_id, before.track_id)
+        self.assertEqual(self.selected([ball(70)], 3 / 30).track_id, before.track_id)
 
     def test_impossible_jump_and_invalid_boxes_rejected(self):
         self.tracker.select([ball(100)], 0)
@@ -103,7 +108,7 @@ class BallTrackerTests(unittest.TestCase):
         self.assertTrue(all(s is None for s in selected[31:]))
         # A moving ball elsewhere is still acquired while the leaf is suppressed.
         self.assertIsNone(self.tracker.select([leaf(90), ball(100)], 90 / 30))
-        self.assertEqual(self.tracker.select([leaf(91), ball(115)], 91 / 30).center, (115, 100))
+        self.assertEqual(self.selected([leaf(91), ball(115)], 91 / 30).center, (115, 100))
 
     def test_ball_crossing_same_spot_twice_is_not_suppressed(self):
         # Out and back along the same line, 1.5 s apart: each spot is seen at most twice.

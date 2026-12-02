@@ -93,14 +93,21 @@ def literal(text):
     return (f'"{text}"', f"`{text}`", f">{text}<", f">{text}\n")
 
 
+def first_group(pattern: str, text: str, flags: int = 0) -> str:
+    """The first capture group of a pattern the source must contain."""
+    match = re.search(pattern, text, flags)
+    assert match is not None, f"no match for {pattern!r}"
+    return match.group(1)
+
+
 class DesignParityTests(unittest.TestCase):
     def test_web_and_iphone_colours_match_in_light_and_dark(self):
         css_text, theme = (WEB / "app.css").read_text(), THEME.read_text()
         hexes = r"--([\w-]+):\s*#([0-9a-fA-F]{6})\b"
-        light = dict(re.findall(hexes, re.search(r":root\s*\{(.*?)\}", css_text, re.S).group(1)))
+        light = dict(re.findall(hexes, first_group(r":root\s*\{(.*?)\}", css_text, re.DOTALL)))
         # :root.dark overrides what changes; the accent, video and brand panel stay.
         dark = light | dict(
-            re.findall(hexes, re.search(r":root\.dark\s*\{(.*?)\}", css_text, re.S).group(1))
+            re.findall(hexes, first_group(r":root\.dark\s*\{(.*?)\}", css_text, re.DOTALL))
         )
         fixed = r"static let (\w+) = Color\(hex: 0x([0-9A-Fa-f]{6})\)"
         themed = r"static let (\w+) = Color\(light: 0x([0-9A-Fa-f]{6}), dark: 0x([0-9A-Fa-f]{6})\)"
@@ -119,8 +126,8 @@ class DesignParityTests(unittest.TestCase):
         )
 
     def test_card_radius_matches(self):
-        css = re.search(r"--radius:\s*(\d+)px", (WEB / "app.css").read_text()).group(1)
-        swift = re.search(r"static let card: CGFloat = (\d+)", THEME.read_text()).group(1)
+        css = first_group(r"--radius:\s*(\d+)px", (WEB / "app.css").read_text())
+        swift = first_group(r"static let card: CGFloat = (\d+)", THEME.read_text())
         self.assertEqual(css, swift)
 
     def assertShipped(self, text, source, where):

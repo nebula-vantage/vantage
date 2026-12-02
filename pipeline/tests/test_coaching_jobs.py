@@ -88,7 +88,7 @@ class AnalysisJobsTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         self.source = self.root / "clip.mp4"
-        writer = cv2.VideoWriter(str(self.source), cv2.VideoWriter_fourcc(*"mp4v"), 6, (180, 120))
+        writer = cv2.VideoWriter(str(self.source), cv2.VideoWriter.fourcc(*"mp4v"), 6, (180, 120))
         self.assertTrue(writer.isOpened())
         for i in range(12):
             frame = np.full((120, 180, 3), 50, np.uint8)
@@ -128,7 +128,7 @@ class AnalysisJobsTests(unittest.TestCase):
             if result["status"] in statuses:
                 return result
             time.sleep(0.02)
-        self.fail(f"Job did not reach {statuses}: {self.jobs.get(identity)}")
+        raise self.failureException(f"Job did not reach {statuses}: {self.jobs.get(identity)}")
 
     def calibrated(self, name="Weekend match.mp4"):
         upload = self.upload(name)
@@ -192,8 +192,8 @@ class AnalysisJobsTests(unittest.TestCase):
         self.assertEqual(len(runs), 1)
         result = runs[0]
         thumbnail = cv2.imread(str(result / "thumbnail.png"))
-        self.assertIsNotNone(
-            thumbnail, "Completed games retain a library thumbnail after upload cleanup"
+        assert thumbnail is not None, (
+            "Completed games retain a library thumbnail after upload cleanup"
         )
         self.assertLessEqual(max(thumbnail.shape[:2]), 640)
         self.assertEqual(done["session_id"], hashlib.sha256(result.name.encode()).hexdigest()[:20])

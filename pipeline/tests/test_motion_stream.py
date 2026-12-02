@@ -32,8 +32,11 @@ class MotionStreamTests(unittest.TestCase):
         self.cfg["motion"]["player_min_step_m"] = 0
         for fps in (30, 120):
             motion = MotionStream(self.h, 640, 360, fps, self.cfg)
-            for i in range(fps + 1):
-                row = motion.update(FrameRecord(i, i / fps, players=[player(100 + 200 * i / fps)]))
+            rows = [
+                motion.update(FrameRecord(i, i / fps, players=[player(100 + 200 * i / fps)]))
+                for i in range(fps + 1)
+            ]
+            row = rows[-1]
             self.assertAlmostEqual(row["players"][0]["observed_distance_m"], 2, places=5)
             self.assertAlmostEqual(row["players"][0]["projected_speed_m_s"], 2, places=5)
             self.assertAlmostEqual(
@@ -57,9 +60,11 @@ class MotionStreamTests(unittest.TestCase):
         self.assertEqual(row["players"][0]["observed_distance_m"], 0)
 
     def test_stationary_jitter_does_not_accumulate_metres(self):
-        for i in range(100):
-            row = self.motion.update(FrameRecord(i, i / 30, players=[player(100 + i % 2)]))
-        self.assertEqual(row["players"][0]["observed_distance_m"], 0)
+        rows = [
+            self.motion.update(FrameRecord(i, i / 30, players=[player(100 + i % 2)]))
+            for i in range(100)
+        ]
+        self.assertEqual(rows[-1]["players"][0]["observed_distance_m"], 0)
 
     def test_clipped_footpoint_and_unstable_projection_are_unavailable(self):
         row = self.motion.update(FrameRecord(0, 0, players=[player(100, y=360)]))
@@ -82,10 +87,13 @@ class MotionStreamTests(unittest.TestCase):
 
     def test_hit_requires_observed_turn_near_paddle_and_is_not_confirmed(self):
         paddle = Detection((116, 96, 124, 104), 0.8, None, 38)
-        for i, x in enumerate((100, 120, 100)):
-            row = self.motion.update(
+        rows = [
+            self.motion.update(
                 FrameRecord(i, i / 30, ball=ball(x), paddles=[paddle] if i == 1 else [])
             )
+            for i, x in enumerate((100, 120, 100))
+        ]
+        row = rows[-1]
         self.assertEqual(row["hit_candidate_count"], 1)
         event = row["hit_candidates"][0]
         self.assertEqual(event["frame_index"], 1)
@@ -102,6 +110,8 @@ class MotionStreamTests(unittest.TestCase):
             ((100, 120, 140), [Detection((115, 90, 125, 110), 0.8, None, 38)]),
         ):
             motion = MotionStream(self.h, 640, 360, 30, self.cfg)
-            for i, x in enumerate(positions):
-                row = motion.update(FrameRecord(i, i / 30, ball=ball(x), paddles=paddles))
-            self.assertEqual(row["hit_candidate_count"], 0)
+            rows = [
+                motion.update(FrameRecord(i, i / 30, ball=ball(x), paddles=paddles))
+                for i, x in enumerate(positions)
+            ]
+            self.assertEqual(rows[-1]["hit_candidate_count"], 0)
