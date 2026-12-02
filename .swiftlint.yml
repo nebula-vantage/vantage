@@ -1,0 +1,43 @@
+# SwiftLint for the iPhone app, VantageKit and the Swift tools. CI runs `swiftlint lint --strict`
+# from the repository root, so any violation fails the build.
+swiftlint_version: 0.65.1
+
+included:
+  - ios
+  - tools/coreml
+excluded:
+  - ios/VantageKit/.build
+
+opt_in_rules:
+  - accessibility_label_for_image
+  - accessibility_trait_for_button
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - contains_over_first_not_nil
+  - contains_over_range_nil_comparison
+  - discarded_notification_center_observer
+  - discouraged_optional_boolean
+  - empty_collection_literal
+  - empty_count
+  - empty_string
+  - empty_xctest_method
+  - fatal_error_message
+  - first_where
+  - flatmap_over_map_reduce
+  - identical_operands
+  - last_where
+  - legacy_multiple
+  - legacy_objc_type
+  - legacy_uigraphics_function
+  - overridden_super_call
+  - private_swiftui_state
+  - prohibited_super_call
+  - redundant_nil_coalescing
+  - sorted_first_last
+  - toggle_bool
+  - unhandled_throwing_task
+  - unowned_variable_capture
+  - weak_delegate
+
+disabled_rules:
+  - todo
