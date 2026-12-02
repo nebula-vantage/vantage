@@ -95,7 +95,12 @@ jobs:
             app_version: "0.0.0", build: "1", os_version: "iOS 26.1", device: "iPhone18,1",
             env: "testflight"}]}')
 
+          # Production's volume already holds a database that earlier images wrote as root.
+          docker run --rm --entrypoint sh --volume vantage-rollout-data:/data vantage-dashboard:ci \
+            -c 'touch /data/rollout.db && chown root:root /data /data/rollout.db'
           start
+          uid=$(docker top vantage-dashboard -eo uid,comm | awk '$2 == "node" { print $1 }')
+          [[ $uid == 1000 ]] || fail "The server runs as uid '${uid:-unknown}', not node (1000)."
           curl --fail --silent --show-error "$base/login" | cmp - public/login.html ||
             fail "/login is not public/login.html."
           [[ $(status "$base/") == 303 ]] || fail "The dashboard opened without a password."
