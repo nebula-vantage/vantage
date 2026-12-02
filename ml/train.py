@@ -66,8 +66,9 @@ def main():
 
     run = project / args.name
     data_manifest = Path(args.data).parent / "manifest.json"
+    # Outside a git checkout the manifest records an empty commit instead of failing.
     commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False
     ).stdout.strip()
     manifest = {
         "base_weights": str(args.weights),

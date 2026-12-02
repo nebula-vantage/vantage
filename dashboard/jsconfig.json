@@ -1,0 +1,18 @@
+{
+  // The rollout server, its script and its tests, type-checked from their JSDoc as the Node 24
+  // ES modules they are: `npm run typecheck` at the repository root. The page's own scripts
+  // (public/) run in browsers and are checked by the root jsconfig.json.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "es2024",
+    "lib": ["es2024"],
+    "module": "nodenext",
+    "types": ["node"],
+    // Type-check our files, not the JavaScript of packages they reach (punycode, via Node's types).
+    "maxNodeModuleJsDepth": 0
+  },
+  "include": ["*.mjs", "scripts/*.mjs", "test/*.mjs"]
+}

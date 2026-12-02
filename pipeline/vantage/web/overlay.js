@@ -10,7 +10,31 @@
 // so the drawing changes with the picture while playing at any speed, paused, or after a seek.
 // Browsers without it fall back to the playback clock, which is often a frame off while playing.
 (() => {
+  /**
+   * The overlay document from /api/sessions/<id>/overlay (vantage/live_overlay.py's
+   * overlay_data), in video pixels.
+   * @typedef {[number, number, number]} Rgb
+   * @typedef {{ time_s: number, call: string, center: number[], label: string, label_at: number[], label_width: number }} BounceCall
+   * @typedef {object} OverlayData
+   * @property {number} version
+   * @property {number} width
+   * @property {number} height
+   * @property {number} fps
+   * @property {number} frame_count
+   * @property {{ colors: { player: Rgb, ball: Rgb, estimated: Rgb, in: Rgb, out: Rgb }, stroke: number, point_radius: number, bounce_radius: number, trail_length: number, trail_min_alpha: number, marker_duration_s: number }} style
+   * @property {number[][]} players each frame's player boxes, flattened four numbers a box
+   * @property {(number[] | null)[]} balls each frame's ball box, if any
+   * @property {(number[] | null)[]} trail each frame's ball point: x, y, 1 if observed, segment
+   * @property {BounceCall[]} bounces
+   * @typedef {{ kind: "rect", role: string, box: number[], color: number[], width: number }
+   *   | { kind: "circle", role: string, center: number[], radius: number, color: number[], fill: boolean, width: number }
+   *   | { kind: "line", role: string, from: number[], to: number[], color: number[], width: number }
+   *   | { kind: "text", role: string, at: number[], text: string, textWidth: number, color: number[], width?: number }} Command
+   * @typedef {{ x: number, y: number, width: number, height: number }} Rect
+   */
+
   // Python's round(), which takes halves to the even neighbour: the renderer's sizes and colours.
+  /** @param {number} value */
   function pyRound(value) {
     const floor = Math.floor(value);
     const fraction = value - floor;
@@ -20,6 +44,7 @@
 
   // The analyzed frame on screen at `seconds`: frame i shows from i / fps. A hundredth of a frame
   // of slack absorbs microsecond rounding in the times browsers report. -1 outside the analysis.
+  /** @param {OverlayData | null} data @param {number} seconds */
   function frameAt(data, seconds) {
     if (!data || !Number.isFinite(seconds) || seconds < 0) return -1;
     const index = Math.floor(seconds * data.fps + 0.01);
@@ -28,6 +53,7 @@
 
   // The ball's trail at `index`, oldest first: the last trail_length positions of its current
   // stretch, consecutive frames of one trajectory segment, as Overlay.trail keeps them.
+  /** @param {OverlayData} data @param {number} index @returns {number[][]} */
   function trailAt(data, index) {
     const current = data.trail[index];
     if (!current) return [];
@@ -41,6 +67,7 @@
   }
 
   // Bounce calls shown at frame `index`: each for marker_duration_s from its own frame.
+  /** @param {OverlayData} data @param {number} index */
   function bouncesAt(data, index) {
     const time = index / data.fps;
     return data.bounces.filter(
@@ -49,13 +76,16 @@
   }
 
   // A colour dimmed toward black, as the renderer fades the trail's older points.
+  /** @param {number[]} color @param {number} alpha */
   function faded(color, alpha) {
     return color.map((channel) => pyRound(channel * alpha));
   }
 
   // Frame `index`'s drawing, in video pixels and in Overlay.draw's order: player boxes, the ball's
   // box, the trail (observed points filled and joined, estimated ones hollow), then bounce calls.
+  /** @param {OverlayData} data @param {number} index */
   function commands(data, index) {
+    /** @type {Command[]} */
     const out = [];
     if (index < 0 || index >= data.frame_count) return out;
     const { colors, stroke } = data.style;
@@ -90,6 +120,7 @@
 
   // Where a video of videoWidth x videoHeight shows inside a box of width x height with
   // object-fit: contain (a <video>'s default): centred, with bars on two sides.
+  /** @param {number} width @param {number} height @param {number} videoWidth @param {number} videoHeight @returns {Rect | null} */
   function contentRect(width, height, videoWidth, videoHeight) {
     if (!(width > 0 && height > 0 && videoWidth > 0 && videoHeight > 0)) return null;
     const scale = Math.min(width / videoWidth, height / videoHeight);
@@ -106,11 +137,12 @@
 
   // Draws one frame's commands onto a 2D context whose units are CSS pixels; `rect` is where the
   // picture sits (contentRect) and `data.width` its width in video pixels.
+  /** @param {CanvasRenderingContext2D} ctx @param {OverlayData} data @param {Command[]} list @param {Rect} rect */
   function paint(ctx, data, list, rect) {
     const k = rect.width / data.width;
-    const x = (value) => rect.x + (value + 0.5) * k;
-    const y = (value) => rect.y + (value + 0.5) * k;
-    const rgb = (color) => `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
+    const x = (/** @type {number} */ value) => rect.x + (value + 0.5) * k;
+    const y = (/** @type {number} */ value) => rect.y + (value + 0.5) * k;
+    const rgb = (/** @type {number[]} */ color) => `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
     ctx.lineJoin = "miter";
     for (const item of list) {
       const color = rgb(item.color);
@@ -153,7 +185,12 @@
 
   // --- On the page: the game video, its canvas and the full-screen button -------------------
 
+  /**
+   * @param {HTMLVideoElement} video @param {HTMLCanvasElement} canvas
+   * @param {HTMLElement} stage @param {HTMLButtonElement} fullscreenButton
+   */
   function attach(video, canvas, stage, fullscreenButton) {
+    /** @type {{ url: string | null, data: OverlayData | null, generation: number, frameHandle: number, rafHandle: number, drawn: string, presented: number | null, presentedClock: number | null }} */
     const overlay = {
       url: null,
       data: null,
@@ -180,11 +217,13 @@
     }
 
     // A video whose shape isn't the analysis's isn't the analyzed recording: draw nothing on it.
+    /** @param {OverlayData} data */
     function matches(data) {
       if (!video.videoWidth || !video.videoHeight) return false;
       return Math.abs(video.videoWidth / video.videoHeight - data.width / data.height) < 0.01;
     }
 
+    /** @param {number} seconds */
     function draw(seconds) {
       const data = overlay.data;
       const { width, height, dpr } = size();
@@ -195,15 +234,17 @@
       // The analyzed frame drawn, for checking the sync against the picture (-1: none).
       canvas.dataset.frame = String(index);
       const ctx = canvas.getContext("2d");
+      if (!ctx) return;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (index < 0) return;
+      if (index < 0 || !data) return;
       const rect = contentRect(width, height, video.videoWidth, video.videoHeight);
       if (!rect) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       paint(ctx, data, commands(data, index), rect);
     }
 
+    /** @param {DOMHighResTimeStamp} _now @param {VideoFrameCallbackMetadata} metadata */
     function onFrame(_now, metadata) {
       overlay.frameHandle = 0;
       overlay.presented = metadata.mediaTime;
@@ -243,8 +284,9 @@
       if (!followsFrames) draw(video.currentTime);
       else if (video.paused || video.ended) {
         const frame = 0.5 / (overlay.data?.fps || 30);
-        const current = overlay.presented !== null && Math.abs(video.currentTime - overlay.presentedClock) < frame;
-        draw(current ? overlay.presented : video.currentTime);
+        const { presented, presentedClock } = overlay;
+        const current = presented !== null && presentedClock !== null && Math.abs(video.currentTime - presentedClock) < frame;
+        draw(current ? presented : video.currentTime);
       }
       follow();
     }
@@ -259,6 +301,7 @@
       canvas.hidden = true;
     }
 
+    /** @param {string | null} url */
     async function show(url) {
       // This game's overlay, drawn or on its way: nothing to ask for again.
       if (url && url === overlay.url) return redraw();
@@ -298,15 +341,16 @@
 
     // Full screen shows the stage, so the overlay comes along: the video element alone would go
     // full screen without it. The iPhone, which only puts a video full screen, keeps its own.
-    const element = (doc) => doc.fullscreenElement || doc.webkitFullscreenElement || null;
+    const element = (/** @type {Document} */ doc) => doc.fullscreenElement || doc.webkitFullscreenElement || null;
     const canFullscreen = Boolean(stage.requestFullscreen || stage.webkitRequestFullscreen);
     fullscreenButton.hidden = !canFullscreen;
     // With this button there, the browser's own (disabled by controlslist) is hidden.
     stage.classList.toggle("has-fullscreen", canFullscreen);
     // Either may be refused (a browser setting, a page in a frame): the video stays as it is.
+    /** @param {Element | Document} target @param {(() => unknown) | undefined} method */
     function change(target, method) {
       try {
-        Promise.resolve(method.call(target)).catch(() => {});
+        if (method) Promise.resolve(method.call(target)).catch(() => {});
       } catch {
         // As above.
       }
@@ -368,7 +412,13 @@
     const parts = ["session-video", "video-overlay", "video-stage", "video-fullscreen"].map((id) =>
       document.getElementById(id),
     );
-    if (parts.every(Boolean)) Object.assign(api, attach(...parts));
+    const [video, canvas, stage, button] = parts;
+    if (video && canvas && stage && button) {
+      Object.assign(api, attach(
+        /** @type {HTMLVideoElement} */ (video), /** @type {HTMLCanvasElement} */ (canvas), stage,
+        /** @type {HTMLButtonElement} */ (button),
+      ));
+    }
   }
   globalThis.VantageOverlay = Object.freeze(api);
 })();

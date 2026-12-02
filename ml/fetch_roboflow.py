@@ -25,7 +25,7 @@ import time
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -70,9 +70,17 @@ def parse_id(dataset_id):
     return parts[0], parts[1], int(parts[2])
 
 
+def https_only(url):
+    """The URL itself if it is https; refuses e.g. a file: link in an API response."""
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise ValueError(f"Refusing a non-HTTPS URL: {url}")
+    return url
+
+
 def get_json(url, api_key):
     query = urllib.parse.urlencode({"api_key": api_key})
-    with urllib.request.urlopen(f"{url}?{query}", timeout=60) as response:
+    request = f"{https_only(url)}?{query}"
+    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 - https_only()
         return json.load(response)
 
 
@@ -115,7 +123,7 @@ def download_dataset(link, destination, entry):
         staged.mkdir()
         archive_path = Path(temporary) / "export.zip"
         with (
-            urllib.request.urlopen(link, timeout=600) as response,
+            urllib.request.urlopen(https_only(link), timeout=600) as response,  # noqa: S310 - https_only()
             archive_path.open("wb") as stream,
         ):
             shutil.copyfileobj(response, stream, 1024 * 1024)
@@ -183,7 +191,7 @@ def main():
         "images": info.get("images"),
         "classes": classes,
         "format": args.format,
-        "retrieved": datetime.now(timezone.utc).isoformat(),
+        "retrieved": datetime.now(UTC).isoformat(),
     }
     download_dataset(link, destination, entry)
     append_attribution(entry)

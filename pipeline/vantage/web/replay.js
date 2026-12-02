@@ -5,6 +5,74 @@
 // angle, with a match timeline and positioning measured from the player you pick.
 // Plain Canvas 2D keeps the app free of libraries and build steps.
 (() => {
+  /**
+   * The replay document from /api/sessions/<id>/replay and /api/demo/replay (vantage/replay.py's
+   * build_replay and demo_replay). Positions are court metres: x across from the near-left corner,
+   * y along the court from the near baseline, z up.
+   * @typedef {number[]} Vec2 [x, y]
+   * @typedef {number[]} Vec3 [x, y, z]; also a point in camera space (toCamera) or on screen (toScreen)
+   * @typedef {"near" | "far"} Side
+   * @typedef {{ width_m: number, length_m: number, net_y_m: number, kitchen_depth_m: number,
+   *   net_post_height_m: number, net_center_height_m: number }} Court
+   * @typedef {{ position_m: Vec3, forward: Vec3, up: Vec3, vertical_fov_deg: number, aspect: number,
+   *   focal_estimated: boolean, corner_error_px: number }} RecordedCamera
+   * @typedef {{ id: string, side: Side, label: string, height_m: number, coverage: number,
+   *   distance_m: number, samples: (Vec2 | null)[] }} ReplayPlayer
+   *   samples: where the player stood, player_rate_hz times a second; null where unseen
+   * @typedef {{ t0: number, t1: number, p0: Vec3, v0: Vec3, quality: string, observations?: number,
+   *   rms_px?: number }} BallPiece
+   *   gravity-only flight from p0 at t0; quality is fitted, approximate, bridged or synthetic
+   * @typedef {{ type: "bounce", time_s: number, court_m: Vec2, call: string | null, near_line: boolean }
+   *   | { type: "net_crossing", time_s: number }
+   *   | { type: "hit", time_s: number, player: string | null }} ReplayEvent
+   *   a bounce's call is IN or OUT, if the analysis made one; a hit's player is an id, if known
+   * @typedef {{ id: number, start_s: number, end_s: number, shots: number }} Rally
+   * @typedef {object} ReplayData
+   * @property {number} version
+   * @property {string} measurement_type
+   * @property {boolean} synthetic
+   * @property {Court} court
+   * @property {number} gravity_m_s2
+   * @property {{ fps: number, duration_s: number, width: number, height: number }} video
+   * @property {Rally[]} rallies
+   * @property {RecordedCamera} camera
+   * @property {ReplayPlayer[]} players
+   * @property {number} player_rate_hz
+   * @property {BallPiece[]} ball
+   * @property {ReplayEvent[]} events in time order
+   * @property {{ ball_observations_used: number, ball_fitted_s: number, ball_approximate_s: number,
+   *   ball_bridged_s: number, ball_time_fraction: number, player_count: number, warnings: string[] }} quality
+   */
+  /**
+   * The document as prepare() keeps it: ball pieces in time order, each player with their partner
+   * (the other player on their side, if any), and the duration, gravity and sample rate to hand.
+   * @typedef {ReplayPlayer & { partner: MatchPlayer | null }} MatchPlayer
+   * @typedef {Omit<ReplayData, "players"> & { players: MatchPlayer[], duration: number, gravity: number,
+   *   rate: number }} Match
+   * @typedef {{ position: Vec3, quality: string }} Ball the ball at one moment (ballAt)
+   * @typedef {"kitchen" | "transition" | "baseline"} ZoneKey
+   */
+  /**
+   * Cameras orbit `target`. Azimuth 0 looks from behind the near baseline and elevation is above
+   * the court: an Orbit holds both in radians, OrbitDegrees (the VIEWS presets and scripted
+   * control) in degrees. dist is in metres and fov, the vertical field of view, in degrees.
+   * @typedef {{ target: Vec3, az: number, el: number, dist: number, fov: number }} Orbit
+   * @typedef {{ target: Vec3, az: number, el: number, dist: number, fov: number }} OrbitDegrees
+   * @typedef {OrbitDegrees & { name: string }} ViewPreset
+   * @typedef {{ eye: Vec3, forward: Vec3, right: Vec3, up: Vec3, focal: number, cx: number, cy: number,
+   *   width: number, height: number }} View
+   *   a camera's projection onto the canvas (makeView), in CSS pixels
+   * @typedef {{ x1: number, y1: number, x2: number, y2: number }} Box a rectangle on the canvas, in CSS pixels
+   * @typedef {{ text: string, x: number, y: number, background: string, color: string, priority: number }} Label
+   *   a chip queued for drawLabels: priority 0 is YOU, 1 a player's name, 2 a measurement
+   * @typedef {{ player: MatchPlayer, position: Vec2 }} Placed a player where they stand this frame
+   * @typedef {{ kind: "player", player: MatchPlayer, position: Vec2, depth: number, y: number }
+   *   | { kind: "ball", ball: Ball, depth: number, y: number }} Drawn
+   *   a figure render() draws in painter's order
+   * @typedef {{ box: Box, player: MatchPlayer, isYou: boolean }} Hit a player's figure as drawn, for clicks
+   */
+
+  /** Looks up an element of index.html; each caller knows its kind. @param {string} id @returns {any} */
   const $ = (id) => document.getElementById(id);
   const DEG = Math.PI / 180;
   const NEAR = 0.15;
@@ -35,6 +103,7 @@
   // The views below are framed for a 16:10 canvas. A narrower one (a phone held upright) keeps
   // that framing's width rather than its height, so the court isn't cut off at the sides.
   const DESIGN_ASPECT = 16 / 10;
+  /** @type {Record<string, ViewPreset>} */
   const VIEWS = {
     angle: { name: "Angled", az: -38, el: 30, dist: 17, fov: 40, target: [3.05, 6.2, 0] },
     // Overhead lays the court across the wide stage, near baseline on the left. Sideline sits
@@ -48,6 +117,50 @@
     baseline: "Baseline",
   };
 
+  /**
+   * The replay's state: the open game and its data, playback, the camera, and input under way.
+   * @typedef {{ id: string, video_url?: string | null, is_temporary?: boolean }} ReplaySession
+   *   the open game as app.js passes it to sync(): only what the replay reads
+   * @typedef {{ from: Orbit, to: Orbit, start: number, duration: number }} Transition
+   *   a camera move under way; start and duration in now()'s milliseconds
+   * @typedef {{ x: number, y: number, moved: number, pan: boolean, pinch: number }} Drag
+   *   a drag on the canvas: where the pointer was last, how far it has moved, the pinch's span
+   * @typedef {object} ReplayState
+   * @property {string | null} sessionId
+   * @property {ReplaySession | null} session
+   * @property {Match | null} data the open game's replay, once loaded
+   * @property {boolean} loading
+   * @property {boolean} scrubbing while the slider is being dragged
+   * @property {number} startAt where a replay still loading opens, in seconds
+   * @property {string} error
+   * @property {boolean} active whether the replay is showing
+   * @property {number} generation bumped by each load and game change, so a superseded load is dropped
+   * @property {number} time in seconds
+   * @property {boolean} playing
+   * @property {number} speed
+   * @property {string} view angle, top or side (VIEWS), camera (the recording's), you or free
+   * @property {Orbit | null} camera
+   * @property {Transition | null} transition
+   * @property {{ az: number, el: number, zoom: number }} follow how you've turned and zoomed the camera behind you
+   * @property {string | null} you the id of the player you picked
+   * @property {Record<string, boolean>} show the layers drawn: ball, players, video (the inset), footage
+   * @property {number | null} frame the requested animation frame, if any
+   * @property {number} lastTick
+   * @property {number} frameDt
+   * @property {number | null} clock
+   * @property {Hit[]} hits
+   * @property {number[]} starts
+   * @property {Map<string, number>} facing each player's facing, in radians, by id
+   * @property {Map<number, { x: number, y: number }>} pointers the pointers down on the canvas, by id
+   * @property {Drag | null} drag
+   * @property {string} captionKey
+   * @property {string} coordinateKey
+   * @property {number} liveAt
+   * @property {{ width: number, height: number }} size
+   * @property {Vec3[] | null} dots the surround's dot grid, set with `data`
+   * @property {{ key: string, rects: Box[] }} [hud] what hudRects() measured last
+   */
+  /** @type {ReplayState} */
   const replay = {
     sessionId: null,
     session: null,
@@ -85,22 +198,31 @@
 
   // ---- Vectors and camera ---------------------------------------------------------------
 
+  /** @param {Vec3} a @param {Vec3} b @returns {Vec3} */
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  /** @param {Vec3} a @param {Vec3} b @returns {number} */
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** @param {Vec3} a @param {Vec3} b @returns {Vec3} */
   const cross = (a, b) => [
     a[1] * b[2] - a[2] * b[1],
     a[2] * b[0] - a[0] * b[2],
     a[0] * b[1] - a[1] * b[0],
   ];
+  /** @param {Vec3} a @returns {Vec3} */
   const unit = (a) => {
     const length = Math.hypot(a[0], a[1], a[2]) || 1;
     return [a[0] / length, a[1] / length, a[2] / length];
   };
+  /** @param {number} value @param {number} low @param {number} high @returns {number} */
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+  /** @param {number} t @returns {number} */
   const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+  /** @param {number} from @param {number} to @returns {number} */
   const angleDelta = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+  /** @returns {number} */
   const now = () => replay.clock ?? performance.now();
 
+  /** @param {OrbitDegrees} preset @returns {Orbit} */
   function orbit(preset) {
     return {
       target: [...preset.target],
@@ -112,6 +234,7 @@
   }
 
   // The recorded viewpoint as an orbit around the point where the camera looks at the court.
+  /** @param {RecordedCamera} camera @returns {Orbit} */
   function recordedOrbit(camera) {
     const eye = camera.position_m;
     const forward = unit(camera.forward);
@@ -131,6 +254,10 @@
   // `frameAspect` fits a whole frame of that aspect inside the canvas: the recorded frame in the
   // Original view, so the projection and the footage under it share one frame, and the other
   // views' 16:10 framing on a narrower canvas.
+  /**
+   * @param {Orbit} state @param {number} width @param {number} height
+   * @param {number | null} [frameAspect] @returns {View}
+   */
   function makeView(state, width, height, frameAspect = null) {
     const { target, az, el, dist } = state;
     const eye = [
@@ -146,22 +273,28 @@
     return { eye, forward, right, up, focal, cx: width / 2, cy: height / 2, width, height };
   }
 
+  /** @param {View} view @param {Vec3} p @returns {Vec3} */
   function toCamera(view, p) {
     const d = sub(p, view.eye);
     return [dot(d, view.right), dot(d, view.up), dot(d, view.forward)];
   }
+  /** @param {View} view @param {Vec3} c @returns {Vec3} */
   function toScreen(view, c) {
     return [view.cx + (c[0] * view.focal) / c[2], view.cy - (c[1] * view.focal) / c[2], c[2]];
   }
+  /** @param {View} view @param {Vec3} p @returns {Vec3 | null} */
   function project(view, p) {
     const c = toCamera(view, p);
     return c[2] > NEAR ? toScreen(view, c) : null;
   }
+  /** @param {Vec3} a @param {Vec3} b @returns {Vec3} */
   function nearCut(a, b) {
     const t = (NEAR - a[2]) / (b[2] - a[2]);
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, NEAR];
   }
+  /** @param {Vec3[]} points @returns {Vec3[]} */
   function clipPolygon(points) {
+    /** @type {Vec3[]} */
     const out = [];
     points.forEach((a, i) => {
       const b = points[(i + 1) % points.length];
@@ -173,9 +306,11 @@
 
   // ---- Replay data ----------------------------------------------------------------------
 
+  /** @param {ReplayData} data @returns {Match} */
   function prepare(data) {
     const ball = [...data.ball].sort((a, b) => a.t0 - b.t0);
-    const players = data.players.map((player) => ({ ...player }));
+    // Each copy gets its partner just below.
+    const players = /** @type {MatchPlayer[]} */ (data.players.map((player) => ({ ...player })));
     for (const player of players) {
       player.partner = players.find((p) => p !== player && p.side === player.side) || null;
     }
@@ -189,6 +324,7 @@
     };
   }
 
+  /** @param {Match} match @param {number} t @returns {Ball | null} */
   function ballAt(match, t) {
     const pieces = match.ball;
     let low = 0;
@@ -219,6 +355,7 @@
     return null;
   }
 
+  /** @param {Match} match @param {MatchPlayer} player @param {number} t @returns {Vec2 | null} */
   function playerAt(match, player, t) {
     const index = t * match.rate;
     const i = Math.floor(index);
@@ -231,6 +368,10 @@
     return a || b || null;
   }
 
+  /**
+   * @param {Court} court @param {Side} side @param {Vec2} position
+   * @returns {{ key: ZoneKey, label: string, behindKitchen: number }}
+   */
   function zoneOf(court, side, position) {
     const net = court.net_y_m;
     const fromNet = side === "near" ? net - position[1] : position[1] - net;
@@ -242,6 +383,10 @@
     return { key: "transition", label: "Transition zone", behindKitchen };
   }
 
+  /**
+   * @param {Match} match @param {MatchPlayer} player
+   * @returns {{ seen: number, coverage: number, distance: number, zones: Record<string, number>, spacing: number | null }}
+   */
   function summarize(match, player) {
     const dt = 1 / match.rate;
     const zones = { kitchen: 0, transition: 0, baseline: 0 };
@@ -275,6 +420,7 @@
 
   // ---- Drawing ----------------------------------------------------------------------------
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Vec3[]} points @returns {boolean} */
   function polygonPath(ctx, view, points) {
     const clipped = clipPolygon(points.map((p) => toCamera(view, p)));
     if (clipped.length < 3) return false;
@@ -288,6 +434,7 @@
     return true;
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Vec3[]} points @param {string} style */
   function fillPolygon(ctx, view, points, style) {
     if (polygonPath(ctx, view, points)) {
       ctx.fillStyle = style;
@@ -295,6 +442,7 @@
     }
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Vec3} a @param {Vec3} b */
   function line(ctx, view, a, b) {
     let ca = toCamera(view, a);
     let cb = toCamera(view, b);
@@ -307,6 +455,7 @@
     ctx.lineTo(x2, y2);
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {(Vec3 | null)[]} points */
   function polyline(ctx, view, points) {
     let open = false;
     for (const p of points) {
@@ -321,6 +470,7 @@
     }
   }
 
+  /** @param {Vec2} center @param {number} radius @param {number} [z] @param {number} [steps] @returns {Vec3[]} */
   function groundCircle(center, radius, z = 0.005, steps = 22) {
     return Array.from({ length: steps }, (_, i) => {
       const a = (i / steps) * Math.PI * 2;
@@ -328,12 +478,17 @@
     });
   }
 
+  /** @param {View} view @param {Vec3} point @returns {number} */
   function scaleAt(view, point) {
     const c = toCamera(view, point);
     return c[2] > NEAR ? view.focal / c[2] : 0;
   }
 
   // Text laid flat on the court: an affine map from the local projection of its baseline.
+  /**
+   * @param {CanvasRenderingContext2D} ctx @param {View} view @param {string} text @param {Vec3} origin
+   * @param {number} size @param {number} alpha
+   */
   function groundText(ctx, view, text, origin, size, alpha) {
     const o = project(view, origin);
     const x = project(view, [origin[0] + 1, origin[1], origin[2]]);
@@ -342,6 +497,7 @@
     // Draw the lettering whole or not at all: fragments under the chips or edges look broken.
     const half = text.length * size * 0.32;
     const ends = [-1, 1].map((side) => project(view, [origin[0] + side * half, origin[1], origin[2]]));
+    /** @param {Vec3 | null} p */
     const inside = (p) => p && p[0] > 40 && p[0] < view.width - 40 && p[1] > 110 && p[1] < view.height - 70;
     if (!ends.every(inside)) return;
     ctx.save();
@@ -359,11 +515,16 @@
     ctx.restore();
   }
 
+  /**
+   * @param {number} a @param {number} b @param {number} c @param {number} d @param {number} e @param {number} f
+   * @returns {[number, number, number, number, number, number]}
+   */
   function dprTransform(a, b, c, d, e, f) {
     const r = window.devicePixelRatio || 1;
     return [a * r, b * r, c * r, d * r, e * r, f * r];
   }
 
+  /** @param {Court} court @returns {Vec3[]} */
   function courtDots(court) {
     const dots = [];
     for (let x = -3; x <= court.width_m + 3; x += 0.45) {
@@ -372,6 +533,7 @@
     return dots;
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Court} court @param {boolean} footage */
   function drawCourt(ctx, view, court, footage) {
     const w = court.width_m;
     const l = court.length_m;
@@ -380,7 +542,8 @@
     if (!footage) {
       fillPolygon(ctx, view, [[-3, -4, 0], [w + 3, -4, 0], [w + 3, l + 4, 0], [-3, l + 4, 0]], COLORS.surround);
       ctx.fillStyle = "rgba(255,255,255,.06)";
-      for (const dot of replay.dots) {
+      // load() sets the dots along with the data render() needs before drawing anything.
+      for (const dot of /** @type {Vec3[]} */ (replay.dots)) {
         const s = project(view, dot);
         if (s && s[0] > -2 && s[1] > -2 && s[0] < view.width + 2 && s[1] < view.height + 2) {
           ctx.fillRect(s[0], s[1], 1.1, 1.1);
@@ -410,12 +573,14 @@
     }
   }
 
+  /** @param {Court} court @param {number} x @returns {number} */
   function netTop(court, x) {
     const half = court.width_m / 2 + 0.3048;
     const f = (x - court.width_m / 2) / half;
     return court.net_center_height_m + (court.net_post_height_m - court.net_center_height_m) * f * f;
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Court} court */
   function drawNet(ctx, view, court) {
     const y = court.net_y_m;
     const left = -0.3048;
@@ -450,6 +615,10 @@
     ctx.stroke();
   }
 
+  /**
+   * @param {Match} match @param {MatchPlayer} player @param {Vec2} position @param {Vec3 | undefined} ball
+   * @returns {number}
+   */
   function facingFor(match, player, position, ball) {
     const toward = ball && Math.hypot(ball[0] - position[0], ball[1] - position[1]) < 7
       ? Math.atan2(ball[1] - position[1], ball[0] - position[0])
@@ -464,6 +633,10 @@
     return next;
   }
 
+  /**
+   * @param {CanvasRenderingContext2D} ctx @param {View} view @param {Match} match @param {MatchPlayer} player
+   * @param {Vec2} position @param {number} facing @param {boolean} you @returns {Box | null}
+   */
   function drawPlayer(ctx, view, match, player, position, facing, you) {
     const [x, y] = position;
     const h = player.height_m;
@@ -489,7 +662,7 @@
     ctx.moveTo(hip[0], hip[1]);
     ctx.lineTo(chest[0], chest[1]);
     ctx.stroke();
-    if (ps.every(Boolean)) {
+    if (ps.every((p) => p !== null)) {
       ctx.lineWidth = Math.max(2, 0.075 * scale);
       ctx.beginPath();
       ctx.moveTo(ps[0][0], ps[0][1]);
@@ -510,8 +683,8 @@
     ctx.strokeStyle = you ? COLORS.you : COLORS.background;
     ctx.stroke();
     const foot = project(view, [x, y, 0]);
-    const xsAll = [hip[0], chest[0], head[0], foot?.[0] ?? hip[0], ...ps.filter(Boolean).map((p) => p[0])];
-    const ysAll = [hip[1], chest[1], head[1], foot?.[1] ?? hip[1], ...ps.filter(Boolean).map((p) => p[1])];
+    const xsAll = [hip[0], chest[0], head[0], foot?.[0] ?? hip[0], ...ps.filter((p) => p !== null).map((p) => p[0])];
+    const ysAll = [hip[1], chest[1], head[1], foot?.[1] ?? hip[1], ...ps.filter((p) => p !== null).map((p) => p[1])];
     const pad = Math.max(6, 0.12 * scale);
     return {
       x1: Math.min(...xsAll) - pad,
@@ -521,6 +694,7 @@
     };
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {Box} box @param {string} color */
   function drawBrackets(ctx, box, color) {
     const size = Math.min(10, (box.x2 - box.x1) / 3, (box.y2 - box.y1) / 3);
     ctx.beginPath();
@@ -541,7 +715,12 @@
   }
 
   // Labels are queued while drawing and placed last, nudged apart so none hide another.
+  /** @type {Label[]} */
   const labels = [];
+  /**
+   * @param {string} text @param {number} x @param {number} y @param {string} background @param {string} color
+   * @param {number} [priority]
+   */
   function chip(text, x, y, background, color, priority = 2) {
     labels.push({ text, x, y, background, color, priority });
   }
@@ -551,17 +730,23 @@
   // inward so a narrow (phone) stage never cuts one off. The stage's own overlays in `hud`
   // (the Original view inset, the rally caption, the camera readout) sit above the canvas, so
   // no label is ever placed under one: it's nudged up or down, else moved just beside it.
+  /**
+   * @param {CanvasRenderingContext2D} ctx @param {Box[]} [obstacles] @param {number} [stageWidth]
+   * @param {Box[]} [hud]
+   */
   function drawLabels(ctx, obstacles = [], stageWidth = Infinity, hud = []) {
     ctx.font = '500 11px "IBM Plex Mono", monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const placed = [...obstacles, ...hud];
     const placedLabels = [...hud];
+    /** @param {Box} r @param {Box[]} list */
     const hits = (r, list) => list.some((q) => r.x1 < q.x2 && r.x2 > q.x1 && r.y1 < q.y2 && r.y2 > q.y1);
     const offsets = [0, -21, 21, -42, 42, -63, 63];
     labels.sort((a, b) => a.priority - b.priority);
     for (const label of labels) {
       const width = ctx.measureText(label.text).width + 12;
+      /** @param {number} x */
       const inside = (x) => Math.max(width / 2 + 4, Math.min(x, stageWidth - width / 2 - 4));
       const home = inside(label.x);
       // Where the label belongs, nudged up or down; then, only if an overlay covers that column,
@@ -570,7 +755,7 @@
         q.y1 < label.y + 73 && q.y2 > label.y - 73);
       const xs = [home, ...over.flatMap((q) => [inside(q.x1 - width / 2), inside(q.x2 + width / 2)])];
       const spots = xs.flatMap((x) => offsets.map((dy) => [x, dy]));
-      const at = ([x, dy]) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
+      const at = (/** @type {number[]} */ [x, dy]) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
       let spot = spots.find((candidate) => !hits(at(candidate), placed));
       if (spot === undefined && label.priority > 1) continue;
       // Crowded (partners side by side on a small court): over a figure rather than over
@@ -594,6 +779,7 @@
   // pixels to spare), for drawLabels to keep clear of. They move only when an overlay's words,
   // its visibility or the stage's size change, so they're measured again only then rather than
   // forcing a layout every frame of playback.
+  /** @param {number} width @param {number} height @returns {Box[]} */
   function hudRects(width, height) {
     const key = [replay.captionKey, replay.coordinateKey, $("replay-inset").hidden,
       $("replay-stage").classList.contains("is-footage"), width, height].join("|");
@@ -616,6 +802,7 @@
     return rects;
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Ball} ball */
   function drawBall(ctx, view, ball) {
     const p = project(view, ball.position);
     if (!p) return;
@@ -647,9 +834,11 @@
 
   // Continuous runs keep the dash pattern intact; runs split where the ball is missing,
   // where its estimate changes kind, and at age steps so older flight fades out.
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Match} match @param {number} t */
   function drawTrail(ctx, view, match, t) {
     const step = 1 / 60;
     const start = Math.max(0, t - TRAIL_S);
+    /** @type {Vec3[]} */
     let run = [];
     let style = "";
     const flush = () => {
@@ -686,6 +875,7 @@
     ctx.setLineDash([]);
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {View} view @param {Match} match @param {number} t */
   function drawBounces(ctx, view, match, t) {
     for (const event of match.events) {
       if (event.type !== "bounce" || event.time_s > t || event.time_s < t - 6) continue;
@@ -707,6 +897,10 @@
     ctx.globalAlpha = 1;
   }
 
+  /**
+   * @param {CanvasRenderingContext2D} ctx @param {View} view @param {Match} match @param {MatchPlayer} you
+   * @param {Vec2} position @param {number} t
+   */
   function drawYouGuides(ctx, view, match, you, position, t) {
     const court = match.court;
     const trail = [];
@@ -758,6 +952,10 @@
     }
   }
 
+  /**
+   * @param {CanvasRenderingContext2D} ctx @param {View} view @param {HTMLVideoElement} video
+   * @param {RecordedCamera} camera
+   */
   function drawFootage(ctx, view, video, camera) {
     if (video.readyState < 2) return;
     // The whole recorded frame, centred: the same frame makeView fitted the projection to.
@@ -770,6 +968,7 @@
 
   function render() {
     replay.frame = null;
+    /** @type {HTMLCanvasElement | null} */
     const canvas = $("replay-canvas");
     const match = replay.data;
     if (!canvas || !match || !replay.active) return;
@@ -781,12 +980,14 @@
     const pixels = [Math.round(width * dpr), Math.round(height * dpr)];
     if (canvas.width !== pixels[0] || canvas.height !== pixels[1]) [canvas.width, canvas.height] = pixels;
     const ctx = canvas.getContext("2d");
+    if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = COLORS.background;
     ctx.fillRect(0, 0, width, height);
     const state = currentCamera();
     const view = makeView(state, width, height, replay.view === "camera" ? match.camera.aspect : DESIGN_ASPECT);
     const t = replay.time;
+    /** @type {HTMLVideoElement} */
     const video = $("replay-video");
     const footage = replay.show.footage && replay.view === "camera" && videoReady();
     if (footage) drawFootage(ctx, view, video, match.camera);
@@ -794,10 +995,11 @@
     drawBounces(ctx, view, match, t);
 
     const ball = ballAt(match, t);
+    // The filter keeps the players with a position.
     const players = replay.show.players
-      ? match.players
+      ? /** @type {Placed[]} */ (match.players
         .map((player) => ({ player, position: playerAt(match, player, t) }))
-        .filter((entry) => entry.position)
+        .filter((entry) => entry.position))
       : [];
     const you = players.find((entry) => entry.player.id === replay.you);
     if (you) drawYouGuides(ctx, view, match, you.player, you.position, t);
@@ -832,6 +1034,7 @@
     // Painter's order: everything beyond the net from this viewpoint, the net, then the rest.
     const netY = match.court.net_y_m;
     const cameraSide = Math.sign(view.eye[1] - netY) || -1;
+    /** @type {Drawn[]} */
     const items = players.map((entry) => ({
       kind: "player",
       ...entry,
@@ -839,9 +1042,13 @@
       y: entry.position[1],
     }));
     if (ball) items.push({ kind: "ball", ball, depth: toCamera(view, ball.position)[2], y: ball.position[1] });
+    /** @param {Drawn} item */
     const beyond = (item) => Math.sign(item.y - netY) === -cameraSide;
+    /** @param {Drawn[]} list */
     const sorted = (list) => list.sort((a, b) => b.depth - a.depth);
+    /** @type {Hit[]} */
     const boxes = [];
+    /** @param {Drawn} item */
     const drawItem = (item) => {
       if (item.kind === "ball") {
         drawBall(ctx, view, item.ball);
@@ -886,6 +1093,7 @@
     updateOverlays(view, state, t, ball);
   }
 
+  /** @param {CanvasRenderingContext2D} ctx @param {number} width @param {number} height */
   function drawCrosshairs(ctx, width, height) {
     ctx.beginPath();
     for (const [x, y] of [[width * 0.085, height * 0.24], [width - 34, height - 64]]) {
@@ -901,6 +1109,16 @@
 
   // ---- Camera control -------------------------------------------------------------------
 
+  /**
+   * A view's own camera. Null only with `hold`, for the camera behind you while you're hidden;
+   * without it that view falls back to Angled, as a name without a preset does.
+   * @overload
+   * @param {string} name @param {false} [hold] @returns {Orbit}
+   *
+   * @overload
+   * @param {string} name @param {boolean} hold @returns {Orbit | null}
+   */
+  /** @param {string} name @param {boolean} [hold] */
   function baseCamera(name, hold = false) {
     const match = replay.data;
     if (name === "camera" && match) return recordedOrbit(match.camera);
@@ -922,6 +1140,7 @@
     return orbit(VIEWS[name] || VIEWS.angle);
   }
 
+  /** @returns {Orbit} */
   function currentCamera() {
     if (replay.view === "you") {
       // Hold the last framing while you're hidden instead of jumping to another view.
@@ -952,7 +1171,12 @@
     return replay.camera;
   }
 
+  /** @param {string} name @param {boolean} [animate] */
   function setView(name, animate = true) {
+    // The presets in VIEWS plus the recorded camera and behind-you views. An unknown name, which
+    // only a script could pass through VantageReplay.view, would otherwise make render() throw;
+    // toggle() ignores unknown names too.
+    if (name !== "camera" && name !== "you" && !Object.hasOwn(VIEWS, name)) return;
     if (name === "you" && !replay.you) return;
     replay.view = name;
     replay.follow = { az: 0, el: 0, zoom: 1 };
@@ -969,7 +1193,7 @@
   }
 
   function renderViewButtons() {
-    document.querySelectorAll("[data-replay-view]").forEach((button) => {
+    /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-replay-view]")).forEach((button) => {
       const name = button.dataset.replayView;
       button.setAttribute("aria-pressed", String(name === replay.view));
       if (name === "you") button.disabled = !replay.you;
@@ -977,6 +1201,7 @@
     });
   }
 
+  /** @param {number} dx @param {number} dy */
   function orbitBy(dx, dy) {
     if (replay.view === "you") {
       replay.follow.az -= dx * 0.008;
@@ -990,6 +1215,7 @@
     schedule();
   }
 
+  /** @param {number} dx @param {number} dy */
   function panBy(dx, dy) {
     if (replay.view === "you") return;
     const c = currentCamera();
@@ -1009,6 +1235,7 @@
     schedule();
   }
 
+  /** @param {number} factor */
   function zoomBy(factor) {
     if (replay.view === "you") {
       replay.follow.zoom = clamp(replay.follow.zoom * factor, 0.45, 3);
@@ -1030,19 +1257,24 @@
 
   // ---- Playback ---------------------------------------------------------------------------
 
+  /** @returns {boolean} */
   function videoReady() {
+    /** @type {HTMLVideoElement} */
     const video = $("replay-video");
     return Boolean(replay.session?.video_url) && video.readyState >= 2;
   }
 
+  /** @returns {boolean} */
   function videoInUse() {
     return Boolean(replay.session?.video_url) && (replay.show.video || (replay.show.footage && replay.view === "camera"));
   }
 
+  /** @param {number} t @param {{ fromVideo?: boolean }} [options] */
   function setTime(t, { fromVideo = false } = {}) {
     const match = replay.data;
     if (!match) return;
     replay.time = clamp(t, 0, match.duration);
+    /** @type {HTMLVideoElement} */
     const video = $("replay-video");
     if (!fromVideo && videoInUse() && video.readyState >= 1 && Math.abs(video.currentTime - replay.time) > 0.05) {
       video.currentTime = Math.min(replay.time, (video.duration || replay.time) - 0.001);
@@ -1050,11 +1282,13 @@
     schedule();
   }
 
+  /** @param {boolean} playing */
   function setPlaying(playing) {
     const match = replay.data;
     if (!match) return;
     if (playing && replay.time >= match.duration - 0.05) setTime(0);
     replay.playing = playing;
+    /** @type {HTMLVideoElement} */
     const video = $("replay-video");
     // A stepped recording seeks the video frame by frame instead of letting it play.
     if (videoInUse() && video.readyState >= 1 && replay.clock === null) {
@@ -1073,11 +1307,13 @@
     schedule();
   }
 
+  /** @param {DOMHighResTimeStamp} now */
   function tick(now) {
     const dt = Math.min(0.1, (now - replay.lastTick) / 1000);
     replay.lastTick = now;
     replay.frameDt = dt;
     if (replay.playing && replay.data) {
+      /** @type {HTMLVideoElement} */
       const video = $("replay-video");
       // While the recording plays, it is the clock, so the two views never drift apart.
       if (videoInUse() && !video.paused && !video.seeking && video.readyState >= 2) {
@@ -1104,6 +1340,7 @@
   }
 
   // Rallies when the analysis found them; otherwise bursts of tracked ball flight.
+  /** @param {Match} match @returns {number[]} */
   function exchanges(match) {
     if (match.rallies.length) return match.rallies.map((r) => r.start_s);
     const starts = [];
@@ -1117,6 +1354,7 @@
 
   // Where ‹ (-1) or › (1) goes from time t: just before the previous or next start, else back to
   // the beginning; null when there's nowhere to go, as at the end of a game's last rally.
+  /** @param {number} direction @param {number} t @returns {number | null} */
   function jumpTarget(direction, t) {
     const start = direction > 0
       ? replay.starts.find((s) => s > t + 0.6)
@@ -1125,6 +1363,7 @@
     return direction < 0 && t > 0 ? 0 : null;
   }
 
+  /** @param {number} direction */
   function jumpRally(direction) {
     if (!replay.data) return;
     const target = jumpTarget(direction, replay.time);
@@ -1133,16 +1372,20 @@
 
   // ---- DOM ------------------------------------------------------------------------------
 
+  /** @param {number} value seconds @returns {string} */
   function clock(value) {
     const seconds = Math.max(0, Math.floor(value));
     return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
   }
 
+  /** @param {View} view @param {Orbit} state @param {number} t @param {Ball | null} ball */
   function updateOverlays(view, state, t, ball) {
-    const match = replay.data;
+    // Only render() calls this, once there's data to draw.
+    const match = /** @type {Match} */ (replay.data);
+    /** @type {HTMLInputElement} */
     const progress = $("replay-progress");
     // A rally button with nowhere to go says so, and keeps focus (aria-disabled, not disabled).
-    for (const [id, direction] of [["replay-prev", -1], ["replay-next", 1]]) {
+    for (const [id, direction] of /** @type {[string, number][]} */ ([["replay-prev", -1], ["replay-next", 1]])) {
       const stuck = String(jumpTarget(direction, t) === null);
       if ($(id).getAttribute("aria-disabled") !== stuck) $(id).setAttribute("aria-disabled", stuck);
     }
@@ -1158,6 +1401,7 @@
     }
   }
 
+  /** @param {Orbit} state */
   function updateCoordinate(state) {
     const name = replay.view === "free" ? "FREE ORBIT" : (replay.view === "camera" ? "ORIGINAL CAMERA" : replay.view === "you" ? "BEHIND YOU" : VIEWS[replay.view].name.toUpperCase());
     const az = ((Math.round(state.az / DEG) % 360) + 360) % 360;
@@ -1169,6 +1413,7 @@
     }
   }
 
+  /** @param {Match} match @param {number} t @param {Ball | null} ball */
   function updateCaption(match, t, ball) {
     const caption = captionAt(match, t, ball);
     const key = caption || "";
@@ -1179,6 +1424,7 @@
     }
   }
 
+  /** @param {Match} match @param {number} t @param {Ball | null} ball @returns {string} */
   function captionAt(match, t, ball) {
     const recent = [...match.events].reverse().find((e) => e.time_s <= t && t - e.time_s <= CAPTION_S);
     if (recent) {
@@ -1200,6 +1446,7 @@
     return "";
   }
 
+  /** @param {string} label @param {string} value @param {string} [note] @returns {HTMLDivElement} */
   function stat(label, value, note) {
     const row = document.createElement("div");
     const term = document.createElement("dt");
@@ -1215,8 +1462,10 @@
     return row;
   }
 
+  /** @param {number} t @param {Ball | null} ball */
   function renderLive(t, ball) {
-    const match = replay.data;
+    // Only render() calls this (through updateOverlays), once there's data to draw.
+    const match = /** @type {Match} */ (replay.data);
     const live = $("replay-live");
     const player = match?.players.find((p) => p.id === replay.you);
     if (!player) {
@@ -1262,7 +1511,7 @@
     }
     const order = { near: 0, far: 1 };
     const players = [...match.players].sort((a, b) => order[a.side] - order[b.side] || a.label.localeCompare(b.label));
-    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.player : null;
+    const focused = list.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset.player : null;
     list.replaceChildren(
       ...players.map((player) => {
         const button = document.createElement("button");
@@ -1294,7 +1543,8 @@
       box.hidden = true;
       return;
     }
-    const summary = summarize(match, player);
+    // A player was found, so the data is in.
+    const summary = summarize(/** @type {Match} */ (match), player);
     const shares = wholePercents(summary.zones);
     box.hidden = false;
     const bar = $("replay-zone-bar");
@@ -1318,17 +1568,20 @@
     $("replay-totals").replaceChildren(
       stat("Distance covered", `${Math.round(summary.distance)} m`, "Estimated"),
       stat("Partner spacing", summary.spacing === null ? "—" : `${summary.spacing.toFixed(1)} m`, "Average"),
-      match.synthetic
+      /** @type {Match} */ (match).synthetic
         ? stat("Tracked", "Synthetic", "Generated play")
         : stat("Tracked", `${Math.round(summary.coverage * 100)}%`, "Of the video"),
     );
   }
 
   // Whole percentages that still add up to 100 (largest remainders get the spare points).
+  /** @param {Record<string, number>} fractions @returns {Record<string, number>} */
   function wholePercents(fractions) {
+    /** @type {[string, number][]} */
     const entries = Object.entries(fractions).map(([key, f]) => [key, f * 100]);
     const total = entries.reduce((sum, [, v]) => sum + v, 0);
     if (!total) return Object.fromEntries(entries.map(([key]) => [key, 0]));
+    /** @type {[string, number, number][]} */
     const floors = entries.map(([key, v]) => [key, Math.floor(v), v - Math.floor(v)]);
     let spare = Math.round(total) - floors.reduce((sum, [, v]) => sum + v, 0);
     for (const entry of [...floors].sort((a, b) => b[2] - a[2])) {
@@ -1338,6 +1591,7 @@
     return Object.fromEntries(floors.map(([key, v]) => [key, v]));
   }
 
+  /** @param {string | null} id */
   function chooseYou(id) {
     replay.you = id;
     const chosen = replay.data?.players.find((p) => p.id === id) || null;
@@ -1367,7 +1621,8 @@
   }
 
   function renderTrack() {
-    const match = replay.data;
+    // load() calls this just after setting the data.
+    const match = /** @type {Match} */ (replay.data);
     const track = $("replay-track");
     const nodes = [];
     for (const rally of match.rallies) {
@@ -1395,7 +1650,8 @@
   }
 
   function renderAbout() {
-    const match = replay.data;
+    // load() calls this just after setting the data.
+    const match = /** @type {Match} */ (replay.data);
     const quality = match.quality;
     const camera = match.camera;
     const list = $("replay-about-list");
@@ -1407,7 +1663,7 @@
       items.push(
         `Ball flight is drawn for ${share}% of the video: ${quality.ball_fitted_s.toFixed(1)} s fitted to gravity, ${quality.ball_approximate_s.toFixed(1)} s approximate, ${quality.ball_bridged_s.toFixed(1)} s bridged across gaps.`,
       );
-      const [x, y, z] = camera.position_m;
+      const [, y, z] = camera.position_m;
       const back = y < 0 ? `${(-y).toFixed(1)} m behind the near baseline` : `${y.toFixed(1)} m along the court`;
       items.push(
         `Your camera was about ${z.toFixed(1)} m high and ${back}${camera.focal_estimated ? ", recovered from the four court corners" : "; its lens was assumed"}.`,
@@ -1425,8 +1681,9 @@
   }
 
   function syncFootageControl() {
-    const footage = document.querySelector('[data-replay-toggle="footage"]');
-    const video = document.querySelector('[data-replay-toggle="video"]');
+    // Both buttons are in index.html's replay controls.
+    const footage = /** @type {HTMLButtonElement} */ (document.querySelector('[data-replay-toggle="footage"]'));
+    const video = /** @type {HTMLButtonElement} */ (document.querySelector('[data-replay-toggle="video"]'));
     const hasVideo = Boolean(replay.session?.video_url);
     footage.hidden = !hasVideo || replay.view !== "camera";
     video.hidden = !hasVideo;
@@ -1435,10 +1692,11 @@
     // Over the footage, the corner label and hint would print over the video's own text.
     $("replay-stage").classList.toggle("is-footage", overlay);
     for (const button of document.querySelectorAll("[data-replay-toggle]")) {
-      button.setAttribute("aria-pressed", String(Boolean(replay.show[button.dataset.replayToggle])));
+      button.setAttribute("aria-pressed", String(Boolean(replay.show[/** @type {string} */ (button.dataset.replayToggle)])));
     }
   }
 
+  /** @param {string} [title] @param {string} [copy] @param {boolean} [busy] */
   function message(title, copy, busy) {
     const box = $("replay-message");
     box.hidden = !title;
@@ -1455,6 +1713,7 @@
     schedule();
   }
 
+  /** @param {ReplaySession} session @returns {Promise<void>} */
   async function load(session) {
     const generation = ++replay.generation;
     replay.loading = true;
@@ -1499,19 +1758,23 @@
       setTime(start > 0.5 && start < replay.data.duration ? start : firstAction(replay.data));
     } catch (error) {
       if (generation !== replay.generation) return;
-      replay.error = error.message || "Could not build the replay.";
+      // The request rejects with an Error, and a malformed document fails with a TypeError.
+      replay.error = /** @type {Error} */ (error).message || "Could not build the replay.";
       message("A 3D replay isn't available for this game.", replay.error, false);
     } finally {
       if (generation === replay.generation) replay.loading = false;
     }
   }
 
+  /** @param {Match} match @returns {number} */
   function firstAction(match) {
     const first = match.rallies[0]?.start_s ?? match.ball[0]?.t0 ?? 0;
     return Math.max(0, first - 0.5);
   }
 
+  /** @param {ReplaySession | null} session */
   function attachVideo(session) {
+    /** @type {HTMLVideoElement} */
     const video = $("replay-video");
     if (session?.video_url) {
       if (video.getAttribute("src") !== session.video_url) video.src = session.video_url;
@@ -1523,6 +1786,7 @@
   }
 
   // Called by the app whenever the route or open game changes.
+  /** @param {{ active: boolean, session: ReplaySession | null, startAt?: number }} options */
   function sync({ active, session, startAt = 0 }) {
     const changed = (session?.id || null) !== replay.sessionId;
     if (changed) {
@@ -1547,7 +1811,8 @@
       $("replay-video").pause();
       return;
     }
-    if (session.is_temporary) {
+    // From here on there's a session: replay.active needs one.
+    if (/** @type {ReplaySession} */ (session).is_temporary) {
       message("A 3D replay needs the saved game.", "Imported analyses don't include tracking data. Upload the video to analyze it on this computer.", false);
       return;
     }
@@ -1556,11 +1821,12 @@
     renderViewButtons();
     if (!replay.data && !replay.loading) {
       replay.startAt = startAt;
-      void load(session);
+      void load(/** @type {ReplaySession} */ (session));
     }
     requestAnimationFrame(resize);
   }
 
+  /** @param {MouseEvent} event @returns {Hit | undefined} */
   function hitPlayer(event) {
     const rect = $("replay-canvas").getBoundingClientRect();
     const x = event.clientX - rect.left;
@@ -1570,6 +1836,7 @@
 
   function setupInput() {
     const stage = $("replay-stage");
+    /** @type {HTMLCanvasElement} */
     const canvas = $("replay-canvas");
     canvas.addEventListener("pointerdown", (event) => {
       if (!replay.data) return;
@@ -1607,6 +1874,7 @@
       if (drag.pan) panBy(dx, dy);
       else orbitBy(dx, dy);
     });
+    /** @param {PointerEvent} event */
     const end = (event) => {
       replay.pointers.delete(event.pointerId);
       const drag = replay.drag;
@@ -1628,14 +1896,17 @@
       zoomBy(Math.exp(event.deltaY * (event.ctrlKey ? 0.01 : 0.0012)));
     }, { passive: false });
     canvas.addEventListener("dblclick", () => setView(replay.view === "free" ? "angle" : replay.view));
+    /** @param {KeyboardEvent} event */
     const onKey = (event) => {
       if (!replay.data || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target;
+      // Keys reach #replay and #replay-you from an element inside them.
+      const target = /** @type {Element} */ (event.target);
       // Inputs keep their keys; buttons keep Space and Enter; the slider keeps its arrows.
       if (target.matches("input:not([type=range]), textarea, select")) return;
       if (target.matches("button") && (event.key === " " || event.key === "Enter")) return;
       if (target.id === "replay-progress" && event.key.startsWith("Arrow")) return;
       const frame = 1 / Math.min(30, replay.data.video.fps || 30);
+      /** @type {Record<string, () => void>} */
       const keys = {
         " ": () => setPlaying(!replay.playing),
         k: () => setPlaying(!replay.playing),
@@ -1665,6 +1936,7 @@
     new ResizeObserver(resize).observe(canvas);
   }
 
+  /** @returns {number} */
   function pinchDistance() {
     const [a, b] = [...replay.pointers.values()];
     return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
@@ -1672,6 +1944,7 @@
 
   function setupControls() {
     $("replay-play").addEventListener("click", () => setPlaying(!replay.playing));
+    /** @type {HTMLInputElement} */
     const progress = $("replay-progress");
     progress.addEventListener("input", () => {
       if (!replay.data) return;
@@ -1690,11 +1963,11 @@
     $("replay-prev").addEventListener("click", () => jumpRally(-1));
     $("replay-next").addEventListener("click", () => jumpRally(1));
     document.querySelectorAll("[data-replay-view]").forEach((button) => {
-      button.addEventListener("click", () => setView(button.dataset.replayView));
+      button.addEventListener("click", () => setView(/** @type {string} */ (button.dataset.replayView)));
     });
     document.querySelectorAll("[data-replay-toggle]").forEach((button) => {
       button.addEventListener("click", () => {
-        const name = button.dataset.replayToggle;
+        const name = /** @type {string} */ (button.dataset.replayToggle);
         replay.show[name] = !replay.show[name];
         syncFootageControl();
         if (replay.playing && videoInUse()) setPlaying(true);
@@ -1702,6 +1975,7 @@
         schedule();
       });
     });
+    /** @type {HTMLVideoElement} */
     const video = $("replay-video");
     video.addEventListener("loadeddata", () => {
       if (videoInUse()) video.currentTime = Math.min(replay.time, (video.duration || replay.time) - 0.001);
@@ -1725,10 +1999,12 @@
   // for dist and target. `capture(true)` stops the animation loop so that time, camera
   // transitions, and the synced video advance only through `step(dt)`, frame by frame.
 
+  /** @param {Orbit} state @returns {OrbitDegrees} */
   function orbitDegrees(state) {
     return { target: [...state.target], az: state.az / DEG, el: state.el / DEG, dist: state.dist, fov: state.fov };
   }
 
+  /** @param {Partial<OrbitDegrees>} state */
   function setCamera(state) {
     const c = currentCamera();
     replay.transition = null;
@@ -1743,19 +2019,22 @@
     schedule();
   }
 
+  /** @param {EventTarget} target @param {string[]} events @param {number} timeoutMs @returns {Promise<void>} */
   function once(target, events, timeoutMs) {
-    return new Promise((resolve) => {
-      const done = () => {
+    return new Promise(/** @param {(value?: void) => void} resolve */ (resolve) => {
+      const timer = setTimeout(done, timeoutMs);
+      for (const name of events) target.addEventListener(name, done);
+      function done() {
         clearTimeout(timer);
         for (const name of events) target.removeEventListener(name, done);
         resolve();
-      };
-      const timer = setTimeout(done, timeoutMs);
-      for (const name of events) target.addEventListener(name, done);
+      }
     });
   }
 
+  /** @returns {Promise<void>} */
   async function showVideoFrame() {
+    /** @type {HTMLVideoElement} */
     const video = $("replay-video");
     if (!videoInUse() || !video.getAttribute("src")) return;
     if (video.readyState < 1) await once(video, ["loadedmetadata", "error"], 8000);
@@ -1764,6 +2043,7 @@
     if (video.seeking || video.readyState < 2) await once(video, ["seeked", "canplay", "error"], 8000);
   }
 
+  /** @param {number} [dt] seconds @returns {Promise<number>} */
   async function step(dt = 1 / 30) {
     if (replay.clock === null || !replay.data) return replay.time;
     replay.clock += dt * 1000;

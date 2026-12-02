@@ -49,3 +49,20 @@ updates:
       default-days: 7
     commit-message:
       prefix: "chore(deps)"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      javascript:
+        patterns: ["*"]
+    ignore:
+      # Types for the Node that runs the dashboard and CI (24); they move with it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    # Wait a week after a release, like the other ecosystems, so a bad or compromised one can be pulled.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"

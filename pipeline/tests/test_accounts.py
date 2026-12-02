@@ -283,7 +283,9 @@ class SignInGateTests(unittest.TestCase):
         self.server = CoachingServer(("127.0.0.1", 0), self.runs)
         thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         thread.start()
-        self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close()))
+        # Cleanups run last-in, first-out: stop serving, then close the socket.
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
         self.cookie_name = f"vantage_session_{self.server.server_port}"
 
     def request(self, method, path, body=None, headers=None, cookie=None):

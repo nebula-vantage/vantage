@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { computeDashboard, weekStart, dayNumber, dayString } from "../metrics.mjs";
 
+/** @import { UserFacts } from "../metrics.mjs" */
+
 const days = {
   A: ["2026-11-02", "2026-11-09", "2026-11-24", "2026-12-01"], // new Nov 2, back Nov 9, away 2 weeks, back
   B: ["2026-10-05", "2026-11-25"], // away 7 weeks, then back
@@ -11,6 +13,7 @@ const days = {
   D: ["2026-11-16", "2026-11-18", "2026-11-27"], // new Nov 16, back the next week
 };
 const rows = Object.entries(days).flatMap(([user, list]) => list.map((day) => ({ user, day })));
+/** @param {keyof typeof days} user @param {Partial<UserFacts>} [extra] */
 const fact = (user, extra = {}) => ({
   user, firstAt: `${days[user][0]}T15:00:00Z`, lastAt: `${days[user].at(-1)}T15:00:00Z`, sessions: 1,
   sessionsWeek: 0, analyses: 0, addedGames: 0, account: true, version: "0.3.1 (7)", device: "iPhone 17 Pro",
@@ -26,7 +29,12 @@ const features = [
   { name: "session_start", user: "A", day: "2026-12-01", uses: 3 }, // the app opening isn't a feature
 ];
 const r = computeDashboard({ rows, users, features, sessionLengths: [60, 240, 120], today: "2026-12-01", weeks: 8 });
-const week = (w) => r.weekly.find((x) => x.week === w);
+/** @param {string} w  A Monday shown */
+const week = (w) => {
+  const found = r.weekly.find((x) => x.week === w);
+  assert.ok(found, `no week of ${w}`);
+  return found;
+};
 
 test("weeks start on Monday", () => {
   assert.equal(dayString(weekStart(dayNumber("2026-12-01"))), "2026-11-30");

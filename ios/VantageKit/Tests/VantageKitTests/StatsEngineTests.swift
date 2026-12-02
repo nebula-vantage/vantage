@@ -169,7 +169,7 @@ final class StatsEngineTests: XCTestCase {
                 Detection(classID: DetectionClass.player, confidence: 0.24, box: [400, 150, 440, 250]),
                 Detection(classID: DetectionClass.player, confidence: 0.9, box: [0, 0, 10, 30]),
             ]
-            if i % 2 == 0 {
+            if i.isMultiple(of: 2) {
                 detections.append(Detection(classID: DetectionClass.player, confidence: 0.25, box: [200, 200, 240, 300]))
             }
             if let paddleConfidence, i == 15 {

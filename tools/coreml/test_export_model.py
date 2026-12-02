@@ -37,9 +37,11 @@ class ExportTests(unittest.TestCase):
             (work_dir / "partial.mlpackage").mkdir()
             raise RuntimeError("conversion failed")
 
-        with patch.object(export_model, "export_model", side_effect=fail):
-            with self.assertRaisesRegex(RuntimeError, "conversion failed"):
-                export_model.main(self.args)
+        with (
+            patch.object(export_model, "export_model", side_effect=fail),
+            self.assertRaisesRegex(RuntimeError, "conversion failed"),
+        ):
+            export_model.main(self.args)
         self.assertFalse(self.output.exists())
         self.assertEqual(list(self.root.iterdir()), [self.weights])
 
@@ -58,9 +60,11 @@ class ExportTests(unittest.TestCase):
         self.output.mkdir()
         marker = self.output / "keep"
         marker.write_bytes(b"existing export")
-        with patch.object(export_model, "export_model") as convert:
-            with self.assertRaises(FileExistsError):
-                export_model.main(self.args)
+        with (
+            patch.object(export_model, "export_model") as convert,
+            self.assertRaises(FileExistsError),
+        ):
+            export_model.main(self.args)
         convert.assert_not_called()
         self.assertEqual(marker.read_bytes(), b"existing export")
 
@@ -68,10 +72,9 @@ class ExportTests(unittest.TestCase):
         weights = self.weights
 
         class FakeYOLO:
-            names = {0: "ball"}
-
             def __init__(self, checkpoint):
                 self.checkpoint = Path(checkpoint)
+                self.names = {0: "ball"}
 
             def export(self, **options):
                 weights.write_bytes(b"replacement checkpoint")

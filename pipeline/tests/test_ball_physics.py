@@ -16,15 +16,21 @@ class PhysicsTests(unittest.TestCase):
         for i in (0, 1, 4, 25):
             records[i] = record(i, x=100 + i)
         samples = build_trajectory(records, self.h, 640, 360, self.cfg)
-        self.assertEqual(samples[2].source, "interpolated")
-        self.assertAlmostEqual(samples[2].pixel[0], 102)
-        self.assertEqual(samples[5].source, "coasted")
+        interpolated, coasted = samples[2], samples[5]
+        before_gap, after_gap = samples[4], samples[25]
+        assert interpolated is not None and coasted is not None
+        assert before_gap is not None and after_gap is not None
+        self.assertEqual(interpolated.source, "interpolated")
+        self.assertAlmostEqual(interpolated.pixel[0], 102)
+        self.assertEqual(coasted.source, "coasted")
         self.assertIsNone(samples[15])
-        self.assertNotEqual(samples[4].segment_id, samples[25].segment_id)
+        self.assertNotEqual(before_gap.segment_id, after_gap.segment_id)
 
     def test_track_switch_and_jump_split(self):
         records = [record(0), record(1, track_id=2), record(2, x=600, track_id=2)]
-        samples = build_trajectory(records, self.h, 640, 360, self.cfg)
+        trajectory = build_trajectory(records, self.h, 640, 360, self.cfg)
+        samples = [s for s in trajectory if s is not None]
+        self.assertEqual(len(samples), 3)
         self.assertEqual(len({s.segment_id for s in samples}), 3)
 
     def test_boundary_calls(self):

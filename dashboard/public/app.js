@@ -3,12 +3,16 @@
 import { ago } from "./format.js";
 import { features, overview, rollout, users } from "./views.js";
 
+/** @import { Data, UI, View } from "./views.js" */
+
+/** @type {Record<string, View>} */
 const VIEWS = { overview, features, rollout, users };
 const TABS = [["overview", "Overview"], ["features", "Features"], ["rollout", "Rollout"], ["users", "Users"]];
 const WINDOWS = [["8", "8 weeks"], ["12", "12 weeks"], ["26", "26 weeks"]];
+/** @type {UI} */
 const ui = {
   tab: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "overview",
-  weeks: WINDOWS.some(([w]) => w === localStorage.getItem("weeks")) ? localStorage.getItem("weeks") : "8",
+  weeks: WINDOWS.find(([w]) => w === localStorage.getItem("weeks"))?.[0] ?? "8",
   active: "weeks",
   retention: "exact",
   used: "4",
@@ -16,10 +20,14 @@ const ui = {
   search: "",
   status: "all",
 };
+/** @type {Data | null} */
 let data = null;
 let failed = false;
 
-const $ = (selector) => document.querySelector(selector);
+/** An element the page has. @param {string} selector */
+const $ = (selector) => /** @type {HTMLElement} */ (document.querySelector(selector));
+/** What the page's choices are kept as, by the name a control gives (data-toggle, data-select). */
+const choices = /** @type {Record<string, string | null>} */ (ui);
 
 function render() {
   $("#weeks").innerHTML = WINDOWS.map(
@@ -57,7 +65,8 @@ async function load() {
 }
 
 document.addEventListener("click", (event) => {
-  const target = event.target.closest("button, tr[data-feature]");
+  const clicked = /** @type {Element} */ (event.target);
+  const target = /** @type {HTMLElement | null} */ (clicked.closest("button, tr[data-feature]"));
   if (!target) return;
   if (target.dataset.weeks) {
     ui.weeks = target.dataset.weeks;
@@ -69,7 +78,7 @@ document.addEventListener("click", (event) => {
     history.replaceState(null, "", `#${ui.tab}`);
     render();
   } else if (target.dataset.value && target.parentElement?.dataset.toggle) {
-    ui[target.parentElement.dataset.toggle] = target.dataset.value;
+    choices[target.parentElement.dataset.toggle] = target.dataset.value;
     render();
   } else if (target.dataset.feature) {
     ui.feature = target.dataset.feature;
@@ -78,17 +87,19 @@ document.addEventListener("click", (event) => {
   }
 });
 document.addEventListener("change", (event) => {
-  const name = event.target.dataset?.select;
+  const field = /** @type {HTMLSelectElement} */ (event.target);
+  const name = field.dataset?.select;
   if (!name) return;
-  ui[name] = event.target.value;
+  choices[name] = field.value;
   render();
 });
 document.addEventListener("input", (event) => {
-  if (event.target.dataset?.input !== "search") return;
-  ui.search = event.target.value;
-  const caret = event.target.selectionStart;
+  const search = /** @type {HTMLInputElement} */ (event.target);
+  if (search.dataset?.input !== "search") return;
+  ui.search = search.value;
+  const caret = search.selectionStart;
   render();
-  const field = $('[data-input="search"]');
+  const field = /** @type {HTMLInputElement | null} */ (document.querySelector('[data-input="search"]'));
   field?.focus();
   field?.setSelectionRange(caret, caret);
 });

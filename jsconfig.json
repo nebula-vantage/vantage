@@ -1,0 +1,19 @@
+{
+  // Browser JavaScript type-checked from its JSDoc: `npm run typecheck`. The landing site's
+  // scripts are classic scripts; the rollout dashboard's page is ES modules. config.js only holds
+  // the signup URL, which script.js checks as it reads it. The web app (pipeline/vantage/web) and
+  // the dashboard's Node code have their own jsconfig.json files.
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "target": "es2024",
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "module": "nodenext",
+    "types": [],
+    "maxNodeModuleJsDepth": 0
+  },
+  "include": ["site/*.js", "dashboard/public/*.js"],
+  "exclude": ["site/config.js"]
+}

@@ -117,9 +117,14 @@ struct CourtMarkingView: View {
                 Spacer(minLength: 0)
                 Text("\(count)/4").font(.system(.caption2, design: .monospaced)).foregroundStyle(.orange)
             }
-            Text(issue == nil ? (count == 4 ? "Review the outline" : "\(count + 1). \(CourtMarking.cornerNames[count].capitalized) corner") : "Check the corners")
+            Text(issue == nil
+                 ? (count == 4 ? "Review the outline" : "\(count + 1). \(CourtMarking.cornerNames[count].capitalized) corner")
+                 : "Check the corners")
                 .font(.subheadline.weight(.semibold))
-            Text(issue ?? (count == 4 ? "Drag to adjust. Save only if the camera angle stays fixed." : outside ? "The dashed edge shows what’s outside the picture." : count == 0 ? "Start at the end nearest the camera." : "Tap where the two outer lines meet."))
+            Text(issue ?? (count == 4 ? "Drag to adjust. Save only if the camera angle stays fixed."
+                           : outside ? "The dashed edge shows what’s outside the picture."
+                           : count == 0 ? "Start at the end nearest the camera."
+                           : "Tap where the two outer lines meet."))
                 .font(.caption).foregroundStyle(issue == nil ? Color.secondary : Color.orange)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -295,8 +300,11 @@ struct CourtMarkingView: View {
                 }
                 switch drag {
                 case .pan(let origin):
-                    pan = CGPoint(x: layout.travel.width > 0 ? CourtFrameLayout.clampPan(origin.x + value.translation.width / layout.travel.width) : 0,
-                                  y: layout.travel.height > 0 ? CourtFrameLayout.clampPan(origin.y + value.translation.height / layout.travel.height) : 0)
+                    pan = CGPoint(
+                        x: layout.travel.width > 0
+                            ? CourtFrameLayout.clampPan(origin.x + value.translation.width / layout.travel.width) : 0,
+                        y: layout.travel.height > 0
+                            ? CourtFrameLayout.clampPan(origin.y + value.translation.height / layout.travel.height) : 0)
                 case .mark(let index, let offset):
                     if corners.indices.contains(index) {
                         corners[index] = layout.pixel(at: CGPoint(x: value.location.x + offset.x, y: value.location.y + offset.y))

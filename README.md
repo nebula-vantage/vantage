@@ -1,5 +1,10 @@
 # Vantage
 
+[![CI](https://github.com/nebula-vantage/vantage/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nebula-vantage/vantage/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)](.python-version)
+[![iOS 18+](https://img.shields.io/badge/iOS-18%2B-000000?logo=apple&logoColor=white)](ios/README.md)
+
 Vantage helps pickleball players review a match recorded with one fixed phone camera.
 Import the recording after play, mark the court corners and use the tracking overlay to
 check a rally or a possible bounce against the video. The desktop app adds an estimated
@@ -123,3 +128,14 @@ See [Contributing](CONTRIBUTING.md) for the pull request workflow and how to run
   phone are in the [dashboard guide](dashboard/README.md#deploy).
 - **Desktop analysis.** Run `vantage-app` on the computer holding the recordings.
   The default library is `output/`. Use `--runs-dir` to open a different library.
+
+## Community
+
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
+[Security policy](SECURITY.md) · [Getting help](SUPPORT.md)
+
+## License
+
+Vantage's source code is available under the [MIT License](LICENSE). The detector
+weights, training data and fonts keep their own terms, which the
+[third-party notices](NOTICE.md) list.

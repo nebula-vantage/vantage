@@ -13,6 +13,7 @@ import statistics
 import time
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 
 from vantage.ball_tracker import BallTracker
 from vantage.config import CONFIG
@@ -34,7 +35,7 @@ def scan_boxes(width, height, side):
 
     def starts(length):
         count = max(1, math.ceil((length - side) / (side * 0.75)))
-        return sorted(set(round(i * (length - side) / count) for i in range(count + 1)))
+        return sorted({round(i * (length - side) / count) for i in range(count + 1)})
 
     return [(x, y, x + side, y + side) for y in starts(height) for x in starts(width)]
 
@@ -76,7 +77,7 @@ def restore_crop(detections, region, width, height):
 def merge_candidates(full, cropped):
     from compare import iou
 
-    kept = []
+    kept: list[Detection] = []
     for d in sorted([*full, *cropped], key=lambda d: d.confidence, reverse=True):
         if not any(iou(d.box, other.box) >= 0.4 for other in kept):
             kept.append(d)
@@ -90,7 +91,13 @@ def evaluate_labels(records, labels, radius):
     A wrong visible-ball position counts both as a miss and a false detection.
     """
     result = {
-        name: dict(labelled_frames=0, visible_frames=0, correct=0, missed=0, false_detection=0)
+        name: {
+            "labelled_frames": 0,
+            "visible_frames": 0,
+            "correct": 0,
+            "missed": 0,
+            "false_detection": 0,
+        }
         for name in ("baseline", "cropped")
     }
     for record in records:
@@ -164,6 +171,7 @@ def main():
     os.environ.setdefault("YOLO_CONFIG_DIR", str(cache))
     import cv2
     import numpy as np
+    from compare import first_detection
     from ultralytics import YOLO
 
     weights = ROOT / CONFIG["model"]["path"]
@@ -178,30 +186,33 @@ def main():
 
     def detect(frame):
         # Keep all desktop classes through postprocessing for a fair baseline.
-        result = model.predict(
-            frame,
-            imgsz=cfg["image_size"],
-            conf=cfg["confidence"],
-            iou=cfg["iou"],
-            classes=list(CONFIG["model"]["classes"].values()),
-            max_det=cfg["max_detections"],
-            device=cfg["device"],
-            verbose=False,
-        )[0]
+        _, boxes = first_detection(
+            model.predict(
+                frame,
+                imgsz=cfg["image_size"],
+                conf=cfg["confidence"],
+                iou=cfg["iou"],
+                classes=list(CONFIG["model"]["classes"].values()),
+                max_det=cfg["max_detections"],
+                device=cfg["device"],
+                verbose=False,
+            )
+        )
         return [
             Detection(tuple(box), float(score), None, int(cls))
             for box, score, cls in zip(
-                result.boxes.xyxy.tolist(),
-                result.boxes.conf.tolist(),
-                result.boxes.cls.tolist(),
-                strict=True,
+                boxes.xyxy.tolist(), boxes.conf.tolist(), boxes.cls.tolist(), strict=True
             )
             if int(cls) == CONFIG["model"]["classes"]["ball"]
         ]
 
-    records, writer, trackers = [], None, None
+    records: list[dict[str, Any]] = []
+    writer: cv2.VideoWriter | None = None
+    trackers: list[BallTracker] | None = None
     scan_index, previous_time = 0, -1.0
     timestamp_fallbacks = 0
+    # Set from the first decoded frame; the report is only written when frames were decoded.
+    width = height = video_height = 0
 
     def draw(frame, detection, title, region=None):
         view = frame.copy()
@@ -252,19 +263,19 @@ def main():
                 merged = merge_candidates(full, crop)
                 selected = trackers[1].select(merged, timestamp)
                 extra_ms = (time.perf_counter() - start) * 1000
-                record = dict(
-                    frame_index=index,
-                    time_s=timestamp,
-                    timestamp_fallback=fallback,
-                    crop_region=region,
-                    crop_mode=mode,
-                    full_ms=full_ms,
-                    extra_crop_ms=extra_ms,
-                    full_candidates=[asdict(d) for d in full],
-                    crop_candidates=[asdict(d) for d in crop],
-                    baseline=asdict(baseline) if baseline else None,
-                    cropped=asdict(selected) if selected else None,
-                )
+                record = {
+                    "frame_index": index,
+                    "time_s": timestamp,
+                    "timestamp_fallback": fallback,
+                    "crop_region": region,
+                    "crop_mode": mode,
+                    "full_ms": full_ms,
+                    "extra_crop_ms": extra_ms,
+                    "full_candidates": [asdict(d) for d in full],
+                    "crop_candidates": [asdict(d) for d in crop],
+                    "baseline": asdict(baseline) if baseline else None,
+                    "cropped": asdict(selected) if selected else None,
+                }
                 records.append(record)
                 log.write(json.dumps(record) + "\n")
                 comparison = np.concatenate(
@@ -281,7 +292,7 @@ def main():
                     video_height = comparison.shape[0] // 2 * 2
                     writer = cv2.VideoWriter(
                         str(args.output / "comparison.mp4"),
-                        cv2.VideoWriter_fourcc(*"mp4v"),
+                        cv2.VideoWriter.fourcc(*"mp4v"),
                         fps,
                         (1920, video_height),
                     )
@@ -304,27 +315,29 @@ def main():
     check.release()
     if decoded != len(records):
         raise RuntimeError(f"Comparison video truncated: {decoded}/{len(records)}")
-    report = dict(
-        video=str(args.video.resolve()),
-        frames=len(records),
-        source_fps=fps,
-        crop_side=min(args.crop_side, width, height),
-        input_size=cfg["image_size"],
-        model_sha256=hashlib.sha256(weights.read_bytes()).hexdigest(),
-        config=CONFIG,
-        timestamp_fallbacks=timestamp_fallbacks,
-        baseline_observed_frames=sum(r["baseline"] is not None for r in records),
-        cropped_observed_frames=sum(r["cropped"] is not None for r in records),
-        crop_only_observed_frames=sum(
+    report = {
+        "video": str(args.video.resolve()),
+        "frames": len(records),
+        "source_fps": fps,
+        "crop_side": min(args.crop_side, width, height),
+        "input_size": cfg["image_size"],
+        "model_sha256": hashlib.sha256(weights.read_bytes()).hexdigest(),
+        "config": CONFIG,
+        "timestamp_fallbacks": timestamp_fallbacks,
+        "baseline_observed_frames": sum(r["baseline"] is not None for r in records),
+        "cropped_observed_frames": sum(r["cropped"] is not None for r in records),
+        "crop_only_observed_frames": sum(
             r["baseline"] is None and r["cropped"] is not None for r in records
         ),
-        baseline_only_observed_frames=sum(
+        "baseline_only_observed_frames": sum(
             r["baseline"] is not None and r["cropped"] is None for r in records
         ),
-        median_full_ms=statistics.median(r["full_ms"] for r in records[1:] or records),
-        median_extra_crop_ms=statistics.median(r["extra_crop_ms"] for r in records[1:] or records),
-        note="Observed coverage is NOT accuracy. Inspect comparison and label frames before accepting improvements. CPU timings exclude encoding, not an iPhone benchmark.",
-    )
+        "median_full_ms": statistics.median(r["full_ms"] for r in records[1:] or records),
+        "median_extra_crop_ms": statistics.median(
+            r["extra_crop_ms"] for r in records[1:] or records
+        ),
+        "note": "Observed coverage is NOT accuracy. Inspect comparison and label frames before accepting improvements. CPU timings exclude encoding, not an iPhone benchmark.",
+    }
     if labels is not None:
         report["label_evaluation"] = evaluate_labels(records, labels, args.label_radius)
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")

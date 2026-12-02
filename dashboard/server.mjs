@@ -8,14 +8,18 @@ import { loginThrottle, sameSecret, sessionCookie, signedIn, signOutCookie } fro
 import { computeDashboard, dayNumber, dayString, localDay, weekStart } from "./metrics.mjs";
 import { openStore } from "./store.mjs";
 
+/** @import { IncomingMessage, ServerResponse } from "node:http" */
+/** @import { EventRecord } from "./store.mjs" */
+
 const TIME_ZONE = "America/Toronto";
 /** Builds people use. Debug and Simulator builds are the team's own testing and aren't kept. */
 const KEPT_ENVS = ["testflight", "appstore"];
 const TEST_ENVS = ["debug", "simulator"];
 const PUBLIC = fileURLToPath(new URL("./public/", import.meta.url));
+/** @type {Record<string, string>} */
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml" };
 
-/** iPhones by the model identifier the app reports; others show as reported. */
+/** @type {Record<string, string>} iPhones by the model identifier the app reports; others show as reported. */
 const PHONES = {
   "iPhone12,1": "iPhone 11", "iPhone12,3": "iPhone 11 Pro", "iPhone12,5": "iPhone 11 Pro Max",
   "iPhone12,8": "iPhone SE (2nd generation)", "iPhone13,1": "iPhone 12 mini", "iPhone13,2": "iPhone 12",
@@ -29,8 +33,15 @@ const PHONES = {
   "iPhone18,2": "iPhone 17 Pro Max", "iPhone18,3": "iPhone 17", "iPhone18,4": "iPhone Air",
 };
 
+/** @param {unknown} value @param {number} max */
 const text = (value, max) => (typeof value === "string" ? value.slice(0, max) : "");
 
+/**
+ * @param {ServerResponse} res
+ * @param {number} status
+ * @param {string | Buffer | object} body  Text, a file, or what to send as JSON.
+ * @param {Record<string, string>} [headers]
+ */
 function send(res, status, body, headers = {}) {
   const isText = typeof body === "string" || Buffer.isBuffer(body);
   res.writeHead(status, {
@@ -42,6 +53,7 @@ function send(res, status, body, headers = {}) {
   res.end(isText ? body : JSON.stringify(body));
 }
 
+/** @param {IncomingMessage} req @param {number} limit  Bytes, past which it throws a 413. */
 async function readBody(req, limit) {
   const chunks = [];
   let size = 0;
@@ -53,8 +65,13 @@ async function readBody(req, limit) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-/** Checks each event and shapes it for the store: the problems are counted, not fatal. */
+/**
+ * Checks each event and shapes it for the store: the problems are counted, not fatal.
+ * @param {any[]} events  As the app sent them: JSON, so anything at all until checked here.
+ * @param {number} now  Epoch milliseconds.
+ */
 export function prepareEvents(events, now) {
+  /** @type {EventRecord[]} */
   const records = [];
   let rejected = 0;
   let ignored = 0;
@@ -97,10 +114,15 @@ export function prepareEvents(events, now) {
   return { records, rejected, ignored };
 }
 
+/**
+ * The server and its store. Without an ingest key or a password, that half answers 503.
+ * @param {{ dbPath: string, ingestKey?: string, password?: string, now?: () => Date }} options
+ */
 export function createApp({ dbPath, ingestKey, password, now = () => new Date() }) {
   const store = openStore(dbPath);
   const throttle = loginThrottle();
 
+  /** @param {IncomingMessage} req @param {ServerResponse} res */
   async function ingest(req, res) {
     if (!ingestKey) return send(res, 503, { error: "The server has no INGEST_KEY." });
     if (!sameSecret(req.headers["x-vantage-key"], ingestKey)) return send(res, 401, { error: "Unknown key." });
@@ -108,7 +130,8 @@ export function createApp({ dbPath, ingestKey, password, now = () => new Date() 
     try {
       body = JSON.parse(await readBody(req, 512 * 1024));
     } catch (error) {
-      return send(res, error.status ?? 400, { error: error.status ? "Send at most 512 KB." : "Send JSON." });
+      const { status } = /** @type {{ status?: number }} */ (error);
+      return send(res, status ?? 400, { error: status ? "Send at most 512 KB." : "Send JSON." });
     }
     if (!Array.isArray(body?.events)) return send(res, 400, { error: "Send {events: [...]}." });
     if (body.events.length > 100) return send(res, 413, { error: "Send at most 100 events at once." });
@@ -117,6 +140,7 @@ export function createApp({ dbPath, ingestKey, password, now = () => new Date() 
     send(res, 200, { accepted, duplicates: records.length - accepted, rejected, ignored });
   }
 
+  /** @param {URL} url */
   function dashboard(url) {
     const weeks = Math.min(Math.max(Math.round(Number(url.searchParams.get("weeks")) || 8), 4), 26);
     const today = localDay(now(), TIME_ZONE);
@@ -147,7 +171,12 @@ export function createApp({ dbPath, ingestKey, password, now = () => new Date() 
     };
   }
 
-  async function login(req, res) {
+  /**
+   * @param {IncomingMessage} req
+   * @param {ServerResponse} res
+   * @param {string} password  The team password: handle() only lets sign-in through when there is one.
+   */
+  async function login(req, res, password) {
     const address = String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? "");
     if (throttle.blocked(address)) return send(res, 303, "", { location: "/login?wait=1" });
     const form = new URLSearchParams(await readBody(req, 4096).catch(() => ""));
@@ -159,6 +188,7 @@ export function createApp({ dbPath, ingestKey, password, now = () => new Date() 
     send(res, 303, "", { location: "/", "set-cookie": sessionCookie(password) });
   }
 
+  /** @param {ServerResponse} res @param {string} name  A file in public/. */
   async function file(res, name, status = 200) {
     const path = normalize(join(PUBLIC, name));
     if (!path.startsWith(PUBLIC.endsWith(sep) ? PUBLIC : PUBLIC + sep)) return send(res, 404, "Not found");
@@ -170,6 +200,7 @@ export function createApp({ dbPath, ingestKey, password, now = () => new Date() 
     }
   }
 
+  /** @param {IncomingMessage} req @param {ServerResponse} res */
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://localhost");
     const path = url.pathname;
@@ -177,7 +208,7 @@ export function createApp({ dbPath, ingestKey, password, now = () => new Date() 
     if (path === "/api/ingest") return req.method === "POST" ? ingest(req, res) : send(res, 405, { error: "POST events here." });
     if (path === "/login") {
       if (!password) return send(res, 503, "The server has no DASHBOARD_PASSWORD.");
-      return req.method === "POST" ? login(req, res) : file(res, "login.html");
+      return req.method === "POST" ? login(req, res, password) : file(res, "login.html");
     }
     if (path === "/logout" && req.method === "POST") return send(res, 303, "", { location: "/login", "set-cookie": signOutCookie });
     const allowed = signedIn(req.headers.cookie, password);

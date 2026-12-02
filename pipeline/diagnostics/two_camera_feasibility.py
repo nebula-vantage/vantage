@@ -36,6 +36,7 @@ import time
 from dataclasses import dataclass
 from multiprocessing import Pool
 from pathlib import Path
+from typing import Any, TypedDict
 
 import cv2
 import numpy as np
@@ -148,14 +149,44 @@ CONFIGS = {
     ],
 }
 
-# Axis of the line normal, candidate lines as (coordinate, sign of "in"), landing range
-# along the line, and the direction the ball travels (-1 toward the near baseline).
+
+class Region(TypedDict):
+    """Where shots land: the axis of the line normal, candidate lines as (coordinate, sign
+    of "in"), landing range along the line, and the direction the ball travels (-1 toward
+    the near baseline)."""
+
+    axis: int
+    lines: list[tuple[float, int]]
+    along: tuple[float, float]
+    travel: int
+
+
 # Sidelines pick the left or right line per shot so no layout is favoured.
-REGIONS = {
-    "near baseline": dict(axis=1, lines=[(0.0, 1)], along=(0.3, COURT_W - 0.3), travel=-1),
-    "near sideline": dict(axis=0, lines=[(0.0, 1), (COURT_W, -1)], along=(0.5, 6.2), travel=-1),
-    "far sideline": dict(axis=0, lines=[(0.0, 1), (COURT_W, -1)], along=(7.2, 12.9), travel=1),
-    "far baseline": dict(axis=1, lines=[(COURT_L, -1)], along=(0.3, COURT_W - 0.3), travel=1),
+REGIONS: dict[str, Region] = {
+    "near baseline": {
+        "axis": 1,
+        "lines": [(0.0, 1)],
+        "along": (0.3, COURT_W - 0.3),
+        "travel": -1,
+    },
+    "near sideline": {
+        "axis": 0,
+        "lines": [(0.0, 1), (COURT_W, -1)],
+        "along": (0.5, 6.2),
+        "travel": -1,
+    },
+    "far sideline": {
+        "axis": 0,
+        "lines": [(0.0, 1), (COURT_W, -1)],
+        "along": (7.2, 12.9),
+        "travel": 1,
+    },
+    "far baseline": {
+        "axis": 1,
+        "lines": [(COURT_L, -1)],
+        "along": (0.3, COURT_W - 0.3),
+        "travel": 1,
+    },
 }
 
 
@@ -197,7 +228,7 @@ def _accel(v, physics):
 
 
 def _integrate(position, velocity, duration, dt, physics):
-    steps = int(round(abs(duration) / abs(dt)))
+    steps = round(abs(duration) / abs(dt))
     out = np.empty((steps + 1, 3))
     out[0] = position
     p, v = tuple(float(x) for x in position), tuple(float(x) for x in velocity)
@@ -231,7 +262,7 @@ class Flight:
         p = physics
         v_out = np.array([p.retain * v_in[0], p.retain * v_in[1], -p.restitution * v_in[2]])
         slide = np.array([(v_in[0] + v_out[0]) / 2, (v_in[1] + v_out[1]) / 2, 0.0])
-        n_skid = int(round(p.skid_s / dt))
+        n_skid = round(p.skid_s / dt)
         skid = first + slide * (np.arange(1, n_skid + 1) * dt)[:, None]
         last = first + slide * n_skid * dt
         after = _integrate(last, v_out, post_s, dt, physics)
@@ -372,7 +403,7 @@ def calibrate(camera, settings, rng):
     pix, _ = camera.project(COURT_CORNERS)
     clicked = pix + rng.normal(0, settings.click_sigma, pix.shape)
     homography = cv2.getPerspectiveTransform(
-        np.float32(clicked), np.float32(COURT_CORNERS[:, :2])
+        np.asarray(clicked, np.float32), np.asarray(COURT_CORNERS[:, :2], np.float32)
     ).astype(float)
     K = camera.K.copy()
     if not settings.known_intrinsics:
@@ -414,16 +445,18 @@ def _t_grid(span):
 def _search(solve, span, fine=True):
     """Minimize solve(t_c)[0] on a 1 ms grid, then (if fine) a 0.05 ms grid around the
     best."""
-    best = None
-    for grid in (_t_grid(span), None) if fine else (_t_grid(span),):
-        if grid is None:
-            grid = best[1] + np.arange(-1e-3, 1e-3 + 1e-12, 5e-5)
-        for t_c in grid:
-            result = solve(t_c)
-            if result is not None and (best is None or result[0] < best[0]):
-                best = (result[0], t_c, result)
-        if best is None:
-            return None
+    best = _search_grid(solve, _t_grid(span), None)
+    if best is not None and fine:
+        best = _search_grid(solve, best[1] + np.arange(-1e-3, 1e-3 + 1e-12, 5e-5), best)
+    return best
+
+
+def _search_grid(solve, grid, best):
+    """best = (cost, t_c, solve(t_c)) improved over the grid; None if nothing solved."""
+    for t_c in grid:
+        result = solve(t_c)
+        if result is not None and (best is None or result[0] < best[0]):
+            best = (result[0], t_c, result)
     return best
 
 
@@ -494,16 +527,16 @@ def _bounce_start(theta, from_pre):
 
 def _algebraic_hinge(observations, estimates, span, min_side):
     """Parameters [C(2), b1, c1, b2, c2, t_c] of the skid-free hinge from linear fits."""
-    rows, stamps, cams = [], [], []
+    rows, row_stamps, row_cams = [], [], []
     for k, ((times, pixels), camera) in enumerate(zip(observations, estimates, strict=True)):
         P = camera.P
         for t, (u, v) in zip(times, pixels, strict=True):
             rows.extend([u * P[2] - P[0], v * P[2] - P[1]])
-            stamps.extend([t, t])
-            cams.extend([k, k])
+            row_stamps.extend([t, t])
+            row_cams.extend([k, k])
     if len(rows) < 4 * min_side:
         return None
-    a, stamps, cams = np.array(rows), np.array(stamps), np.array(cams)
+    a, stamps, cams = np.array(rows), np.array(row_stamps), np.array(row_cams)
     g = a[:, :3]
     rhs = -a[:, 3] - a[:, 2] * BALL_R
     weights = np.full(len(a), 0.1)  # About 1/depth until the first fit gives depths.
@@ -544,6 +577,7 @@ def _algebraic_hinge(observations, estimates, span, min_side):
 
     # Two passes on a 1 ms grid are enough to start the refinement, which then moves
     # the contact time continuously.
+    theta = None
     for _ in range(2):  # Reweight algebraic rows by 1/depth so residuals approach pixels.
         best = _search(solve, span, fine=False)
         if best is None:
@@ -564,7 +598,7 @@ def _accel_prior(b):
     """Expected c = a/2 at velocity b. The speed is capped: along one camera's line of
     sight velocity is barely observed, and drag at an unbounded fitted speed would feed
     the error back."""
-    speed = min(np.linalg.norm(b), MAX_BALL_SPEED)
+    speed = min(float(np.linalg.norm(b)), MAX_BALL_SPEED)
     return (-DRAG_K * speed * b - np.array([0, 0, GRAVITY])) / 2
 
 
@@ -611,8 +645,10 @@ def _residuals(theta, observations, estimates, skid_s, jacobian=False):
     for (times, pixels), camera in zip(observations, estimates, strict=True):
         if len(times) == 0:
             continue
-        flight = _flight_points(theta, times, skid_s, jacobian)
-        X, dX = flight if jacobian else (flight, None)
+        if jacobian:
+            X, dX = _flight_points(theta, times, skid_s, jacobian=True)
+        else:
+            X, dX = _flight_points(theta, times, skid_s), None
         P = camera.P
         Xh = np.column_stack([X, np.ones(len(X))])
         w = Xh @ P[2]
@@ -626,7 +662,7 @@ def _residuals(theta, observations, estimates, skid_s, jacobian=False):
     sigma_c = ACCEL_PRIOR_SIGMA / 2
     prior = [(theta[5:8] - _accel_prior(theta[2:5])) / sigma_c]
     prior.append((theta[11:14] - _accel_prior(theta[8:11])) / sigma_c)
-    speeds = [np.linalg.norm(theta[2:5]), np.linalg.norm(theta[8:11])]
+    speeds = [float(np.linalg.norm(theta[2:5])), float(np.linalg.norm(theta[8:11]))]
     prior.append(np.array([max(v - SPEED_LIMIT, 0.0) / SPEED_PENALTY_SIGMA for v in speeds]))
     r = (np.concatenate(parts), np.concatenate(prior))
     if not jacobian:
@@ -719,9 +755,13 @@ def gate(estimate, normal, calibrations):
     if estimate is None or estimate[1] is None:
         return None
     point, cov, velocity = estimate
-    cal = [calibration_covariance(c, point) for c in calibrations]
+    covariances = [calibration_covariance(c, point) for c in calibrations]
     # Cameras fitted together: their independent calibration errors combine.
-    cal = cal[0] if len(cal) == 1 else np.linalg.inv(sum(np.linalg.inv(c) for c in cal))
+    cal = (
+        covariances[0]
+        if len(covariances) == 1
+        else np.linalg.inv(sum(np.linalg.inv(c) for c in covariances))
+    )
     cov = cov + cal + np.eye(2) * MODEL_FLOOR_M**2
     if not _usable(cov) or math.sqrt(normal @ cov @ normal) > GATE_SIGMA_M:
         return None
@@ -783,10 +823,11 @@ def run_trial(args):
 
     normal = np.zeros(2)
     normal[shot.axis] = 1.0
-    out = {}
+    out: dict[str, tuple[float, float | None] | None] = {}  # method -> (error, sigma)
     for method in methods:
         if method == "single_today":
-            result = single_today(*observations[0], calibrations[0].homography)
+            times, pixels = observations[0]
+            result = single_today(times, pixels, calibrations[0].homography)
         elif method == "single_best":
             result = gate(single(0), normal, calibrations[:1])
         elif len(cameras) < 2:
@@ -823,7 +864,7 @@ def summarize(rows, methods):
     no sigma; its confident calls are those it does not flag as near the boundary.
     "within_2sigma" is the share of errors inside 2 sigma (95.4% if sigma is honest).
     """
-    table = {}
+    table: dict[tuple[str, str, str], dict[str, Any]] = {}  # (config, method, region)
     for config, region, d, out in rows:
         for method in methods:
             if method not in out:
@@ -892,19 +933,12 @@ def summarize(rows, methods):
 
 
 def run_grid(configs, settings, trials, methods, seed, pool):
-    jobs = []
-    for config in configs:  # Same seeds per layout: every layout sees the same shots.
-        for r_index, region in enumerate(REGIONS):
-            for i in range(trials):
-                jobs.append(
-                    (
-                        config,
-                        region,
-                        settings,
-                        seed + 1_000_003 * r_index + 7919 * i,
-                        methods,
-                    )
-                )
+    jobs = [
+        (config, region, settings, seed + 1_000_003 * r_index + 7919 * i, methods)
+        for config in configs  # Same seeds per layout: every layout sees the same shots.
+        for r_index, region in enumerate(REGIONS)
+        for i in range(trials)
+    ]
     rows = pool.map(run_trial, jobs, chunksize=16)
     return summarize(rows, methods)
 
@@ -1142,15 +1176,16 @@ def self_check():
             region = list(REGIONS)[i % len(REGIONS)]
             errors = _raw_fit_errors("same_baseline", region, settings, 100 + i)
             for k, error in enumerate(errors):
-                assert error is not None, (name, region, k)
+                if error is None:
+                    raise AssertionError(f"no fit: {name}, {region}, estimate {k}")
                 worst[k] = max(worst[k], abs(error))
         labels = ("camera 1 alone", "camera 2 alone", "both cameras")
         print(
             name, {lab: f"{w * 1000:.1f} mm" for lab, w in zip(labels, worst, strict=True)}, "worst"
         )
-        if limit is not None:
+        if limit is not None and not worst.max() < limit:
             # Quadratic segments approximate drag flight: a few millimetres of model error.
-            assert worst.max() < limit, worst
+            raise AssertionError(f"{name}: worst errors {worst} m exceed {limit} m")
     for name, cams in CONFIGS.items():
         print(name, [f"{c.hfov_deg:.0f} deg hfov at {np.round(c.centre, 1)}" for c in cams])
 
@@ -1175,7 +1210,7 @@ def _decision_cell(entry):
 def markdown_table(summary, label="", cell=_cell):
     """Rows per config and method; cells are p95 |error| / correct calls within 15 cm,
     or with cell=_decision_cell, confident calls made / their accuracy."""
-    keys = {}
+    keys: dict[tuple[str, str], dict[str, Any]] = {}  # (config, method) -> {region: entry}
     for key in summary:
         config, method, region = key.split("|")
         keys.setdefault((config, method), {})[region] = summary[key]

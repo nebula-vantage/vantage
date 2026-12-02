@@ -41,6 +41,8 @@ def scrim():
     """Dark gradient along the bottom so white type reads over any footage."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     px = img.load()
+    if px is None:  # Pillow returns None only for an image without pixel data
+        raise RuntimeError("new RGBA image has no pixel access")
     top = int(H * 0.52)
     for y in range(top, H):
         a = int(175 * ((y - top) / (H - top)) ** 1.4)

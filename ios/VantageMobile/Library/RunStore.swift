@@ -283,7 +283,10 @@ final class RunStore {
                 try await Self.removeFolder(folder)
             } catch {
                 deletedAll = false
-                Self.log.error("Could not delete \(folder.lastPathComponent, privacy: .public): \(String(describing: error), privacy: .public)")
+                Self.log.error("""
+                    Could not delete \(folder.lastPathComponent, privacy: .public): \
+                    \(String(describing: error), privacy: .public)
+                    """)
             }
         }
         reload()

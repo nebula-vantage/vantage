@@ -1,0 +1,19 @@
+{
+  "name": "vantage",
+  "private": true,
+  "description": "Checks for the repository's JavaScript. The web app, landing site and rollout dashboard ship without npm packages; these are development tools only.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "lint": "eslint --max-warnings 0",
+    "typecheck": "tsc -p jsconfig.json && tsc -p dashboard/jsconfig.json && tsc -p pipeline/vantage/web/jsconfig.json"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "typescript": "7.0.2"
+  }
+}
