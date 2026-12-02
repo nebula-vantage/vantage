@@ -11,7 +11,8 @@ const TABS = [["overview", "Overview"], ["features", "Features"], ["rollout", "R
 const WINDOWS = [["8", "8 weeks"], ["12", "12 weeks"], ["26", "26 weeks"]];
 /** @type {UI} */
 const ui = {
-  tab: VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "overview",
+  // Only one of the four tabs: an address such as #constructor or #__proto__ opens the overview.
+  tab: TABS.find(([tab]) => tab === location.hash.slice(1))?.[0] ?? "overview",
   weeks: WINDOWS.find(([w]) => w === localStorage.getItem("weeks"))?.[0] ?? "8",
   active: "weeks",
   retention: "exact",
