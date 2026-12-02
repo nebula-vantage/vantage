@@ -1,3 +1,5 @@
+// page.evaluate() and waitForFunction() callbacks run in the browser, where these exist.
+/* global document, window */
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
