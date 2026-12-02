@@ -274,7 +274,7 @@ jobs:
     name: CI result
     # The check to require on main: it fails if any job above failed or was cancelled.
     if: always()
-    needs: [site, dashboard, test]
+    needs: [web-e2e, site, dashboard, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
