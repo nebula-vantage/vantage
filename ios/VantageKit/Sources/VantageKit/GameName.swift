@@ -21,8 +21,9 @@ public enum GameName {
         if let dot = base.lastIndex(of: "."), base.drop(while: { $0 == "." }).contains(".") {
             stem = String(base[..<dot])
         }
-        stem = stem.trimmingCharacters(in: .whitespaces)
-        if stem.isEmpty || isDeviceName(stem) || isCodedSlug(stem) {
+        // A tab or a run of spaces reads as one space.
+        stem = stem.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if readsAsCameraName(stem) {
             return timeName(fileNameTimestamp(stem, calendar: calendar) ?? recordedAt ?? analyzedAt, calendar: calendar)
         }
         var words = stem.replacingOccurrences(of: "_", with: " ")
@@ -34,7 +35,20 @@ public enum GameName {
         if name == name.lowercased() {
             name = first.uppercased() + name.dropFirst()
         }
-        return String(name.prefix(maxLength)).trimmingCharacters(in: .whitespaces)
+        name = String(name.prefix(maxLength)).trimmingCharacters(in: .whitespaces)
+        // A name that would read as a camera's ("clip_" shown as "Clip") is named by the day and
+        // time, as the web app's game_names.py does, so both name a video the same way.
+        if readsAsCameraName(name) {
+            return timeName(fileNameTimestamp(stem, calendar: calendar) ?? recordedAt ?? analyzedAt, calendar: calendar)
+        }
+        return name
+    }
+
+    /// Whether a name, as written or as shown, is one a camera or a tool made rather than a title.
+    /// Separators around it aren't part of it: "clip_" and "_video" are a bare "clip" and "video".
+    static func readsAsCameraName(_ text: String) -> Bool {
+        let core = text.trimmingCharacters(in: CharacterSet(charactersIn: " _-"))
+        return core.isEmpty || isDeviceName(core) || isCodedSlug(core)
     }
 
     /// "morning" (5–11), "afternoon" (12–16), "evening" (17–20) or "night".

@@ -31,6 +31,28 @@ final class GameNameTests: XCTestCase {
         }
     }
 
+    func testSeparatorsAroundACameraNameAreIgnored() {
+        // "clip_" is a bare "clip", as a camera names it. Kept as "Clip", it would read as a camera
+        // name the next time, which the web app does when it lists saved games.
+        for fileName in [
+            "clip__.mov", "_video.mp4", "video-.mp4", "untitled_3_.mov", "-IMG_4021-.MOV", "untitled\t3.mov",
+            "img__20261128__20261128_img_.mp4",
+        ] {
+            XCTAssertEqual(name(fileName), "Saturday evening game", fileName)
+        }
+    }
+
+    func testEveryMadeNameReadsBackUnchanged() {
+        for fileName in [
+            "IMG_4021.MOV", "clip__.mov", "_video.mp4", "clipboard.mp4", "Clipper Cup.mp4", "C0042 finals.mp4",
+            "Video of the final.mov", "no-suffix", "Mixed   doubles__semis.webm", "tuesday-league-final.mov",
+            "Finals - game 2.mp4", "2026-05-01-doubles.mp4", "round_01.mp4", "Video\tof the final.mov",
+        ] {
+            let made = name(fileName)
+            XCTAssertEqual(name(made), made, fileName)
+        }
+    }
+
     func testATimestampInTheFileNameWinsOverTheAnalysisTime() {
         XCTAssertEqual(name("VID_20261126_073015.mp4"), "Thursday morning game")
         XCTAssertEqual(name("VID_20261127_134501.mp4"), "Friday afternoon game")

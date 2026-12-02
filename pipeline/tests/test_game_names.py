@@ -155,6 +155,47 @@ class GameNameTests(unittest.TestCase):
                 self.assertEqual(readable_name(name, SATURDAY_EVENING), name)
         self.assertEqual(readable_name("IMG_4021", SATURDAY_EVENING), "Saturday evening game")
 
+    def test_separators_around_a_camera_name_are_ignored(self):
+        # "clip_" is a bare "clip", as a camera names it. Kept as "Clip", the games list would
+        # read the saved name again and show the day and time instead.
+        for filename in (
+            "clip__.mov",
+            "_video.mp4",
+            "video-.mp4",
+            "untitled_3_.mov",
+            "-IMG_4021-.MOV",
+            "untitled\t3.mov",
+            "img__20261128__20261128_img_.mp4",
+        ):
+            with self.subTest(filename):
+                self.assertEqual(game_name(filename, SATURDAY_EVENING), "Saturday evening game")
+
+    def test_every_made_name_reads_back_unchanged(self):
+        # A saved game keeps the name made at upload, and the games list reads it again later.
+        later = wall_clock(2026, 12, 2, 9, 0)
+        for filename in (
+            "IMG_4021.MOV",
+            "Screen Recording 2026-11-28 at 7.05.12 PM.mov",
+            "clip__.mov",
+            "_video.mp4",
+            "clipboard.mp4",
+            "Clipper Cup.mp4",
+            "C0042 finals.mp4",
+            "Video of the final.mov",
+            "no-suffix",
+            "Mixed   doubles__semis.webm",
+            "tuesday-league-final.mov",
+            "Finals - game 2.mp4",
+            "2026-05-01-doubles.mp4",
+            "round_01.mp4",
+            "indoor_doubles_fwuks_0500_long_mid_baseline.mp4",
+            "A" * 200 + ".mp4",
+            "Video\tof the final.mov",
+        ):
+            made = game_name(filename, SATURDAY_EVENING)
+            with self.subTest(filename):
+                self.assertEqual(readable_name(made, later), made)
+
     def test_long_names_are_cut_to_the_stored_length(self):
         name = game_name("A" * 200 + ".mp4", SATURDAY_EVENING)
         self.assertEqual(len(name), 120)
