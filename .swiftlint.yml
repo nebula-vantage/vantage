@@ -1,5 +1,6 @@
-# SwiftLint for the iPhone app, VantageKit and the Swift tools. CI runs `swiftlint lint --strict`
-# from the repository root, so any violation fails the build.
+# SwiftLint for the iPhone app, VantageKit and the Swift tools. CI installs this version and runs
+# `swiftlint lint --strict` from the repository root, so any violation fails the build. Another
+# version stops with an error instead of linting with different rules.
 swiftlint_version: 0.65.1
 
 included:
@@ -8,36 +9,79 @@ included:
 excluded:
   - ios/VantageKit/.build
 
+# On top of the default rules: likely bugs, accessibility, and faster or clearer equivalents.
 opt_in_rules:
   - accessibility_label_for_image
   - accessibility_trait_for_button
+  - array_init
+  - async_without_await
   - contains_over_filter_count
   - contains_over_filter_is_empty
   - contains_over_first_not_nil
   - contains_over_range_nil_comparison
   - discarded_notification_center_observer
-  - discouraged_optional_boolean
+  - discouraged_assert
+  - discouraged_object_literal
   - empty_collection_literal
   - empty_count
   - empty_string
   - empty_xctest_method
   - fatal_error_message
+  - final_test_case
   - first_where
   - flatmap_over_map_reduce
   - identical_operands
+  - implicitly_unwrapped_optional
+  - joined_default_parameter
   - last_where
   - legacy_multiple
-  - legacy_objc_type
   - legacy_uigraphics_function
+  - lower_acl_than_parent
   - overridden_super_call
+  - override_in_extension
+  - prefer_zero_over_explicit_init
   - private_swiftui_state
   - prohibited_super_call
+  - raw_value_for_camel_cased_codable_enum
   - redundant_nil_coalescing
+  - reduce_into
+  - return_value_from_void_function
   - sorted_first_last
   - toggle_bool
+  - unavailable_function
   - unhandled_throwing_task
+  - unneeded_escaping
+  - unneeded_throws_rethrows
   - unowned_variable_capture
   - weak_delegate
+  - xct_specific_matcher
 
 disabled_rules:
+  # Layout the code deliberately differs on; enforcing it would only reformat working code.
+  - statement_position # short `if … { … }` and `else { … }` on consecutive lines
+  - trailing_comma # some multi-line literals end with a comma and some don't
   - todo
+  # Flags every String(decoding:as: UTF8.self). The code only decodes encoder output and ASCII
+  # with it, where the failable initializer would add error paths that can't happen.
+  - optional_data_string_conversion
+
+# Limits a little above the largest today, so nothing grows much further without a look.
+line_length: 140
+file_length:
+  warning: 500
+type_body_length:
+  warning: 450
+function_body_length:
+  warning: 100
+cyclomatic_complexity:
+  warning: 15
+function_parameter_count:
+  warning: 8
+large_tuple:
+  warning: 4
+nesting:
+  type_level: 2 # test fixtures decode nested JSON
+  ignore_coding_keys: true
+identifier_name:
+  min_length: 1 # x, y, dt and i read best in the geometry and tracking math
+  max_length: 50

@@ -53,7 +53,7 @@ public struct BallTracker: Sendable {
     public let diagonal: Double
 
     private var last: (time: Double, ball: TrackedBall)?
-    public private(set) var velocity = CGVector(dx: 0, dy: 0)
+    public private(set) var velocity = CGVector.zero
     private var pending: [(time: Double, detection: Detection)] = []
     private var anchor: (time: Double, center: CGPoint)?
     private var lastUpdate: Double?

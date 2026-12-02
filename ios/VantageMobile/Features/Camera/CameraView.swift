@@ -130,7 +130,8 @@ struct CameraView: View {
         return layout {
             Button { camera.toggleTracking() } label: {
                 VStack(spacing: 3) {
-                    Image(systemName: "viewfinder").foregroundStyle(camera.tracking && camera.trackingAvailable ? Theme.Colors.positiveOnDark : .secondary)
+                    Image(systemName: "viewfinder")
+                        .foregroundStyle(camera.tracking && camera.trackingAvailable ? Theme.Colors.positiveOnDark : .secondary)
                     Text(camera.trackingAvailable ? (camera.tracking ? "Tracking on" : "Tracking off") : "Tracking unavailable")
                         .font(.caption2.weight(.semibold))
                         .lineLimit(2)
@@ -147,6 +148,7 @@ struct CameraView: View {
                 .padding(.horizontal, wide ? 0 : 10)
             VStack(spacing: 3) {
                 Image(systemName: camera.hasAudio ? "mic" : "mic.slash")
+                    .accessibilityHidden(true)
                 Text(camera.hasAudio ? "Sound on" : "No sound").font(.caption2)
             }
             .foregroundStyle(.secondary)

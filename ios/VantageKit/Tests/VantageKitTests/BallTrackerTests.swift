@@ -10,7 +10,12 @@ final class BallTrackerTests: XCTestCase {
         Detection(classID: DetectionClass.ball, confidence: confidence, box: [x - 2, y - 2, x + 2, y + 2])
     }
     private func select(_ candidates: [Detection], _ time: Double) -> TrackedBall? {
-        try! tracker.select(candidates, at: time)
+        do {
+            return try tracker.select(candidates, at: time)
+        } catch {
+            XCTFail("select at \(time) threw \(error)")
+            return nil
+        }
     }
 
     override func setUp() { tracker = BallTracker(width: 640, height: 360) }
@@ -108,18 +113,18 @@ final class BallTrackerTests: XCTestCase {
         XCTAssertEqual(Set(selected.compactMap { $0?.trackID }).count, 1)
     }
 
-    func testStaticSuppressionIsFrameRateIndependent() {
+    func testStaticSuppressionIsFrameRateIndependent() throws {
         for fps in [30, 120] {
             var tracker = BallTracker(width: 640, height: 360)
-            for i in 0..<(2 * fps) { _ = try! tracker.select([ball(500, confidence: 0.3)], at: Double(i) / Double(fps)) }
+            for i in 0..<(2 * fps) { _ = try tracker.select([ball(500, confidence: 0.3)], at: Double(i) / Double(fps)) }
             // The leaf is suppressed; a new ball at another spot is a valid seed (no selection yet).
-            XCTAssertNil(try! tracker.select([ball(500), ball(100)], at: 2 + 1 / Double(fps)))
-            XCTAssertEqual(try! tracker.select([ball(500), ball(110)], at: 2 + 2 / Double(fps))?.center,
+            XCTAssertNil(try tracker.select([ball(500), ball(100)], at: 2 + 1 / Double(fps)))
+            XCTAssertEqual(try tracker.select([ball(500), ball(110)], at: 2 + 2 / Double(fps))?.center,
                            CGPoint(x: 110, y: 100), "fps \(fps)")
         }
     }
 
-    func testCaptureFPSDoesNotChangeSpeedOrGapLifetime() {
+    func testCaptureFPSDoesNotChangeSpeedOrGapLifetime() throws {
         for fps in [30, 120] {
             var tracker = BallTracker(width: 640, height: 360)
             var frames: [FrameDetections] = []
@@ -127,7 +132,7 @@ final class BallTrackerTests: XCTestCase {
             for i in 0..<fps {
                 let time = Double(i) / Double(fps)
                 let candidate = ball(100 + 120 * time)
-                tracked.append(try! tracker.select([candidate], at: time))
+                tracked.append(try tracker.select([candidate], at: time))
                 frames.append(FrameDetections(timeSeconds: time, width: 640, height: 360,
                                               inferenceMilliseconds: 0, detections: [candidate]))
             }
@@ -136,8 +141,8 @@ final class BallTrackerTests: XCTestCase {
             XCTAssertEqual(ids.count, 1)
             let samples = BallTrajectory.samples(frames: frames, tracked: tracked)
             XCTAssertTrue(samples.compactMap { $0 }.allSatisfy { $0.source == .observed })
-            XCTAssertNil(try! tracker.select([], at: 1.3))
-            XCTAssertNil(try! tracker.select([ball(300)], at: 1.4))
+            XCTAssertNil(try tracker.select([], at: 1.3))
+            XCTAssertNil(try tracker.select([ball(300)], at: 1.4))
         }
     }
 }

@@ -6,8 +6,8 @@ import SwiftUI
 struct StatTile: View {
     let label: String
     let value: String
-    var unit: String? = nil
-    var caption: String? = nil
+    var unit: String?
+    var caption: String?
 
     private var spokenValue: String {
         value == Format.missing ? "Not measured" : [value, unit].compactMap { $0 }.joined(separator: " ")

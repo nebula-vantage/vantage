@@ -20,11 +20,9 @@ public enum DetectionClass {
     /// Maps model class indices to canonical IDs from an Ultralytics `names` metadata string,
     /// e.g. "{0: 'person', 1: 'bicycle', ...}". Classes without an alias are dropped.
     public static func canonicalMap(namesMetadata: String) -> [Int: Int] {
-        let pattern = try! Regex(#"(\d+)\s*:\s*['"]([^'"]*)['"]"#)
         var map: [Int: Int] = [:]
-        for match in namesMetadata.matches(of: pattern) {
-            if let index = match[1].substring.flatMap({ Int($0) }),
-               let name = match[2].substring, let canonical = aliases[name.lowercased()] {
+        for match in namesMetadata.matches(of: #/(\d+)\s*:\s*['"]([^'"]*)['"]/#) {
+            if let index = Int(match.1), let canonical = aliases[match.2.lowercased()] {
                 map[index] = canonical
             }
         }
@@ -74,6 +72,8 @@ public struct FrameDetections: Codable, Sendable {
 public enum AnalysisError: LocalizedError {
     case message(String)
     public var errorDescription: String? {
-        switch self { case .message(let text): return text }
+        switch self {
+        case .message(let text): return text
+        }
     }
 }
