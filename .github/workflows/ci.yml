@@ -280,8 +280,10 @@ jobs:
             fi
             # "encountered an error" is how xcodebuild reports a test runner or app failing outside
             # any test (it never starts, fails to initialize for UI testing, or exits early);
-            # assertion failures are reported per test case instead.
-            if [[ $attempt != 3 ]] && grep -q -E "encountered an error|never finished bootstrapping|crashed while preparing|failed to initialize for UI testing|Timed out while launching|Failed to launch|Test crashed with signal|for simulator to boot" "$log"; then
+            # assertion failures are reported per test case instead. "Restarting after unexpected
+            # exit" means the app or simulator died or hung past the time allowance mid-test: when
+            # the simulator went down with it, XCTest's own retry runs nothing, so run again here.
+            if [[ $attempt != 3 ]] && grep -q -E "encountered an error|never finished bootstrapping|crashed while preparing|failed to initialize for UI testing|Timed out while launching|Failed to launch|Test crashed with signal|for simulator to boot|Restarting after unexpected exit" "$log"; then
               echo "::warning title=Simulator failed under the tests::The test runner couldn't start or the simulator went down (attempt $attempt of 3). Waiting for it to boot, then running the tests again."
               xcrun simctl bootstatus "$iphone" -b 2>&1 | tee "$RUNNER_TEMP/simulator-boot.log"
               continue
