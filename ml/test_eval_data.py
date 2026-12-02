@@ -33,7 +33,7 @@ def range_server(blob, requests):
 
 
 def write_video(path, frames, size=(64, 48), fps=30):
-    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, size)
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"mp4v"), fps, size)
     for _ in range(frames):
         writer.write(np.zeros((size[1], size[0], 3), np.uint8))
     writer.release()
@@ -67,9 +67,9 @@ class DownloadTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as temp,
             mock.patch.object(eval_data, "open_url", self.serve(b"0123456789", 10)),
+            self.assertRaises(ValueError),
         ):
-            with self.assertRaises(ValueError):
-                eval_data.download_many([("https://example.test/a", Path(temp) / "a", 11)])
+            eval_data.download_many([("https://example.test/a", Path(temp) / "a", 11)])
 
     def test_link_video_replaces_a_clip_left_from_an_older_download(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -88,7 +88,8 @@ class RemoteZipTests(unittest.TestCase):
         with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
             archive.writestr("big.bin", bytes(range(256)) * 40000)  # ~10 MB, never read
             archive.writestr("Dataset/game1/Label.csv", "file name,visibility\n0000.jpg,1\n")
-        blob, requests = buffer.getvalue(), []
+        blob = buffer.getvalue()
+        requests: list[tuple[int, int]] = []
         with mock.patch.object(eval_data, "open_url", range_server(blob, requests)):
             archive = eval_data.remote_zip("https://example.test/data.zip")
             self.assertEqual(
@@ -128,7 +129,11 @@ class RemoteZipTests(unittest.TestCase):
                 blob[start : end + 1], 206, {"Content-Range": f"bytes {start}-{end}/{len(blob)}"}
             )
             if answer == "cut off":
-                response.read = mock.Mock(side_effect=http.client.IncompleteRead(b"partial"))
+                self.enterContext(
+                    mock.patch.object(
+                        response, "read", side_effect=http.client.IncompleteRead(b"partial")
+                    )
+                )
             return response
 
         with mock.patch.object(eval_data, "open_url", open_url):
@@ -139,9 +144,12 @@ class RemoteZipTests(unittest.TestCase):
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:
             archive.writestr("../escape.txt", "x")
-        with tempfile.TemporaryDirectory() as temp, zipfile.ZipFile(buffer) as archive:
-            with self.assertRaises(ValueError):
-                eval_data.extract(archive, ["../escape.txt"], temp)
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            zipfile.ZipFile(buffer) as archive,
+            self.assertRaises(ValueError),
+        ):
+            eval_data.extract(archive, ["../escape.txt"], temp)
 
     @mock.patch.object(eval_data.time, "sleep")
     def test_range_must_match_requested_end_and_original_archive_size(self, _sleep):
@@ -151,23 +159,27 @@ class RemoteZipTests(unittest.TestCase):
                 responses += [
                     FakeResponse(b"0123456789", 206, {"Content-Range": header}) for _ in range(4)
                 ]
-                with mock.patch.object(eval_data, "open_url", side_effect=responses) as network:
-                    with eval_data.RemoteFile("https://example.test/archive") as remote:
-                        with self.assertRaises(OSError):
-                            remote.read(10)
-                        self.assertEqual(remote.tell(), 0)
+                with (
+                    mock.patch.object(eval_data, "open_url", side_effect=responses) as network,
+                    eval_data.RemoteFile("https://example.test/archive") as remote,
+                ):
+                    with self.assertRaises(OSError):
+                        remote.read(10)
+                    self.assertEqual(remote.tell(), 0)
                 self.assertEqual(network.call_count, 5)
 
     def test_probe_rejects_malformed_or_empty_archive_ranges(self):
         for header in ("bytes 1-1/10", "bytes 0-9/10", "bytes 0-0/0", "bytes 0-0/*", "invalid"):
-            with self.subTest(header=header):
-                with mock.patch.object(
+            with (
+                self.subTest(header=header),
+                mock.patch.object(
                     eval_data,
                     "open_url",
                     return_value=FakeResponse(b"x", 206, {"Content-Range": header}),
-                ):
-                    with self.assertRaises(OSError):
-                        eval_data.RemoteFile("https://example.test/archive")
+                ),
+                self.assertRaises(OSError),
+            ):
+                eval_data.RemoteFile("https://example.test/archive")
 
     @mock.patch.object(eval_data.time, "sleep")
     def test_oversized_range_responses_are_bounded_and_rejected(self, _sleep):
@@ -175,35 +187,41 @@ class RemoteZipTests(unittest.TestCase):
         responses = [
             FakeResponse(b"x" * 1000, 206, {"Content-Range": "bytes 0-9/10"}) for _ in range(4)
         ]
-        for response in responses:
-            response.read = mock.Mock(wraps=response.read)
-        with mock.patch.object(eval_data, "open_url", side_effect=[probe, *responses]):
-            with eval_data.RemoteFile("https://example.test/archive") as remote:
-                with self.assertRaises(OSError):
-                    remote.read(10)
-        for response in responses:
-            response.read.assert_called_once_with(11)
+        reads = [
+            self.enterContext(mock.patch.object(response, "read", wraps=response.read))
+            for response in responses
+        ]
+        with (
+            mock.patch.object(eval_data, "open_url", side_effect=[probe, *responses]),
+            eval_data.RemoteFile("https://example.test/archive") as remote,
+            self.assertRaises(OSError),
+        ):
+            remote.read(10)
+        for read in reads:
+            read.assert_called_once_with(11)
 
     def test_seeks_validate_arguments_without_moving_on_error(self):
-        with mock.patch.object(eval_data, "open_url", range_server(b"0123456789", [])):
-            with eval_data.RemoteFile("https://example.test/archive") as remote:
-                self.assertEqual(remote.seek(3), 3)
-                for offset, whence, error in (
-                    (-1, io.SEEK_SET, ValueError),
-                    (-4, io.SEEK_CUR, ValueError),
-                    (0, 9, ValueError),
-                    (1.5, io.SEEK_SET, TypeError),
-                ):
-                    with self.subTest(offset=offset, whence=whence), self.assertRaises(error):
-                        remote.seek(offset, whence)
-                    self.assertEqual(remote.tell(), 3)
-                self.assertEqual(remote.seek(-2, io.SEEK_END), 8)
-                self.assertEqual(remote.read(2), b"89")
-                self.assertEqual(remote.seek(20), 20)
-                self.assertEqual(remote.read(1), b"")
+        with (
+            mock.patch.object(eval_data, "open_url", range_server(b"0123456789", [])),
+            eval_data.RemoteFile("https://example.test/archive") as remote,
+        ):
+            self.assertEqual(remote.seek(3), 3)
+            for offset, whence, error in (
+                (-1, io.SEEK_SET, ValueError),
+                (-4, io.SEEK_CUR, ValueError),
+                (0, 9, ValueError),
+                (1.5, io.SEEK_SET, TypeError),
+            ):
+                with self.subTest(offset=offset, whence=whence), self.assertRaises(error):
+                    remote.seek(offset, whence)
+                self.assertEqual(remote.tell(), 3)
+            self.assertEqual(remote.seek(-2, io.SEEK_END), 8)
+            self.assertEqual(remote.read(2), b"89")
+            self.assertEqual(remote.seek(20), 20)
+            self.assertEqual(remote.read(1), b"")
 
     def test_zero_length_reads_and_closed_operations_do_not_fetch(self):
-        requests = []
+        requests: list[tuple[int, int]] = []
         with mock.patch.object(eval_data, "open_url", range_server(b"0123456789", requests)):
             remote = eval_data.RemoteFile("https://example.test/archive")
             self.assertEqual(remote.readinto(bytearray()), 0)
@@ -258,8 +276,8 @@ class WriteClipTests(unittest.TestCase):
         )
 
     def test_paths_stay_inside_the_checkout_when_ml_external_is_a_symlink(self):
-        with tempfile.TemporaryDirectory() as checkout, tempfile.TemporaryDirectory() as shared:
-            checkout = Path(checkout).resolve()
+        with tempfile.TemporaryDirectory() as temp, tempfile.TemporaryDirectory() as shared:
+            checkout = Path(temp).resolve()
             (checkout / "ml").mkdir()
             os.symlink(shared, checkout / "ml" / "external")
             root = checkout / "ml" / "external" / "eval" / "src"
