@@ -19,7 +19,7 @@
   function apply(choice) {
     const dark = choice === "dark" || (choice === "system" && system.matches);
     document.documentElement.classList.toggle("dark", dark);
-    const meta = document.querySelector('meta[name="theme-color"]');
+    const meta = /** @type {HTMLMetaElement | null} */ (document.querySelector('meta[name="theme-color"]'));
     if (meta) meta.content = dark ? "#0e1116" : "#f5f6f8";
   }
 

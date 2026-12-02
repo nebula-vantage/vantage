@@ -5,6 +5,7 @@
 // angle, with a match timeline and positioning measured from the player you pick.
 // Plain Canvas 2D keeps the app free of libraries and build steps.
 (() => {
+  /** Looks up an element of index.html; each caller knows its kind. @param {string} id @returns {any} */
   const $ = (id) => document.getElementById(id);
   const DEG = Math.PI / 180;
   const NEAR = 0.15;
@@ -570,7 +571,7 @@
         q.y1 < label.y + 73 && q.y2 > label.y - 73);
       const xs = [home, ...over.flatMap((q) => [inside(q.x1 - width / 2), inside(q.x2 + width / 2)])];
       const spots = xs.flatMap((x) => offsets.map((dy) => [x, dy]));
-      const at = ([x, dy]) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
+      const at = (/** @type {number[]} */ [x, dy]) => ({ x1: x - width / 2, x2: x + width / 2, y1: label.y + dy - 10, y2: label.y + dy + 10 });
       let spot = spots.find((candidate) => !hits(at(candidate), placed));
       if (spot === undefined && label.priority > 1) continue;
       // Crowded (partners side by side on a small court): over a figure rather than over
@@ -969,7 +970,7 @@
   }
 
   function renderViewButtons() {
-    document.querySelectorAll("[data-replay-view]").forEach((button) => {
+    /** @type {NodeListOf<HTMLButtonElement>} */ (document.querySelectorAll("[data-replay-view]")).forEach((button) => {
       const name = button.dataset.replayView;
       button.setAttribute("aria-pressed", String(name === replay.view));
       if (name === "you") button.disabled = !replay.you;
@@ -1142,7 +1143,7 @@
     const match = replay.data;
     const progress = $("replay-progress");
     // A rally button with nowhere to go says so, and keeps focus (aria-disabled, not disabled).
-    for (const [id, direction] of [["replay-prev", -1], ["replay-next", 1]]) {
+    for (const [id, direction] of /** @type {[string, number][]} */ ([["replay-prev", -1], ["replay-next", 1]])) {
       const stuck = String(jumpTarget(direction, t) === null);
       if ($(id).getAttribute("aria-disabled") !== stuck) $(id).setAttribute("aria-disabled", stuck);
     }
@@ -1262,7 +1263,7 @@
     }
     const order = { near: 0, far: 1 };
     const players = [...match.players].sort((a, b) => order[a.side] - order[b.side] || a.label.localeCompare(b.label));
-    const focused = list.contains(document.activeElement) ? document.activeElement.dataset.player : null;
+    const focused = list.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement).dataset.player : null;
     list.replaceChildren(
       ...players.map((player) => {
         const button = document.createElement("button");
@@ -1326,9 +1327,11 @@
 
   // Whole percentages that still add up to 100 (largest remainders get the spare points).
   function wholePercents(fractions) {
+    /** @type {[string, number][]} */
     const entries = Object.entries(fractions).map(([key, f]) => [key, f * 100]);
     const total = entries.reduce((sum, [, v]) => sum + v, 0);
     if (!total) return Object.fromEntries(entries.map(([key]) => [key, 0]));
+    /** @type {[string, number, number][]} */
     const floors = entries.map(([key, v]) => [key, Math.floor(v), v - Math.floor(v)]);
     let spare = Math.round(total) - floors.reduce((sum, [, v]) => sum + v, 0);
     for (const entry of [...floors].sort((a, b) => b[2] - a[2])) {
@@ -1744,7 +1747,7 @@
   }
 
   function once(target, events, timeoutMs) {
-    return new Promise((resolve) => {
+    return new Promise(/** @param {(value?: void) => void} resolve */ (resolve) => {
       const timer = setTimeout(done, timeoutMs);
       for (const name of events) target.addEventListener(name, done);
       function done() {

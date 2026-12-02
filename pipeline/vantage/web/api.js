@@ -39,6 +39,7 @@
         const message = typeof payload?.error === "string" && payload.error.trim()
           ? payload.error
           : "That request could not be completed. Try again.";
+        /** @type {Error & { status?: number, code?: string, field?: string }} */
         const error = new Error(message);
         error.status = response.status;
         if (typeof payload?.code === "string") error.code = payload.code;

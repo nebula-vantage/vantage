@@ -2,6 +2,7 @@
 
 // The browser owns presentation, local video playback, and practice checkmarks.
 // Reports and answers come from the same versioned API a future mobile client can use.
+/** Looks up an element of index.html; each caller knows its kind. @param {string} id @returns {any} */
 const $ = (id) => document.getElementById(id);
 const state = {
   session: null,
@@ -344,7 +345,7 @@ async function saveProfile(event) {
   try {
     const result = await api("/api/account/profile", { name: $("profile-name").value, email: $("profile-email").value });
     account.status = { ...account.status, account: result.account, email: result.account.email };
-    document.activeElement?.blur();
+    /** @type {HTMLElement | null} */ (document.activeElement)?.blur();
     renderAccount();
     $("profile-status").textContent = "Profile saved.";
   } catch (error) {
@@ -1869,8 +1870,8 @@ function relativeTime(value) {
   if (!value || !Number.isFinite(date.getTime())) return "";
   const seconds = (date.getTime() - Date.now()) / 1000;
   const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of [["year", 31536000], ["month", 2592000], ["week", 604800],
-    ["day", 86400], ["hour", 3600], ["minute", 60]]) {
+  for (const [unit, size] of /** @type {[Intl.RelativeTimeFormatUnit, number][]} */ ([["year", 31536000],
+    ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]])) {
     if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
   }
   return "just now";
@@ -2732,7 +2733,7 @@ $("stats-file").addEventListener("change", async (event) => {
   } catch (error) { showError(error.message || "Could not import this analysis."); }
 });
 document.addEventListener("click", (event) => {
-  const link = event.target.closest("a[data-route]");
+  const link = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (event.target).closest("a[data-route]"));
   if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const url = new URL(link.href, window.location.href);
   if (url.origin !== window.location.origin) return;
@@ -2806,7 +2807,7 @@ document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
     $("ai-coach-player").focus({ preventScroll: true });
   });
 });
-window.addEventListener("vantage:player-chosen", (event) => {
+window.addEventListener("vantage:player-chosen", (/** @type {CustomEvent} */ event) => {
   if (!state.session || event.detail?.sessionId !== state.session.id) return;
   if (!readStorage(playerKey()) && event.detail.label) {
     $("ai-coach-player").value = event.detail.label;
@@ -3459,6 +3460,7 @@ function renderCalibration() {
   edge.setAttribute("width", video.width);
   edge.setAttribute("height", video.height);
   edge.setAttribute("class", "calibration-edge");
+  /** @type {SVGElement[]} */
   const nodes = [edge];
   const points = analysis.corners.filter((point) => validCorner(point, video));
   if (points.length > 1) {
