@@ -2,14 +2,18 @@
 // optional line over them), a sparkline, and labelled bars. Each redraws at its box's width.
 
 const NS = "http://www.w3.org/2000/svg";
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+/** @type {Record<string, string>} */
+const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+/** @param {unknown} s */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ENTITIES[c]);
 
-/** Round tick steps (1, 2, 5 × 10ⁿ) covering min to max in about four steps. */
+/** Round tick steps (1, 2, 5 × 10ⁿ) covering min to max in about four steps. @param {number} min @param {number} max */
 function ticks(min, max, count = 4, integers = false) {
   if (max === min) max = min + 1;
   const raw = (max - min) / count;
   const power = 10 ** Math.floor(Math.log10(raw));
-  let step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
+  // 10 × power is always at least raw, so find() finds a step.
+  let step = /** @type {number} */ ([1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw));
   if (integers) step = Math.max(1, Math.round(step));
   const out = [];
   for (let v = Math.floor(min / step) * step; v <= max + step * 1e-9; v += step) out.push(+v.toFixed(10));
@@ -18,11 +22,16 @@ function ticks(min, max, count = 4, integers = false) {
 }
 
 /**
- * Columns, one group per label.
- * @param {HTMLElement} box
- * @param {{ labels: string[], tips?: string[], series: { name: string, color: string, values: (number|null)[] }[],
+ * @typedef {{ labels: string[], tips?: string[], series: { name: string, color: string, values: (number|null)[] }[],
  *   stacked?: boolean, line?: { name: string, color: string, values: number[] }, yFormat?: (v: number) => string,
- *   yMax?: number, valueLabels?: (v: number) => string, height?: number }} options
+ *   yMax?: number, valueLabels?: (v: number) => string, height?: number }} ColumnOptions
+ */
+/** @typedef {HTMLElement & { _observer?: ResizeObserver, _width?: number }} ChartBox  It keeps its observer and width. */
+
+/**
+ * Columns, one group per label.
+ * @param {ChartBox} box
+ * @param {ColumnOptions} options
  */
 export function columns(box, options) {
   const draw = () => drawColumns(box, options);
@@ -35,6 +44,7 @@ export function columns(box, options) {
   }
 }
 
+/** @param {ChartBox} box @param {ColumnOptions} options */
 function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat = String, yMax, valueLabels, height = 220 }) {
   box._width = box.clientWidth;
   const width = Math.max(box.clientWidth, 240);
@@ -53,6 +63,7 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
     lo = Math.min(lo, down);
   }
   // Counts of people get whole-number ticks: no 0.5 of a person.
+  /** @param {number | null} v */
   const whole = (v) => v == null || Number.isInteger(v);
   const integers = series.every((s) => s.values.every(whole)) && (!line || line.values.every(whole));
   const scale = ticks(lo, yMax ?? Math.max(hi, 1), 4, integers && yMax == null);
@@ -62,9 +73,11 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
   const pad = { l: labelWidth, r: 6, t: valueLabels ? 18 : 8, b: 24 };
   const plotW = width - pad.l - pad.r;
   const plotH = height - pad.t - pad.b;
+  /** @param {number} v */
   const y = (v) => pad.t + ((top - v) / (top - bottom)) * plotH;
   const slot = plotW / n;
   const barW = Math.max(4, Math.min(44, slot * (stacked || series.length === 1 ? 0.62 : 0.8) / (stacked ? 1 : series.length)));
+  /** @type {string[]} */
   const parts = [];
   for (const t of scale) {
     parts.push(`<line class="${t === 0 ? "zero" : "grid-line"}" x1="${pad.l}" x2="${width - pad.r}" y1="${y(t)}" y2="${y(t)}"/>`);
@@ -102,14 +115,16 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
     parts.push(`<polyline points="${points}" fill="none" stroke="${line.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
   }
   box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img">${parts.join("")}</svg>`;
-  const svg = box.firstElementChild;
-  svg.addEventListener("pointermove", (e) => tip(e.target));
-  svg.addEventListener("click", (e) => tip(e.target));
+  const svg = /** @type {SVGSVGElement} */ (box.firstElementChild);
+  // Targets inside the drawing are its SVG elements.
+  svg.addEventListener("pointermove", (e) => tip(/** @type {SVGElement} */ (e.target)));
+  svg.addEventListener("click", (e) => tip(/** @type {SVGElement} */ (e.target)));
   svg.addEventListener("pointerleave", () => hide());
   function hide() {
     box.querySelector(".tooltip")?.remove();
     box.querySelectorAll(".hit.on").forEach((r) => r.classList.remove("on"));
   }
+  /** @param {SVGElement} target */
   function tip(target) {
     if (!target.classList?.contains("hit")) return;
     const i = Number(target.dataset.i);
@@ -117,7 +132,7 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
     target.classList.add("on");
     const rows = series
       .filter((s) => s.values[i] != null)
-      .map((s) => `<div><span class="key" style="--c:${s.color}"></span>${esc(s.name)} <b>${esc((valueLabels ?? yFormat)(Math.abs(s.values[i])))}</b></div>`);
+      .map((s) => `<div><span class="key" style="--c:${s.color}"></span>${esc(s.name)} <b>${esc((valueLabels ?? yFormat)(Math.abs(/** @type {number} */ (s.values[i]))))}</b></div>`);
     if (line) rows.push(`<div><span class="key" style="--c:${line.color}"></span>${esc(line.name)} <b>${esc(yFormat(line.values[i] ?? 0))}</b></div>`);
     const el = document.createElement("div");
     el.className = "tooltip";
@@ -130,11 +145,11 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
   }
 }
 
-/** The legend under a chart. */
+/** The legend under a chart. @param {{ name: string, color: string }[]} items */
 export const legend = (items) =>
   `<div class="legend">${items.map((s) => `<span style="--c:${s.color}">${esc(s.name)}</span>`).join("")}</div>`;
 
-/** A tiny trend line, as an inline SVG string. */
+/** A tiny trend line, as an inline SVG string. @param {number[]} values */
 export function sparkline(values, color = "var(--accent)", w = 72, h = 22) {
   const max = Math.max(1, ...values);
   const step = values.length > 1 ? w / (values.length - 1) : w;
@@ -142,7 +157,11 @@ export function sparkline(values, color = "var(--accent)", w = 72, h = 22) {
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 }
 
-/** Labelled bars, each as wide as its share of `of` (or of the largest). */
+/**
+ * Labelled bars, each as wide as its share of `of` (or of the largest).
+ * @param {{ name: string, people: number }[]} rows
+ * @param {number} [of]
+ */
 export function bars(rows, of) {
   const top = of || Math.max(1, ...rows.map((r) => r.people));
   return `<ul class="bars">${rows

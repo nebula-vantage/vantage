@@ -2,25 +2,43 @@
 import { bars, columns, esc, legend, sparkline } from "./charts.js";
 import { ago, count, dayLabel, eventLabel, minutes, pct, phoneName, plural, weekLabel, weekTip, when } from "./format.js";
 
+/** @import { Dashboard } from "../metrics.mjs" */
+/** @import { ChartBox } from "./charts.js" */
+/** @typedef {Dashboard & { lastEventAt: string | null }} Data  What /api/dashboard answers. */
+/**
+ * @typedef {{ tab: string, weeks: string, active: string, retention: "exact" | "onOrAfter",
+ *   used: string, feature: string | null, search: string, status: string }} UI  What the page shows.
+ */
+/** @typedef {(el: HTMLElement, data: Data, ui: UI) => void} View  Fills `el` with a tab. */
+
+/** @type {{ key: "new" | "current" | "reactivated" | "resurrected", name: string, color: string }[]} */
 const STATES = [
   { key: "new", name: "New", color: "var(--new)" },
   { key: "current", name: "Current", color: "var(--current)" },
   { key: "reactivated", name: "Reactivated", color: "var(--reactivated)" },
   { key: "resurrected", name: "Resurrected", color: "var(--resurrected)" },
 ];
+/** @param {string} name @param {string[][]} options  Each [value, label] @param {string} value */
 const toggle = (name, options, value) =>
   `<div class="segmented" data-toggle="${name}">${options
     .map(([v, label]) => `<button type="button" data-value="${v}" aria-pressed="${v === value}">${label}</button>`)
     .join("")}</div>`;
+/** @param {string} title @param {string} about @param {string} body @param {string} [control] */
 const card = (title, about, body, control = "") =>
   `<section class="card"><div class="card-head"><div><h2>${title}</h2>${about ? `<p class="about">${about}</p>` : ""}</div>${control}</div>${body}</section>`;
+/** @param {string} label @param {string} value @param {string} detail */
 const tile = (label, value, detail) =>
   `<div class="tile"><div class="label">${label}</div><div class="value">${value}</div><div class="detail">${detail}</div></div>`;
+/** @param {number | null} v */
 const heat = (v) =>
   v == null
     ? `<td class="num"><div class="heat" style="color:var(--ink-3)">–</div></td>`
     : `<td class="num"><div class="heat" style="background:color-mix(in oklab, var(--accent) ${Math.round(8 + v * 62)}%, transparent)">${pct(v)}</div></td>`;
 
+/** A part of the view just written into `el`. @param {HTMLElement} el @param {string} selector */
+const part = (el, selector) => /** @type {ChartBox} */ (el.querySelector(selector));
+
+/** @type {View} */
 export function overview(el, data, ui) {
   const k = data.kpis;
   const change = k.wau - k.wauBefore;
@@ -50,18 +68,18 @@ export function overview(el, data, ui) {
     ${card("Growth accounting, weekly", "New, retained and resurrected people each week, and those who churned below the line.", `<div class="chart" id="growth"></div>${legend([STATES[0], { name: "Retained", color: "var(--current)" }, { name: "Resurrected", color: "var(--resurrected)" }, { name: "Churned", color: "var(--churned)" }])}`)}
   `;
   if (ui.active === "weeks") {
-    columns(el.querySelector("#active"), {
+    columns(part(el, "#active"), {
       labels: data.weekly.map(weekLabel), tips: data.weekly.map(weekTip), stacked: true,
       series: STATES.map((s) => ({ ...s, values: data.weekly.map((w) => w[s.key]) })),
     });
   } else {
-    columns(el.querySelector("#active"), {
+    columns(part(el, "#active"), {
       labels: data.daily.map((d) => dayLabel(d.day)),
       series: [{ name: "People", color: "var(--accent)", values: data.daily.map((d) => d.people) }],
     });
   }
   const mode = ui.retention;
-  columns(el.querySelector("#retention"), {
+  columns(part(el, "#retention"), {
     labels: data.retention.map((r) => `W${r.n}`),
     tips: data.retention.map((r) => `Week ${r.n}, of ${plural(r.of, "install")} old enough`),
     series: [{ name: "Back", color: "var(--accent)", values: data.retention.map((r) => r[mode]) }],
@@ -71,13 +89,13 @@ export function overview(el, data, ui) {
     ...data.retention.filter((r) => r.of > 0 && r[mode] === 0).map((r) => `W${r.n}: none of ${r.of} back.`),
     ...data.retention.filter((r) => r.of === 0).map((r) => `W${r.n}: no installs old enough yet.`),
   ];
-  el.querySelector("#retention-note").textContent = notes.join(" ");
+  part(el, "#retention-note").textContent = notes.join(" ");
   const used = ui.used === "4" ? data.weeksUsed4 : data.weeksUsed8;
-  columns(el.querySelector("#used"), {
+  columns(part(el, "#used"), {
     labels: used.map((u) => String(u.weeks)), tips: used.map((u) => plural(u.weeks, "week")),
     series: [{ name: "People", color: "var(--current)", values: used.map((u) => u.people) }],
   });
-  columns(el.querySelector("#growth"), {
+  columns(part(el, "#growth"), {
     labels: data.growth.map(weekLabel), tips: data.growth.map(weekTip), stacked: true,
     series: [
       { name: "New", color: "var(--new)", values: data.growth.map((w) => w.new) },
@@ -88,6 +106,7 @@ export function overview(el, data, ui) {
   });
 }
 
+/** @type {View} */
 export function features(el, data, ui) {
   const list = data.features;
   if (!list.length) {
@@ -102,15 +121,17 @@ export function features(el, data, ui) {
       .map((f) => `<tr class="pick ${f === chosen ? "on" : ""}" data-feature="${esc(f.name)}"><td>${esc(eventLabel(f.name))}<span class="sub">${esc(f.name)}</span></td><td class="num">${pct(f.shareOfWau)}</td><td class="num hide-phone">${f.people}</td><td class="num hide-phone">${f.uses}</td><td class="num">${pct(f.again.rate)}${f.again.of ? `<span class="sub">of ${f.again.of}</span>` : ""}</td><td class="hide-phone">${sparkline(f.weekly.map((w) => w.people))}</td></tr>`)
       .join("")}</tbody></table></div>`)}
   `;
-  columns(el.querySelector("#feature"), {
+  columns(part(el, "#feature"), {
     labels: chosen.weekly.map(weekLabel), tips: chosen.weekly.map(weekTip),
     series: [{ name: "People", color: "var(--accent)", values: chosen.weekly.map((w) => w.people) }],
     line: { name: "Uses", color: "var(--current)", values: chosen.weekly.map((w) => w.uses) },
   });
 }
 
+/** @type {View} */
 export function rollout(el, data) {
   const f = data.funnel;
+  /** @param {number} n @param {number} of */
   const step = (n, of) => (of ? `${pct(n / of)}<span class="sub">${n}</span>` : "–");
   el.innerHTML = `
     ${card("Installs by week", `${plural(data.kpis.installs, "phone")} opened the app, ${count(data.kpis.installsThisWeek)} of them in the last 7 days.`, `<div class="chart" id="installs"></div>${legend([{ name: "New that week", color: "var(--accent)" }, { name: "All installs", color: "var(--current)" }])}`)}
@@ -129,13 +150,14 @@ export function rollout(el, data) {
       ${card("iOS", "", bars(data.systems))}
     </div>
   `;
-  columns(el.querySelector("#installs"), {
+  columns(part(el, "#installs"), {
     labels: data.installsByWeek.map(weekLabel), tips: data.installsByWeek.map(weekTip),
     series: [{ name: "New that week", color: "var(--accent)", values: data.installsByWeek.map((w) => w.new) }],
     line: { name: "All installs", color: "var(--current)", values: data.installsByWeek.map((w) => w.total) },
   });
 }
 
+/** @type {View} */
 export function users(el, data, ui) {
   const words = ui.search.trim().toLowerCase();
   const shown = data.users.filter(
