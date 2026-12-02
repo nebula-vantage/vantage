@@ -10,12 +10,13 @@
   function saved() {
     try {
       const choice = window.localStorage.getItem(KEY);
-      return CHOICES.includes(choice) ? choice : "system";
+      return choice !== null && CHOICES.includes(choice) ? choice : "system";
     } catch {
       return "system"; // Storage can be off (private windows, policies).
     }
   }
 
+  /** @param {string} choice */
   function apply(choice) {
     const dark = choice === "dark" || (choice === "system" && system.matches);
     document.documentElement.classList.toggle("dark", dark);
@@ -25,6 +26,7 @@
 
   // Switch at once: no colour transitions racing each other mid-switch, whether the person picked
   // a theme or the system changed (macOS's Auto appearance does at sunset).
+  /** @param {string} choice */
   function switchTo(choice) {
     const root = document.documentElement;
     root.classList.add("theme-switching");
@@ -40,6 +42,7 @@
   window.vantageTheme = {
     choices: CHOICES,
     get: saved,
+    /** @param {string} choice */
     set(choice) {
       if (!CHOICES.includes(choice)) return;
       try {

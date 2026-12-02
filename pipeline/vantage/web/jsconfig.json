@@ -1,7 +1,8 @@
 {
   // The web app's browser scripts, type-checked from their JSDoc: `npm run typecheck`.
-  // Not strict yet: element lookups and state that starts as null would need annotations on
-  // most lines first. globals.d.ts declares what the scripts share on the page's global object.
+  // jsconfig.strict.json checks api.js, theme.js and overlay.js strictly as well; app.js and
+  // replay.js aren't strict yet, since their state starts as null and most functions would need
+  // parameter types first. globals.d.ts declares what the scripts share on the page's global object.
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,

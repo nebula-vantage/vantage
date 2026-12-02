@@ -4,10 +4,18 @@
 // Requests are never retried here: a timed-out POST may still finish on the server.
 // An expired or missing session ("signed_out") is reported once to the app's handler.
 (() => {
+  /** @type {((error: Error) => void) | null} */
   let signedOutHandler = null;
 
+  /**
+   * @param {string} path
+   * @param {unknown} [body] sent as JSON in a POST; without it the request is a GET
+   * @param {{ timeoutMs?: number }} [options]
+   * @returns {Promise<any>}
+   */
   async function request(path, body, { timeoutMs = 30_000 } = {}) {
     const controller = new AbortController();
+    /** @type {RequestInit & { headers: Record<string, string> }} */
     const options = {
       headers: { Accept: "application/json" },
       signal: controller.signal,
