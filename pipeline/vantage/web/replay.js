@@ -1173,6 +1173,10 @@
 
   /** @param {string} name @param {boolean} [animate] */
   function setView(name, animate = true) {
+    // The presets in VIEWS plus the recorded camera and behind-you views. An unknown name, which
+    // only a script could pass through VantageReplay.view, would otherwise make render() throw;
+    // toggle() ignores unknown names too.
+    if (name !== "camera" && name !== "you" && !Object.hasOwn(VIEWS, name)) return;
     if (name === "you" && !replay.you) return;
     replay.view = name;
     replay.follow = { az: 0, el: 0, zoom: 1 };

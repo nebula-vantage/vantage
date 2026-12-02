@@ -1,7 +1,0 @@
-{
-  "extends": "./jsconfig.json",
-  "compilerOptions": {
-    "strict": true
-  },
-  "include": ["api.js", "theme.js", "overlay.js", "globals.d.ts"]
-}

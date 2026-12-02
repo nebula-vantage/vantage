@@ -7,7 +7,7 @@
   },
   "scripts": {
     "lint": "eslint --max-warnings 0",
-    "typecheck": "tsc -p jsconfig.json && tsc -p dashboard/jsconfig.json && tsc -p pipeline/vantage/web/jsconfig.json && tsc -p pipeline/vantage/web/jsconfig.strict.json"
+    "typecheck": "tsc -p jsconfig.json && tsc -p dashboard/jsconfig.json && tsc -p pipeline/vantage/web/jsconfig.json"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

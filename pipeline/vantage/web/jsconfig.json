@@ -1,13 +1,11 @@
 {
-  // The web app's browser scripts, type-checked from their JSDoc: `npm run typecheck`.
-  // jsconfig.strict.json checks api.js, theme.js and overlay.js strictly as well; app.js and
-  // replay.js aren't strict yet, since their state starts as null and most functions would need
-  // parameter types first. globals.d.ts declares what the scripts share on the page's global object.
+  // The web app's browser scripts, type-checked strictly from their JSDoc: `npm run typecheck`.
+  // globals.d.ts declares what the scripts share on the page's global object.
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
     "noEmit": true,
-    "strict": false,
+    "strict": true,
     "target": "es2024",
     "lib": ["es2024", "dom", "dom.iterable"],
     "module": "esnext",
