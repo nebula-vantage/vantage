@@ -1,19 +1,24 @@
 // The dashboard's one shared password, and the signed cookie that remembers it for 30 days.
 // Changing the password (the DASHBOARD_PASSWORD secret) signs everyone out.
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const COOKIE = "vantage_rollout";
 const DAYS = 30;
 
-/** @param {unknown} text */
-const digest = (text) => createHash("sha256").update(String(text)).digest();
 /**
- * Compares without leaking, through timing, how much of a guess was right.
+ * Compares without leaking, through timing, how much of a guess was right. A guess of another
+ * length is compared with the secret itself, so the time taken depends only on the secret's
+ * length, never on the guess, and nothing is hashed.
  * @param {unknown} given  A header or form value: anything but a string is wrong.
  * @param {string | undefined} expected  An unset secret matches nothing.
  */
-export const sameSecret = (given, expected) =>
-  typeof given === "string" && Boolean(expected) && timingSafeEqual(digest(given), digest(expected));
+export function sameSecret(given, expected) {
+  if (typeof given !== "string" || !expected) return false;
+  const guess = Buffer.from(given);
+  const secret = Buffer.from(expected);
+  const sameLength = guess.length === secret.length;
+  return timingSafeEqual(sameLength ? guess : secret, secret) && sameLength;
+}
 
 /** @param {string} password @param {number | string} expires */
 const sign = (password, expires) =>

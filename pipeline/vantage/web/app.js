@@ -4325,3 +4325,8 @@ async function startApp() {
 }
 
 void initialize();
+
+// index.html loads this file as a module (<script type="module">), so its top-level names, such as
+// $, are its own rather than the page's. The empty export tells tools that read the file on its
+// own (tsc, CodeQL) the same, where they would otherwise take it for a classic script.
+export {};
