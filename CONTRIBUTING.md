@@ -63,8 +63,9 @@ locally, the item gives the command.
   vulnerability with a fix in the image (Trivy). With Docker,
   `docker build dashboard` builds the same image. The landing site's checks live
   in its own repository, nebula-vantage/website.
-  *CI result* fails if any of these jobs failed or was cancelled, so it is the one
-  CI check to require.
+  *CI result* passes only if every one of these jobs succeeded, so a job that
+  failed, was cancelled or never got a runner fails it. It is the one CI check to
+  require.
 - **Lint** ([lint.yml](.github/workflows/lint.yml)) runs every pre-commit hook on
   all files and Gitleaks over the history:
   `uvx pre-commit run --all-files` and

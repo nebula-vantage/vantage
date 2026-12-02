@@ -319,7 +319,8 @@ jobs:
 
   ci-result:
     name: CI result
-    # The check to require on main: it fails if any job above failed or was cancelled.
+    # The check to require on main: it passes only if every job above succeeded. A job that
+    # failed, was cancelled or never got a runner (GitHub reports that one as "abandoned") fails it.
     if: always()
     needs: [web-e2e, dashboard, test]
     runs-on: ubuntu-latest
@@ -332,9 +333,8 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          if jq --exit-status 'any(.[]; .result == "failure" or .result == "cancelled")' \
-              <<< "$NEEDS" > /dev/null; then
-            echo "::error::A CI job failed or was cancelled."
+          if ! jq --exit-status 'all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::A CI job didn't succeed: it failed, was cancelled or never got a runner."
             exit 1
           fi
 
