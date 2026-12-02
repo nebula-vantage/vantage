@@ -2,8 +2,16 @@
 
 import math
 from collections import deque
+from typing import NamedTuple
 
 from vantage.court import project
+from vantage.records import Detection, FrameRecord, Point
+
+
+class _Sighting(NamedTuple):
+    record: FrameRecord
+    ball: Detection  # the record's ball
+    court: Point | None
 
 
 class MotionStream:
@@ -14,7 +22,8 @@ class MotionStream:
         self.cfg = config["motion"]
         self.diagonal = math.hypot(width, height)
         self.players = {}
-        self.ball_history = deque(maxlen=3)
+        # The latest consecutive ball observations.
+        self.ball_history: deque[_Sighting] = deque(maxlen=3)
         self.hits = []
         self.last_hit_s = -math.inf
 
@@ -111,12 +120,12 @@ class MotionStream:
     def _hit_candidate(self):
         if len(self.ball_history) != 3:
             return None
-        a, b, c = [entry[0] for entry in self.ball_history]
-        if b.time_s - self.last_hit_s < self.cfg["hit_cooldown_s"] or not b.paddles:
+        a, b, c = self.ball_history
+        if b.record.time_s - self.last_hit_s < self.cfg["hit_cooldown_s"] or not b.record.paddles:
             return None
         velocities = [
             tuple(
-                (q - p) / (right.time_s - left.time_s)
+                (q - p) / (right.record.time_s - left.record.time_s)
                 for p, q in zip(left.ball.center, right.ball.center, strict=True)
             )
             for left, right in ((a, b), (b, c))
@@ -129,16 +138,16 @@ class MotionStream:
         if angle < self.cfg["hit_min_turn_degrees"]:
             return None
         x, y = b.ball.center
-        for paddle in b.paddles:
+        for paddle in b.record.paddles:
             x1, y1, x2, y2 = paddle.box
             distance = math.hypot(max(x1 - x, 0, x - x2), max(y1 - y, 0, y - y2))
             if distance <= self.diagonal * self.cfg["hit_paddle_margin_diagonals"]:
-                self.last_hit_s = b.time_s
+                self.last_hit_s = b.record.time_s
                 return {
                     "type": "paddle_hit_candidate",
-                    "frame_index": b.index,
-                    "time_s": b.time_s,
-                    "emitted_at_s": c.time_s,
+                    "frame_index": b.record.index,
+                    "time_s": b.record.time_s,
+                    "emitted_at_s": c.record.time_s,
                     "ball_track_id": b.ball.track_id,
                     "pixel": b.ball.center,
                     "paddle_box_px": paddle.box,
@@ -158,21 +167,21 @@ class MotionStream:
             court = self._court(detection.center)
             speed_px = speed_kmh = None
             if self.ball_history:
-                previous, last_court = self.ball_history[-1]
+                previous, previous_ball, last_court = self.ball_history[-1]
                 if (
                     not self._adjacent(previous, record)
-                    or previous.ball.track_id is None
-                    or previous.ball.track_id != detection.track_id
+                    or previous_ball.track_id is None
+                    or previous_ball.track_id != detection.track_id
                 ):
                     self.ball_history.clear()
                 else:
                     dt = record.time_s - previous.time_s
-                    speed_px = math.dist(previous.ball.center, detection.center) / dt
+                    speed_px = math.dist(previous_ball.center, detection.center) / dt
                     if court is not None and last_court is not None:
                         candidate = math.dist(last_court, court) / dt * 3.6
                         if candidate <= self.config["trajectory"]["max_projected_speed_kmh"]:
                             speed_kmh = candidate
-            self.ball_history.append((record, court))
+            self.ball_history.append(_Sighting(record, detection, court))
             candidate = self._hit_candidate()
             if candidate is not None:
                 hits.append(candidate)

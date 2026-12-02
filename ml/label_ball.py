@@ -20,6 +20,7 @@ import argparse
 import sys
 from collections import OrderedDict
 from pathlib import Path
+from typing import TypedDict
 
 import cv2
 import numpy as np
@@ -43,6 +44,14 @@ ORANGE, WHITE, GREEN, RED, BLACK = (
     (0, 0, 0),
 )
 LEFT_KEYS, RIGHT_KEYS = {2, 63234, 65361, ord("a")}, {3, 63235, 65363, ord("d"), ord("s")}
+
+
+class ViewState(TypedDict):
+    """What the window shows, updated by the mouse callback and the key loop."""
+
+    mouse: tuple[int, int] | None  # cursor in window pixels, None when over the status bar
+    message: str
+    dirty: bool  # redraw before waiting for the next key
 
 
 class FrameReader:
@@ -87,7 +96,7 @@ def render(session, image, scale, mouse=None, message=""):
         they never cover the ball's pixels."""
 
         def to_px(p):
-            return (int(round((p[0] - origin[0]) * zoom)), int(round((p[1] - origin[1]) * zoom)))
+            return (round((p[0] - origin[0]) * zoom), round((p[1] - origin[1]) * zoom))
 
         def ring(box, color, extra, thickness):
             radius = int(max(box[2] - box[0], box[3] - box[1]) * zoom / 2) + gap + extra
@@ -228,7 +237,7 @@ def main():
         print(f"Wrote {args.preview_out}")
         return
 
-    state = {"mouse": None, "message": "", "dirty": True}
+    state: ViewState = {"mouse": None, "message": "", "dirty": True}
 
     def on_mouse(event, x, y, flags, param):
         if y >= int(height * scale):
@@ -271,7 +280,7 @@ def main():
                     state["message"] = (
                         "No suggestion here: click the ball, press N for no ball, or S to skip."
                     )
-            elif char in (ord("n"),):
+            elif char == ord("n"):
                 session.mark_absent()
             elif char in (8, 127):
                 session.clear()

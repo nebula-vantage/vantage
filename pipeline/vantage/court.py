@@ -2,6 +2,7 @@
 
 import json
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import cv2
@@ -55,8 +56,9 @@ def compute_homography(corners, width: int, height: int, config: dict):
         raise ValueError(
             "Corners must form a non-crossing court with a visible area. Press R and retry."
         )
-    destination = np.float32(
-        [[0, 0], [cfg["width_m"], 0], [cfg["width_m"], cfg["length_m"]], [0, cfg["length_m"]]]
+    destination = np.array(
+        [[0, 0], [cfg["width_m"], 0], [cfg["width_m"], cfg["length_m"]], [0, cfg["length_m"]]],
+        dtype=np.float32,
     )
     h = cv2.getPerspectiveTransform(points, destination)
     if not np.isfinite(h).all() or np.linalg.matrix_rank(h) != 3:
@@ -113,7 +115,7 @@ def calibrate(frame, output_dir: Path, config: dict, recalibrate: bool = False):
     scale = min(1.0, cfg["preview_width"] / width, cfg["preview_height"] / height)
     preview = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))))
     sx, sy = preview.shape[1] / width, preview.shape[0] / height
-    corners = []
+    corners: list[list[float]] = []
     names = ["near-left", "near-right", "far-right", "far-left"]
     window = "Court calibration: click corners; R reset; Enter confirm; Esc cancel"
 
@@ -146,7 +148,7 @@ def calibrate(frame, output_dir: Path, config: dict, recalibrate: bool = False):
             if len(corners) == 4:
                 cv2.polylines(
                     canvas,
-                    [np.int32([[x * sx, y * sy] for x, y in corners])],
+                    [np.array([[x * sx, y * sy] for x, y in corners], dtype=np.int32)],
                     True,
                     visual["ball_color"],
                     visual["line_width"],
@@ -183,7 +185,5 @@ def calibrate(frame, output_dir: Path, config: dict, recalibrate: bool = False):
             "opencv-python (not opencv-python-headless)."
         ) from exc
     finally:
-        try:
+        with suppress(cv2.error):
             cv2.destroyWindow(window)
-        except cv2.error:
-            pass

@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import cv2
@@ -47,7 +48,7 @@ class CrowdDetector(FakeDetector):
 class BatchingDetector(FakeDetector):
     """FakeDetector's frames, delivered through process_batch, noting each batch's size."""
 
-    sizes = []
+    sizes: ClassVar[list[int]] = []
 
     def process_batch(self, frames, indices, times):
         BatchingDetector.sizes.append(len(frames))
@@ -71,7 +72,7 @@ class PipelineTests(unittest.TestCase):
         self.output = self.root / "output"
         self.cfg = settings()
         self.cfg["runtime"]["progress_every_s"] = float("inf")
-        writer = cv2.VideoWriter(str(self.input), cv2.VideoWriter_fourcc(*"mp4v"), 30, (320, 240))
+        writer = cv2.VideoWriter(str(self.input), cv2.VideoWriter.fourcc(*"mp4v"), 30, (320, 240))
         self.assertTrue(writer.isOpened())
         for _ in range(60):
             writer.write(np.full((240, 320, 3), 40, dtype=np.uint8))
@@ -135,28 +136,28 @@ class PipelineTests(unittest.TestCase):
 
         from vantage.detector import Detector
 
-        def detector_with(boxes_for):
+        class ScriptedDetector(Detector):
             """A Detector whose model gives each frame boxes_for(batch size, position in it)."""
-            detector = Detector.__new__(Detector)
-            detector.calls = []
 
-            def predict(frames):
-                detector.calls.append(len(frames))
+            def __init__(self, boxes_for):  # No model to load: only _detect runs.
+                self.boxes_for = boxes_for
+                self.calls: list[int] = []
+
+            def _predict(self, frames):
+                self.calls.append(len(frames))
                 return [
-                    SimpleNamespace(boxes=boxes_for(len(frames), i)) for i in range(len(frames))
+                    SimpleNamespace(boxes=self.boxes_for(len(frames), i))
+                    for i in range(len(frames))
                 ]
 
-            detector._predict = predict
-            return detector
-
-        failing = detector_with(lambda size, _: [] if size > 1 else ["box"])
+        failing = ScriptedDetector(lambda size, _: [] if size > 1 else ["box"])
         self.assertEqual([r.boxes for r in failing._detect([1, 2, 3])], [["box"]] * 3)
         self.assertEqual(failing.calls, [3, 1, 1, 1])
         # A batch with a box anywhere is kept as it is, and so is a single empty frame.
-        partial = detector_with(lambda size, position: ["box"] if position == 0 else [])
+        partial = ScriptedDetector(lambda size, position: ["box"] if position == 0 else [])
         partial._detect([1, 2, 3])
         self.assertEqual(partial.calls, [3])
-        empty = detector_with(lambda size, position: [])
+        empty = ScriptedDetector(lambda size, position: [])
         empty._detect([1])
         self.assertEqual(empty.calls, [1])
 
@@ -295,9 +296,11 @@ class PipelineTests(unittest.TestCase):
                 "landing_heatmap.png",
             )
         }
-        with patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")):
-            with self.assertRaisesRegex(RuntimeError, "encoder failure"):
-                run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
+        with (
+            patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")),
+            self.assertRaisesRegex(RuntimeError, "encoder failure"),
+        ):
+            run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
         self.assertEqual(previous, {name: (self.output / name).read_bytes() for name in previous})
 
     def test_heatmap_failure_preserves_completed_outputs(self):
@@ -312,11 +315,13 @@ class PipelineTests(unittest.TestCase):
                 "landing_heatmap.png",
             )
         }
-        with patch(
-            "vantage.heatmap.render_landing_heatmap", side_effect=RuntimeError("PNG failure")
+        with (
+            patch(
+                "vantage.heatmap.render_landing_heatmap", side_effect=RuntimeError("PNG failure")
+            ),
+            self.assertRaisesRegex(RuntimeError, "PNG failure"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "PNG failure"):
-                run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
+            run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
         self.assertEqual(previous, {name: (self.output / name).read_bytes() for name in previous})
 
     def test_no_ball_end_to_end(self):
@@ -328,11 +333,11 @@ class PipelineTests(unittest.TestCase):
 
     def test_failed_run_keeps_previous_outputs(self):
         (self.output / "stats.json").write_text("previous")
-        with patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")):
-            with self.assertRaisesRegex(RuntimeError, "encoder failure"):
-                run_pipeline(
-                    self.input, self.output, config=self.cfg, detector_factory=EmptyDetector
-                )
+        with (
+            patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")),
+            self.assertRaisesRegex(RuntimeError, "encoder failure"),
+        ):
+            run_pipeline(self.input, self.output, config=self.cfg, detector_factory=EmptyDetector)
         self.assertEqual((self.output / "stats.json").read_text(), "previous")
         self.assertFalse(list(self.output.glob(".processing-*")))
 

@@ -128,6 +128,7 @@ def run_pipeline(
 
             emit(motion.metadata())
             records = cached if cached is not None else []
+            detector = None  # Cached tracks need no model.
             if cached is None:
                 if progress_callback is not None:
                     progress_callback("Loading model", 0, total)
@@ -159,7 +160,7 @@ def run_pipeline(
                     stream.write(json.dumps(record.to_dict(), allow_nan=False) + "\n")
                     emit(motion.update(record))
 
-                if cached is not None:
+                if detector is None:
                     for record in records:
                         write_record(record)
                 else:
@@ -171,7 +172,7 @@ def run_pipeline(
                     batched = on_gpu and stream_output is None
                     batch_size = max(1, int(detection["batch_size"])) if batched else 1
                     process_batch = getattr(detector, "process_batch", None)
-                    pending = []
+                    pending: list[cv2.typing.MatLike] = []
 
                     def flush():
                         indices = list(range(len(records), len(records) + len(pending)))
@@ -372,7 +373,7 @@ def main(argv=None):
             file=sys.stderr,
         )
         return 130
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - CLI boundary: report it, exit 1
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     if args.stream:

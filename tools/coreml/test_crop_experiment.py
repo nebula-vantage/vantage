@@ -32,7 +32,7 @@ class CropTests(unittest.TestCase):
         self.assertEqual(merge_candidates([a], [b]), [b])
 
     def test_wrong_ball_counts_as_false_and_missed(self):
-        record = dict(frame_index=3, baseline=None, cropped=dict(box=[100, 100, 110, 110]))
+        record = {"frame_index": 3, "baseline": None, "cropped": {"box": [100, 100, 110, 110]}}
         result = evaluate_labels([record], {"3": [20, 20]}, 15)
         self.assertEqual(result["cropped"]["missed"], 1)
         self.assertEqual(result["cropped"]["false_detection"], 1)

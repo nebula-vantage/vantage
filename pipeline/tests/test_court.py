@@ -42,8 +42,15 @@ class CourtTests(unittest.TestCase):
         cropped = [[-28, 220], [300, 220 + 47], [280, 20], [40, -28]]
         h = compute_homography(cropped, 320, 240, self.cfg)
         np.testing.assert_allclose(project(cropped[0], h), (0, 0), atol=1e-5)
-        for corner, at in (([-29, 220], 0), ([349, 220], 1), ([280, 268.9], 2), ([40, -28.9], 3)):
-            corners = [list(point) for point in cropped]
+        # Each corner moved just past the margin, with its position in the list.
+        too_far: list[tuple[list[float], int]] = [
+            ([-29, 220], 0),
+            ([349, 220], 1),
+            ([280, 268.9], 2),
+            ([40, -28.9], 3),
+        ]
+        for corner, at in too_far:
+            corners: list[list[float]] = [list(point) for point in cropped]
             corners[at] = corner
             with self.subTest(corner=corner), self.assertRaisesRegex(ValueError, "video frame"):
                 compute_homography(corners, 320, 240, self.cfg)
@@ -51,7 +58,7 @@ class CourtTests(unittest.TestCase):
     def test_the_web_app_marks_corners_within_the_same_margin(self):
         app = (Path(__file__).resolve().parents[1] / "vantage" / "web" / "app.js").read_text()
         fraction = re.search(r"const CORNER_MARGIN_FRACTION = ([0-9.]+);", app)
-        self.assertIsNotNone(fraction, "app.js no longer declares CORNER_MARGIN_FRACTION")
+        assert fraction is not None, "app.js no longer declares CORNER_MARGIN_FRACTION"
         self.assertEqual(float(fraction.group(1)), self.cfg["court"]["corner_margin_fraction"])
 
     def test_cache_validation(self):

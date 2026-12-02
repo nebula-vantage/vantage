@@ -17,6 +17,7 @@ import json
 import math
 from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from labeling import (
     CONFIG,
@@ -61,7 +62,7 @@ def main():
     if len(args.labels) != len(args.detections):
         parser.error("pass one --detections per --labels")
 
-    pooled = {}
+    pooled: dict[str, dict[str, Any]] = {}  # predictor -> pooled counts, then rates
     for labels_path, detections_path in zip(args.labels, args.detections, strict=True):
         labels = load_labels(labels_path)
         frames = load_detections(detections_path)

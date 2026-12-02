@@ -19,9 +19,14 @@ run() {
 # --locked fails instead of silently rewriting uv.lock when pyproject.toml changed without it.
 run "Python lint" uv run --locked ruff check .
 run "Python formatting" uv run --locked ruff format --check .
-run "pipeline (python)" uv run --locked python -m unittest discover -s pipeline/tests
-run "ml (python)" uv run --locked python -m unittest discover -s ml
-run "tools/coreml (python)" uv run --locked python -m unittest discover -s tools/coreml
+run "Python types" uv run --locked mypy
+# Each suite writes its own coverage data file; the coverage step combines them and fails below
+# the floor in pyproject.toml ([tool.coverage.report] fail_under).
+uv run --locked coverage erase
+run "pipeline (python)" uv run --locked coverage run -m unittest discover -s pipeline/tests
+run "ml (python)" uv run --locked coverage run -m unittest discover -s ml
+run "tools/coreml (python)" uv run --locked coverage run -m unittest discover -s tools/coreml
+run "Python coverage" bash -c "uv run --locked coverage combine --quiet && uv run --locked coverage report"
 run "browser transport (JavaScript)" node --test pipeline/tests/web/*.test.cjs
 run "rollout dashboard (JavaScript)" node --test dashboard/test/*.test.mjs
 for script in pipeline/vantage/web/*.js site/*.js dashboard/public/*.js; do

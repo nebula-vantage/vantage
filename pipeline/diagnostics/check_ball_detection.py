@@ -26,9 +26,9 @@ def main():
     width, height = (int(cap.get(p)) for p in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
     config = deepcopy(CONFIG)
     detector = Detector(config, width, height, fps, args.output_dir)
-    counts = Counter()
-    examples = {key: [] for key in ("raw_dropped", "selected", "no_raw")}
-    last_example = {key: -1000 for key in examples}
+    counts: Counter[str] = Counter()
+    examples: dict[str, list[str]] = {key: [] for key in ("raw_dropped", "selected", "no_raw")}
+    last_example = dict.fromkeys(examples, -1000)
     started = time.monotonic()
     previous = started
     with (args.output_dir / "frames.jsonl").open("w") as out:
@@ -70,12 +70,12 @@ def main():
                 and index - last_example[category] >= fps * 2
             ):
                 display = frame.copy()
-                for b in raw:
-                    x1, y1, x2, y2 = map(round, b["box"])
+                for ball in detector.raw_balls:
+                    x1, y1, x2, y2 = map(round, ball.box)
                     cv2.rectangle(display, (x1, y1), (x2, y2), (0, 255, 255), 1)
                     cv2.putText(
                         display,
-                        f"{b['confidence']:.2f}",
+                        f"{ball.confidence:.2f}",
                         (x1, max(32, y1 - 3)),
                         cv2.FONT_HERSHEY_SIMPLEX,
                         0.4,

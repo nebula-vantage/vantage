@@ -229,7 +229,7 @@ def answer_question(report, message, history=None, use_ai=False):
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
             method="POST",
         )
-        with urlopen(request, timeout=TIMEOUT_S) as stream:
+        with urlopen(request, timeout=TIMEOUT_S) as stream:  # noqa: S310 - fixed https API_URL
             raw = stream.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
             raise ValueError("Provider response is too large.")

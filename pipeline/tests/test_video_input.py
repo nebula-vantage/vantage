@@ -21,7 +21,7 @@ class VideoPreparationTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.source = self.root / "phone.mp4"
         self.output = self.root / "output"
-        writer = cv2.VideoWriter(str(self.source), cv2.VideoWriter_fourcc(*"mp4v"), 30, (64, 48))
+        writer = cv2.VideoWriter(str(self.source), cv2.VideoWriter.fourcc(*"mp4v"), 30, (64, 48))
         self.assertTrue(writer.isOpened())
         try:
             for value in range(6):
@@ -87,9 +87,11 @@ class VideoPreparationTests(unittest.TestCase):
                         raise failure
                     return failure
 
-                with patch("vantage.video_input.subprocess.run", side_effect=fail):
-                    with self.assertRaises(RuntimeError):
-                        prepare_video(self.source, self.output)
+                with (
+                    patch("vantage.video_input.subprocess.run", side_effect=fail),
+                    self.assertRaises(RuntimeError),
+                ):
+                    prepare_video(self.source, self.output)
                 self.assertEqual(
                     before, {path.name: path.read_bytes() for path in self.output.iterdir()}
                 )
@@ -106,9 +108,11 @@ class VideoPreparationTests(unittest.TestCase):
             self.change_source_revision()
             return result
 
-        with patch("vantage.video_input.subprocess.run", side_effect=convert_then_change):
-            with self.assertRaisesRegex(RuntimeError, "changed during preparation"):
-                prepare_video(self.source, self.output)
+        with (
+            patch("vantage.video_input.subprocess.run", side_effect=convert_then_change),
+            self.assertRaisesRegex(RuntimeError, "changed during preparation"),
+        ):
+            prepare_video(self.source, self.output)
         self.assertEqual(before, {path.name: path.read_bytes() for path in self.output.iterdir()})
 
     def test_cannot_overwrite_source(self):
@@ -129,9 +133,11 @@ class VideoPreparationTests(unittest.TestCase):
                 raise OSError("metadata publication failed")
             return original_replace(path, target)
 
-        with patch.object(Path, "replace", fail_marker):
-            with self.assertRaisesRegex(OSError, "metadata publication failed"):
-                prepare_video(self.source, self.output)
+        with (
+            patch.object(Path, "replace", fail_marker),
+            self.assertRaisesRegex(OSError, "metadata publication failed"),
+        ):
+            prepare_video(self.source, self.output)
         self.assertFalse((self.output / "prepared.json").exists())
         self.assertEqual([path.name for path in self.output.iterdir()], ["prepared.mp4"])
         original_run = subprocess.run

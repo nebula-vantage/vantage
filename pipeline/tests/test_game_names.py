@@ -3,7 +3,7 @@ import subprocess
 import tempfile
 import time
 import unittest
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import cv2
@@ -11,7 +11,14 @@ import numpy as np
 from imageio_ffmpeg import get_ffmpeg_exe
 from vantage.game_names import game_name, part_of_day, readable_name, recorded_time
 
-SATURDAY_EVENING = datetime(2026, 11, 28, 19, 5)
+
+def wall_clock(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
+    """A naive local wall-clock time. Game names and recorded_time() use these on purpose:
+    "Saturday evening" means the clock where the game was played, not a UTC instant."""
+    return datetime(year, month, day, hour, minute)  # noqa: DTZ001 - naive on purpose
+
+
+SATURDAY_EVENING = wall_clock(2026, 11, 28, 19, 5)
 
 
 class GameNameTests(unittest.TestCase):
@@ -177,7 +184,7 @@ class RecordedTimeTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.plain = self.root / "plain.mp4"
-        writer = cv2.VideoWriter(str(self.plain), cv2.VideoWriter_fourcc(*"mp4v"), 6, (64, 48))
+        writer = cv2.VideoWriter(str(self.plain), cv2.VideoWriter.fourcc(*"mp4v"), 6, (64, 48))
         for _ in range(4):
             writer.write(np.zeros((48, 64, 3), np.uint8))
         writer.release()
@@ -206,11 +213,11 @@ class RecordedTimeTests(unittest.TestCase):
             "com.apple.quicktime.creationdate=2026-11-21T10:15:00-0500",
             "creation_time=2026-11-21T15:15:00Z",
         )
-        self.assertEqual(recorded_time(video), datetime(2026, 11, 21, 10, 15))
+        self.assertEqual(recorded_time(video), wall_clock(2026, 11, 21, 10, 15))
 
     def test_a_utc_creation_time_reads_in_this_computers_time_zone(self):
         video = self.tagged("VID_0001.mp4", "creation_time=2026-11-21T15:15:00Z")
-        expected = datetime(2026, 11, 21, 15, 15, tzinfo=timezone.utc).astimezone()
+        expected = datetime(2026, 11, 21, 15, 15, tzinfo=UTC).astimezone()
         self.assertEqual(recorded_time(video), expected.replace(tzinfo=None))
 
     def test_no_or_implausible_metadata_reads_as_unknown(self):
@@ -238,11 +245,11 @@ class RecordedTimeTests(unittest.TestCase):
             "creation_time=2026-11-21T15:15:00Z",
         ]
         subprocess.run([*command, str(out)], check=True)
-        expected = datetime(2026, 11, 21, 15, 15, tzinfo=timezone.utc).astimezone()
+        expected = datetime(2026, 11, 21, 15, 15, tzinfo=UTC).astimezone()
         self.assertEqual(recorded_time(out), expected.replace(tzinfo=None))
 
     def test_the_recording_time_names_camera_files_only(self):
-        played = datetime(2026, 11, 21, 10, 15)  # Saturday morning
+        played = wall_clock(2026, 11, 21, 10, 15)  # Saturday morning
         self.assertEqual(
             game_name("IMG_6001.MOV", SATURDAY_EVENING, played), "Saturday morning game"
         )

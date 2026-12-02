@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 from vantage.tracking_cache import source_signature
@@ -23,7 +24,7 @@ CONVERSION_TIMEOUT_S = 300
 STALE_STAGING_S = 3600
 
 
-def _digest(signature) -> str:
+def _digest(signature: object) -> str:
     return hashlib.sha256(json.dumps(signature, sort_keys=True).encode()).hexdigest()
 
 
@@ -32,7 +33,7 @@ class PlaybackCache:
         self.cache_dir = Path(cache_dir).resolve()
         self._lock = threading.Lock()
 
-    def _ready_copy(self, source: Path):
+    def _ready_copy(self, source: Path) -> Path | None:
         try:
             source = Path(source).resolve(strict=True)
             if not source.is_file():
@@ -130,11 +131,11 @@ class PlaybackCache:
                 staged.replace(destination)
             return destination
 
-    def prune(self, sources) -> int:
+    def prune(self, sources: Iterable[str | Path]) -> int:
         """Remove copies of videos that are gone or have changed (a deleted or re-analyzed
         game) and staging folders a stopped server left behind; keep the copies of
         ``sources``. Returns how many copies were removed."""
-        keep = set()
+        keep: set[str] = set()
         for source in sources:
             try:
                 keep.add(

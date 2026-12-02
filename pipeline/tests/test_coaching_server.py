@@ -18,11 +18,11 @@ class CoachingServerTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.runs = self.root / "runs"
-        self.run = self.runs / "weekend"
-        self.run.mkdir(parents=True)
+        self.run_dir = self.runs / "weekend"
+        self.run_dir.mkdir(parents=True)
         self.stats = json.loads((WEB_ROOT / "demo-stats.json").read_text())
-        (self.run / "stats.json").write_text(json.dumps(self.stats))
-        (self.run / "annotated.mp4").write_bytes(b"0123456789")
+        (self.run_dir / "stats.json").write_text(json.dumps(self.stats))
+        (self.run_dir / "annotated.mp4").write_bytes(b"0123456789")
         self.server = CoachingServer(("127.0.0.1", 0), self.runs)
         self.cookie = sign_in(self.server)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -92,12 +92,12 @@ class CoachingServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(session["video_url"], f"/media/{sid}/playback.mp4")
         with patch.object(
-            self.server.playback, "get", return_value=self.run / "annotated.mp4"
+            self.server.playback, "get", return_value=self.run_dir / "annotated.mp4"
         ) as playback:
             status, body, headers = self.request(
                 "GET", session["video_url"], headers={"Range": "bytes=2-5"}
             )
-            playback.assert_called_once_with((self.run / "annotated.mp4").resolve())
+            playback.assert_called_once_with((self.run_dir / "annotated.mp4").resolve())
         self.assertEqual((status, body), (206, b"2345"))
         self.assertEqual(headers["Content-Range"], "bytes 2-5/10")
         media_url = f"/media/{sid}/annotated.mp4"
@@ -119,8 +119,8 @@ class CoachingServerTests(unittest.TestCase):
         (outside / "stats.json").write_text(json.dumps(self.stats))
         (self.runs / "linked").symlink_to(outside, target_is_directory=True)
         (outside / "private.mp4").write_bytes(b"secret")
-        (self.run / "annotated.mp4").unlink()
-        (self.run / "annotated.mp4").symlink_to(outside / "private.mp4")
+        (self.run_dir / "annotated.mp4").unlink()
+        (self.run_dir / "annotated.mp4").symlink_to(outside / "private.mp4")
         _, listing, _ = self.request("GET", "/api/sessions")
         self.assertEqual(len(listing["sessions"]), 1)
         sid = listing["sessions"][0]["id"]
@@ -161,7 +161,7 @@ class CoachingServerTests(unittest.TestCase):
 
     def test_validation_and_private_config(self):
         # Never run the real `codex login status` check from a test.
-        coach = {"engines": [], "default": None}
+        coach: dict[str, object] = {"engines": [], "default": None}
         with (
             patch.dict(
                 "os.environ",
@@ -174,12 +174,13 @@ class CoachingServerTests(unittest.TestCase):
         self.assertTrue(config["ai_available"])
         self.assertEqual(config["coach"], coach)
         self.assertNotIn("secret-key", json.dumps(config))
-        for payload in (
+        invalid_reports: list[dict[str, object]] = [
             {},
             {"stats": {}},
             {"stats": self.stats, "focus": []},
             {"stats": self.stats, "focus": "wins"},
-        ):
+        ]
+        for payload in invalid_reports:
             self.assertEqual(self.request("POST", "/api/report", payload)[0], 400)
         self.assertEqual(
             self.request(

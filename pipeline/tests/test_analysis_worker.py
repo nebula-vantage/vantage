@@ -34,7 +34,7 @@ class WorkerProcessTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
         clip = self.root / "clip.mp4"
-        writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 6, (180, 120))
+        writer = cv2.VideoWriter(str(clip), cv2.VideoWriter.fourcc(*"mp4v"), 6, (180, 120))
         for i in range(12):
             frame = np.full((120, 180, 3), 50, np.uint8)
             cv2.circle(frame, (20 + i * 5, 60), 4, (255, 255, 255), -1)
@@ -62,7 +62,7 @@ class WorkerProcessTests(unittest.TestCase):
             if condition(job):
                 return job
             time.sleep(0.02)
-        self.fail(f"Timed out: {self.jobs.get(identity)}")
+        raise self.failureException(f"Timed out: {self.jobs.get(identity)}")
 
     def start(self, pipeline):
         self.jobs.pipeline = f"worker_fixtures:{pipeline}"

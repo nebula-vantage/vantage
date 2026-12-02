@@ -3,6 +3,7 @@ import io
 import json
 import os
 import unittest
+from email.message import Message
 from http.client import IncompleteRead
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -211,16 +212,15 @@ class CoachingAITests(unittest.TestCase):
             ("Valid", [], "true"),
             ("Valid", [], 1),
         ):
-            with self.subTest(message=message, use_ai=use_ai):
-                with self.assertRaises(ValueError):
-                    answer_question(report(), message, history, use_ai)
+            with self.subTest(message=message, use_ai=use_ai), self.assertRaises(ValueError):
+                answer_question(report(), message, history, use_ai)
         self.urlopen.assert_not_called()
 
     def test_provider_failures_do_not_leak_exception_bodies(self):
         for error in (
             URLError("test-secret-never-return"),
             TimeoutError("test-secret-never-return"),
-            HTTPError(API_URL, 401, "test-secret-never-return", {}, None),
+            HTTPError(API_URL, 401, "test-secret-never-return", Message(), None),
             IncompleteRead(b"test-secret-never-return"),
         ):
             with self.subTest(error=type(error).__name__):

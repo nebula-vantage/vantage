@@ -68,4 +68,5 @@ DerivedData/
 *.egg-info/
 dist/
 .coverage
+.coverage.*
 htmlcov/

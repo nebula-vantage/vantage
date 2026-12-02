@@ -202,7 +202,7 @@ def evaluate(predictions, labels, radius):
     A wrong position on a visible-ball frame counts as both a miss and a false detection,
     as in crop_experiment.evaluate_labels.
     """
-    totals = dict(labeled=0, visible=0, correct=0, missed=0, false_detection=0)
+    counts = {"labeled": 0, "visible": 0, "correct": 0, "missed": 0, "false_detection": 0}
     for frame, label in labels.items():
         if frame >= len(predictions):
             continue
@@ -212,12 +212,14 @@ def evaluate(predictions, labels, radius):
             and predicted is not None
             and math.dist(center(truth), center(predicted)) <= radius
         )
-        totals["labeled"] += 1
-        totals["visible"] += truth is not None
-        totals["correct"] += correct
-        totals["missed"] += truth is not None and not correct
-        totals["false_detection"] += predicted is not None and not correct
-    detections = totals["correct"] + totals["false_detection"]
-    totals["recall"] = totals["correct"] / totals["visible"] if totals["visible"] else None
-    totals["precision"] = totals["correct"] / detections if detections else None
-    return totals
+        counts["labeled"] += 1
+        counts["visible"] += truth is not None
+        counts["correct"] += correct
+        counts["missed"] += truth is not None and not correct
+        counts["false_detection"] += predicted is not None and not correct
+    detections = counts["correct"] + counts["false_detection"]
+    return {
+        **counts,
+        "recall": counts["correct"] / counts["visible"] if counts["visible"] else None,
+        "precision": counts["correct"] / detections if detections else None,
+    }

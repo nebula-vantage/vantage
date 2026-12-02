@@ -47,11 +47,13 @@ for i in range(1, 6):
             "-i",
             str(vo),
             "-filter_complex",
-            f"[0:v]setpts={stretch:.4f}*PTS,scale=1920:1080:flags=lanczos,fps={FPS},format=yuv420p[v];"
-            f"[1:v]format=rgba,fade=in:st=0.25:d=0.4:alpha=1[o];"
-            f"[v][o]overlay=shortest=1,trim=duration={d:.3f}[vo];"
-            f"[2:a]adelay={int(LEAD * 1000)}|{int(LEAD * 1000)},apad,atrim=duration={d:.3f},"
-            f"aformat=sample_rates=48000:channel_layouts=stereo[a]",
+            (
+                f"[0:v]setpts={stretch:.4f}*PTS,scale=1920:1080:flags=lanczos,fps={FPS},format=yuv420p[v];"
+                f"[1:v]format=rgba,fade=in:st=0.25:d=0.4:alpha=1[o];"
+                f"[v][o]overlay=shortest=1,trim=duration={d:.3f}[vo];"
+                f"[2:a]adelay={int(LEAD * 1000)}|{int(LEAD * 1000)},apad,atrim=duration={d:.3f},"
+                f"aformat=sample_rates=48000:channel_layouts=stereo[a]"
+            ),
             "-map",
             "[vo]",
             "-map",
@@ -89,8 +91,10 @@ run(
         "-i",
         str(vo6),
         "-filter_complex",
-        f"[0:v]format=yuv420p,fade=in:st=0:d=0.35,trim=duration={d:.3f}[v];"
-        f"[1:a]adelay=500|500,apad,atrim=duration={d:.3f},aformat=sample_rates=48000:channel_layouts=stereo[a]",
+        (
+            f"[0:v]format=yuv420p,fade=in:st=0:d=0.35,trim=duration={d:.3f}[v];"
+            f"[1:a]adelay=500|500,apad,atrim=duration={d:.3f},aformat=sample_rates=48000:channel_layouts=stereo[a]"
+        ),
         "-map",
         "[v]",
         "-map",
@@ -126,9 +130,11 @@ run(
         "-i",
         str(E / "music.mp3"),
         "-filter_complex",
-        f"[1:a]atrim=duration={total:.3f},volume=0.16,afade=out:st={total - 1.6:.3f}:d=1.6,"
-        f"aformat=sample_rates=48000:channel_layouts=stereo[m];"
-        f"[0:a][m]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]",
+        (
+            f"[1:a]atrim=duration={total:.3f},volume=0.16,afade=out:st={total - 1.6:.3f}:d=1.6,"
+            f"aformat=sample_rates=48000:channel_layouts=stereo[m];"
+            f"[0:a][m]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]"
+        ),
         "-map",
         "0:v",
         "-map",
