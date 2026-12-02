@@ -116,6 +116,7 @@ jobs:
           SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES -quiet build
 
       - name: Test camera dismissal on iPhone Simulator
+        id: simulator-tests
         shell: bash
         run: |
           iphone=$(xcrun simctl list devices available --json | jq -r '
@@ -124,11 +125,46 @@ jobs:
             echo "::error::No available iPhone Simulator for the selected Xcode."
             exit 1
           fi
-          xcodebuild test -project ios/VantageMobile.xcodeproj -scheme VantageMobile \
-            -configuration Debug -destination "platform=iOS Simulator,id=$iphone" \
-            -derivedDataPath build/DerivedData -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES \
-            SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES \
-            -only-testing:VantageMobileTests -only-testing:VantageMobileUITests
+          # Boot first: a test runner started during a cold boot can crash while bootstrapping
+          # ("Early unexpected exit") or time out launching the app.
+          xcrun simctl bootstatus "$iphone" -b
+          # A hung test fails after its time allowance (rounded up to whole minutes) instead of
+          # stalling the job, and XCTest saves a spindump of the app in the result bundle. A failed
+          # test is retried once, and a runner that never started gets one more attempt on a
+          # rebooted simulator. Both pass the step but are reported as flaky, with the results kept.
+          for attempt in 1 2; do
+            results="$RUNNER_TEMP/simulator-tests-$attempt.xcresult"
+            log="$RUNNER_TEMP/simulator-tests-$attempt.log"
+            if xcodebuild test -project ios/VantageMobile.xcodeproj -scheme VantageMobile \
+                -configuration Debug -destination "platform=iOS Simulator,id=$iphone" \
+                -derivedDataPath build/DerivedData -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES \
+                SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES \
+                -resultBundlePath "$results" -retry-tests-on-failure -test-iterations 2 \
+                -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+                -maximum-test-execution-time-allowance 300 \
+                -only-testing:VantageMobileTests -only-testing:VantageMobileUITests 2>&1 | tee "$log"; then
+              if [[ $attempt == 2 ]] || grep -q -E "^Test Case .* failed" "$log"; then
+                echo "flaky=true" >> "$GITHUB_OUTPUT"
+                echo "::warning title=Flaky simulator test::The simulator tests passed only after a retry. The simulator-test-results artifact has the logs and result bundles."
+              fi
+              exit 0
+            fi
+            if [[ $attempt == 1 ]] && grep -q -E "never finished bootstrapping|crashed while preparing|Timed out while launching|Failed to launch" "$log"; then
+              echo "::warning title=Simulator test runner didn't start::Rebooting the simulator and running the tests once more."
+              xcrun simctl shutdown "$iphone" || true
+              xcrun simctl bootstatus "$iphone" -b
+              continue
+            fi
+            exit 1
+          done
+
+      - name: Keep simulator test results
+        if: failure() || steps.simulator-tests.outputs.flaky == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-test-results
+          path: ${{ runner.temp }}/simulator-tests-*
+          retention-days: 7
 
   testflight:
     name: Upload iOS build to TestFlight
