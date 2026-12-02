@@ -14,9 +14,10 @@ import threading
 import webbrowser
 from collections import OrderedDict
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from vantage.accounts import SESSION_SECONDS, SIGNED_OUT_ERROR, AccountError, AccountStore
@@ -84,7 +85,8 @@ def _accepts_gzip(header: str) -> bool:
     """Whether an Accept-Encoding header takes gzip: named (gzip, or its old alias x-gzip) with a
     nonzero q, or only covered by * with a nonzero q. A coding named outright overrides * (RFC
     9110 12.5.3), so "gzip;q=0, *" refuses it."""
-    named = wildcard = None
+    named: float | None = None
+    wildcard: float | None = None
     for part in header.split(","):
         name, *params = [item.strip() for item in part.split(";")]
         name = name.lower()
@@ -102,8 +104,8 @@ def _accepts_gzip(header: str) -> bool:
             wildcard = quality if wildcard is None else max(wildcard, quality)
         else:
             named = quality if named is None else max(named, quality)
-    quality = named if named is not None else wildcard
-    return quality is not None and quality > 0
+    chosen = named if named is not None else wildcard
+    return chosen is not None and chosen > 0
 
 
 def read_stats_document(path: Path):
@@ -182,7 +184,7 @@ class SessionLibrary:
                         "duration_s": stats["video"]["duration_s"],
                         # This is the analysis file's timestamp, not when the match was played.
                         "analyzed_at": datetime.fromtimestamp(
-                            stats_path.stat().st_mtime, timezone.utc
+                            stats_path.stat().st_mtime, UTC
                         ).isoformat(),
                         "quality": {
                             "status": quality["status"],
@@ -351,7 +353,9 @@ def _game_name(stats, directory: Path, stats_path: Path) -> str:
     if chosen:
         return chosen
     stored = stats.get("session_name") or re.sub(r"-[0-9a-f]{8}$", "", directory.name)
-    return readable_name(stored, datetime.fromtimestamp(stats_path.stat().st_mtime))
+    # When the game was analyzed, in this computer's time zone.
+    analyzed_at = datetime.fromtimestamp(stats_path.stat().st_mtime, UTC).astimezone()
+    return readable_name(stored, analyzed_at)
 
 
 class ReplayCache:
@@ -361,14 +365,16 @@ class ReplayCache:
 
     def __init__(self, library: SessionLibrary, limit: int = 6):
         self._library, self._limit = library, limit
-        self._entries = OrderedDict()
+        self._entries: OrderedDict[tuple[str, tuple[tuple[int, int] | None, ...]], dict] = (
+            OrderedDict()
+        )
         self._lock = threading.Lock()
 
-    def get(self, session_id: str):
+    def get(self, session_id: str) -> dict | None:
         directory = self._library.directories().get(session_id)
         if directory is None:
             return None
-        signature = []
+        signature: list[tuple[int, int] | None] = []
         for name in self.INPUTS:
             path = directory / name
             if not path.exists():
@@ -398,7 +404,7 @@ class OverlayStore:
     too large) is remembered as such until its files change, so it isn't read on every request."""
 
     def __init__(self, limit: int = 64):
-        self._failures = OrderedDict()
+        self._failures: OrderedDict[tuple[str, Any, tuple[Any, ...]], str] = OrderedDict()
         self._limit = limit
         self._lock = threading.Lock()
 
@@ -476,6 +482,7 @@ class CoachingServer(ThreadingHTTPServer):
 
 
 class CoachingHandler(BaseHTTPRequestHandler):
+    server: CoachingServer
     server_version = "VantageApp/1"
 
     def setup(self):
@@ -604,7 +611,7 @@ class CoachingHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._local_request():
-            return
+            return None
         parsed = urlsplit(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
@@ -617,7 +624,7 @@ class CoachingHandler(BaseHTTPRequestHandler):
             if path == "/api/account":
                 return self._json(self.server.accounts.status(self._token()))
             if path.startswith(("/api/", "/media/")) and not self._signed_in():
-                return
+                return None
             if path == "/api/config":
                 return self._json(
                     {
@@ -714,12 +721,12 @@ class CoachingHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self._local_request():
-            return
+            return None
         path = urlsplit(self.path).path
         if path.startswith("/api/account/"):
             return self._account_action(path.removeprefix("/api/account/"))
         if not self._signed_in():
-            return
+            return None
         if path == "/api/analysis":
             return self._upload_video()
         parts = path.split("/")
@@ -813,7 +820,7 @@ class CoachingHandler(BaseHTTPRequestHandler):
                 {"error": str(exc) if isinstance(exc, ValueError) else "JSON nesting is too deep."},
                 400,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - last-resort 500, deliberately unlogged
             # Keep imported data, local paths and provider credentials out of errors.
             self._json({"error": "Coaching is temporarily unavailable. Please try again."}, 500)
 
@@ -866,7 +873,7 @@ class CoachingHandler(BaseHTTPRequestHandler):
             self._json(error, exc.status)
         except (ValueError, RecursionError):
             self._json({"error": "Send a valid JSON object."}, 400)
-        except Exception:
+        except Exception:  # noqa: BLE001 - last-resort 500, deliberately unlogged
             # Keep passwords, emails and local paths out of errors.
             self._json({"error": "Your account is temporarily unavailable. Please try again."}, 500)
 
@@ -898,6 +905,7 @@ class CoachingHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
+        return None
 
     def _coach(self, parts, body=None):
         """GET /api/coach/<sid> and POST /api/coach/<sid>/<action>, with deliberate, safe errors."""
@@ -938,7 +946,7 @@ class CoachingHandler(BaseHTTPRequestHandler):
             self._json({"error": str(exc)}, 400)
         except EngineError as exc:
             self._json({"error": str(exc)}, 503)
-        except Exception:
+        except Exception:  # noqa: BLE001 - last-resort 500, deliberately unlogged
             # Keep local paths, prompts and provider output out of errors.
             self._json(
                 {"error": "Your AI coach is temporarily unavailable. Please try again."}, 500
@@ -971,7 +979,7 @@ class CoachingHandler(BaseHTTPRequestHandler):
                 {"error": "The upload could not be saved. Check free disk space and try again."},
                 400,
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - last-resort 500, deliberately unlogged
             self._json({"error": "Could not start video analysis. Please try again."}, 500)
 
 

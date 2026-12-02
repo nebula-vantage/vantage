@@ -18,6 +18,7 @@ import json
 import math
 from itertools import pairwise, permutations
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -140,11 +141,12 @@ def _player_slots(rows, camera, fps, config):
     count = len(rows)
     positions = np.full((2 * per_side, count, 2), np.nan)
     noise = np.full((2 * per_side, count, 2), np.nan)  # Per-axis variance of each position.
-    heights = [[] for _ in range(2 * per_side)]
-    owners = [dict() for _ in range(count)]  # frame -> {slot: player detection index}
-    last = [None] * (2 * per_side)  # (frame, x, y, track_id)
+    heights: list[list[float]] = [[] for _ in range(2 * per_side)]
+    owners: list[dict[int, int]] = [{} for _ in range(count)]  # frame -> {slot: detection index}
+    last: list[tuple[int, float, float, int | None] | None] = [None] * (2 * per_side)
     for frame, row in enumerate(rows):
-        candidates = {0: [], 1: []}
+        # Per side: (index, x, y, track_id, confidence, box top, foot variance).
+        candidates: dict[int, list[tuple[Any, ...]]] = {0: [], 1: []}
         for index, player in enumerate(row["players"]):
             x1, y1, x2, y2 = player["box"]
             ground = project(((x1 + x2) / 2, y2), camera["to_court"])
@@ -162,7 +164,7 @@ def _player_slots(rows, camera, fps, config):
             )
         for side, found in candidates.items():
             slots = list(range(side * per_side, (side + 1) * per_side))
-            followed = {last[s][3] for s in slots if last[s] is not None}
+            followed = {entry[3] for entry in (last[s] for s in slots) if entry is not None}
 
             def rank(c, followed=followed):
                 bonus = cfg["player_continuity_bonus_m"] if c[3] in followed else 0.0
@@ -229,10 +231,12 @@ def _smooth_axis(z, r, dt, cfg):
     n = len(z)
     first = next(i for i in range(n) if not math.isnan(z[i]))
     p, v, a, b, c = z[first], 0.0, r[first], 0.0, 4.0
-    filtered, predicted, rejected = [None] * n, [None] * n, 0
+    # (position, velocity, covariance a b c) per frame; frames before `first` are never read.
+    unset = (math.nan, math.nan, math.nan, math.nan, math.nan)
+    filtered, predicted, rejected = [unset] * n, [unset] * n, 0
     for i in range(first, n):
         if i > first:
-            p, v = p + v * dt, v
+            p += v * dt  # constant velocity
             a, b, c = (
                 a + 2 * dt * b + dt * dt * c + q * dt**3 / 3,
                 b + dt * c + q * dt * dt / 2,
@@ -287,7 +291,7 @@ def _clean_track(track, noise, fps, cfg):
     runs = _runs(~np.isnan(track[:, 0]))
     out = np.full_like(track, np.nan)
     # Join runs separated by short gaps into stretches the smoother may bridge.
-    stretches = []
+    stretches: list[list[int]] = []
     for start, stop in runs:
         if stretches and (start - stretches[-1][1]) / fps <= cfg["player_gap_fill_s"]:
             stretches[-1][1] = stop
@@ -310,7 +314,8 @@ def _players(rows, camera, fps, config):
         np.round(np.arange(0, count / fps, 1 / rate) * fps).astype(int), count - 1
     )
     low, high = cfg["player_height_range_m"]
-    players, kept = [], {}
+    players: list[dict[str, Any]] = []
+    kept: dict[int, int] = {}  # slot -> index in players
     per_side = cfg["players_per_side"]
     for slot in range(len(positions)):
         track = _clean_track(positions[slot], noise[slot], fps, cfg)
@@ -379,7 +384,8 @@ def _fit_flight(times, u, v, camera, cfg, diag, *, prior_sigma, anchors=(), stro
     rhs = -np.concatenate([u * p[2, 3] - p[0, 3], v * p[2, 3] - p[1, 3]])
     rhs -= 0.5 * taus * taus * (a @ gravity)
 
-    prior_rows, prior_rhs = [], []
+    prior_rows: list[np.ndarray] = []
+    prior_rhs: list[float] = []
     prior_times = tau if strong else [tau[-1] / 2]
     for t in prior_times:
         # z(τ) = p0z + v0z·τ + ½g_zτ² should be near the typical rally height.
@@ -393,16 +399,16 @@ def _fit_flight(times, u, v, camera, cfg, diag, *, prior_sigma, anchors=(), stro
             prior_rhs.append(
                 (point[axis] - 0.5 * gravity[axis] * t * t) / cfg["bounce_anchor_sigma_m"]
             )
-    prior_rows, prior_rhs = np.array(prior_rows), np.array(prior_rhs)
+    prior_matrix, prior_target = np.array(prior_rows), np.array(prior_rhs)
 
     sigma = cfg["ball_pixel_sigma_diagonals"] * diag
     tolerance = cfg["ball_point_tolerance_diagonals"] * diag
     weights = np.full(len(times), 1 / (camera["typical_depth"] * sigma))
-    residuals = None
+    p0 = v0 = residuals = None  # set by the first iteration
     for _ in range(4):
         w = np.concatenate([weights, weights])
-        system = np.vstack([rows * w[:, None], prior_rows])
-        target = np.concatenate([rhs * w, prior_rhs])
+        system = np.vstack([rows * w[:, None], prior_matrix])
+        target = np.concatenate([rhs * w, prior_target])
         theta, *_ = np.linalg.lstsq(system, target, rcond=None)
         p0, v0 = theta[:3], theta[3:]
         homogeneous = _flight_position(p0, v0, tau, gravity) @ p[:, :3].T + p[:, 3]
@@ -766,8 +772,10 @@ def build_replay(directory: Path, config: dict = CONFIG) -> dict:
         for c in stats.get("crossing_events") or []
     ]
     warnings = [
-        "Ball height is estimated by fitting gravity-only flight to one camera's view; "
-        "it is not measured.",
+        (
+            "Ball height is estimated by fitting gravity-only flight to one camera's view; "
+            "it is not measured."
+        ),
         "Players are court positions, not identities: partners who cross over can swap.",
     ]
     if covered["approximate"] or covered["bridged"]:
@@ -846,7 +854,8 @@ def demo_replay(stats: dict, config: dict = CONFIG) -> dict:
     calls = [
         (float(c["time_s"]), c["court"]) for c in stats.get("in_out_calls") or [] if c.get("court")
     ]
-    pieces, events = [], []
+    pieces: list[dict[str, Any]] = []
+    events: list[dict[str, Any]] = []
     for rally in stats.get("rallies") or []:
         crossings = [float(c) for c in rally.get("crossing_times_s") or []]
         start, end = float(rally["start_s"]), float(rally["end_s"])

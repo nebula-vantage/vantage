@@ -17,8 +17,10 @@ import tempfile
 import threading
 import time
 from collections import deque
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, NoReturn, TypedDict
 
 SESSION_SECONDS = 30 * 24 * 60 * 60
 MAX_SESSIONS = 10
@@ -30,14 +32,14 @@ EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 FAILURE_LIMIT, FAILURE_WINDOW_S, LOCKOUT_S = 5, 300, 60
 # OWASP's scrypt setting for 16 MiB of memory (N=2^14, r=8, p=5). Each stored hash keeps its
 # own parameters, so older hashes still verify.
-SCRYPT = {"n": 2**14, "r": 8, "p": 5}
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 5
 
 NAME_ERROR = "Enter your name."
 EMAIL_ERROR = "Enter a valid email address."
-PASSWORD_ERROR = "Use at least 8 characters."
+PASSWORD_ERROR = "Use at least 8 characters."  # noqa: S105 - a message, not a password
 SIGN_IN_ERROR = "That email and password don't match."
 LOCKED_ERROR = "Too many attempts. Wait a minute and try again."
-CURRENT_PASSWORD_ERROR = "Your current password isn't right."
+CURRENT_PASSWORD_ERROR = "Your current password isn't right."  # noqa: S105 - a message
 SIGNED_OUT_ERROR = "Sign in to continue."
 SAVE_ERROR = (
     "Vantage can't save your account in this library folder. Start Vantage with a --runs-dir "
@@ -47,6 +49,45 @@ UNREADABLE_ERROR = (
     "Your account file couldn't be read. Run vantage-app --reset-account to start a new account; "
     "your games stay in your library."
 )
+
+
+class PasswordHash(TypedDict):
+    scheme: str
+    n: int
+    r: int
+    p: int
+    salt: str
+    hash: str
+
+
+class Session(TypedDict):
+    id: str  # SHA-256 digest of the token; the token itself is never stored
+    created_at: float
+    expires_at: float
+
+
+class Account(TypedDict):
+    id: str
+    name: str
+    email: str
+    created_at: str
+    password: PasswordHash
+
+
+class AccountFile(TypedDict):
+    """account.json as _save writes it."""
+
+    version: int
+    account: Account
+    sessions: list[Session]
+
+
+class PublicAccount(TypedDict):
+    id: str
+    name: str
+    email: str
+    initials: str
+    created_at: str
 
 
 class AccountError(ValueError):
@@ -60,21 +101,21 @@ class AccountError(ValueError):
         self.field, self.status, self.code = field, status, code
 
 
-def clean_name(value) -> str:
+def clean_name(value: object) -> str:
     name = " ".join(value.split()) if isinstance(value, str) else ""
     if not name or len(name) > NAME_MAX:
         raise AccountError(NAME_ERROR, "name")
     return name
 
 
-def clean_email(value) -> str:
+def clean_email(value: object) -> str:
     email = value.strip().lower() if isinstance(value, str) else ""
     if len(email) > EMAIL_MAX or not EMAIL.fullmatch(email):
         raise AccountError(EMAIL_ERROR, "email")
     return email
 
 
-def check_password(value, field="password") -> str:
+def check_password(value: object, field: str = "password") -> str:
     if not isinstance(value, str) or not PASSWORD_MIN <= len(value) <= PASSWORD_MAX:
         raise AccountError(PASSWORD_ERROR, field)
     return value
@@ -84,17 +125,19 @@ def _hash(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
     return hashlib.scrypt(password.encode(), salt=salt, n=n, r=r, p=p, maxmem=64 * 1024 * 1024)
 
 
-def hash_password(password: str) -> dict:
+def hash_password(password: str) -> PasswordHash:
     salt = secrets.token_bytes(16)
     return {
         "scheme": "scrypt",
-        **SCRYPT,
+        "n": SCRYPT_N,
+        "r": SCRYPT_R,
+        "p": SCRYPT_P,
         "salt": salt.hex(),
-        "hash": _hash(password, salt, **SCRYPT).hex(),
+        "hash": _hash(password, salt, SCRYPT_N, SCRYPT_R, SCRYPT_P).hex(),
     }
 
 
-def verify_password(password: str, stored: dict) -> bool:
+def verify_password(password: str, stored: PasswordHash) -> bool:
     try:
         expected = bytes.fromhex(stored["hash"])
         actual = _hash(
@@ -105,11 +148,11 @@ def verify_password(password: str, stored: dict) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def _number(value) -> bool:
+def _number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _well_formed(data) -> bool:
+def _well_formed(data: object) -> bool:
     """True for account.json as _save writes it; anything else gets the recovery message."""
     if not isinstance(data, dict) or not isinstance(data.get("sessions", []), list):
         return False
@@ -133,17 +176,17 @@ def initials(name: str) -> str:
 class AccountStore:
     """Thread-safe owner account and its sessions, reloaded whenever the file changes on disk."""
 
-    def __init__(self, root: Path, clock=time.time):
+    def __init__(self, root: Path, clock: Callable[[], float] = time.time):
         self.path = Path(root) / ".vantage" / "account.json"
         self._clock = clock
         self._lock = threading.Lock()
-        self._data = None
-        self._signature = None
-        self._failures = deque()
+        self._data: AccountFile | None = None
+        self._signature: tuple[int, int] | None = None
+        self._failures: deque[float] = deque()
         self._locked_until = 0.0
 
     # Storage --------------------------------------------------------------------------------
-    def _load(self):
+    def _load(self) -> AccountFile | None:
         try:
             info = self.path.stat()
         except FileNotFoundError:
@@ -167,7 +210,7 @@ class AccountStore:
             self._data, self._signature = data, signature
         return self._data
 
-    def _save(self, data):
+    def _save(self, data: AccountFile) -> None:
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             handle, temporary = tempfile.mkstemp(prefix=".account-", dir=self.path.parent)
@@ -188,7 +231,7 @@ class AccountStore:
         info = self.path.stat()
         self._data, self._signature = data, (info.st_size, info.st_mtime_ns)
 
-    def _start_session(self, data) -> str:
+    def _start_session(self, data: AccountFile) -> str:
         now = self._clock()
         token = secrets.token_urlsafe(32)
         sessions = [s for s in data["sessions"] if s.get("expires_at", 0) > now]
@@ -198,7 +241,7 @@ class AccountStore:
         data["sessions"] = sessions[-MAX_SESSIONS:]
         return token
 
-    def _session(self, data, token):
+    def _session(self, data: AccountFile | None, token: object) -> Session | None:
         if not data or not isinstance(token, str) or not token:
             return None
         digest, now = _digest(token), self._clock()
@@ -213,7 +256,7 @@ class AccountStore:
         )
 
     @staticmethod
-    def public(account: dict) -> dict:
+    def public(account: Account) -> PublicAccount:
         return {
             "id": account["id"],
             "name": account["name"],
@@ -227,7 +270,7 @@ class AccountStore:
         with self._lock:
             return self._load() is not None
 
-    def status(self, token) -> dict:
+    def status(self, token: object) -> dict[str, Any]:
         """What the sign-in screens need: whether an account exists, and who's signed in."""
         with self._lock:
             data = self._load()
@@ -235,32 +278,32 @@ class AccountStore:
             account = data["account"] if data else None
             return {
                 "has_account": account is not None,
-                "account": self.public(account) if signed_in else None,
+                "account": self.public(account) if account is not None and signed_in else None,
                 # Fill in the sign-in form; this computer's owner already knows it.
                 "email": account["email"] if account else None,
                 "first_name": account["name"].split()[0] if account else None,
             }
 
-    def account_for(self, token):
+    def account_for(self, token: object) -> PublicAccount | None:
         with self._lock:
             data = self._load()
-            return self.public(data["account"]) if self._session(data, token) else None
+            return self.public(data["account"]) if data and self._session(data, token) else None
 
     # Actions --------------------------------------------------------------------------------
-    def create(self, name, email, password):
+    def create(self, name: object, email: object, password: object) -> tuple[PublicAccount, str]:
         name, email, password = clean_name(name), clean_email(email), check_password(password)
         with self._lock:
             if self._load() is not None:
                 raise AccountError(
                     "This library already has an account. Sign in instead.", status=409
                 )
-            data = {
+            data: AccountFile = {
                 "version": 1,
                 "account": {
                     "id": secrets.token_hex(8),
                     "name": name,
                     "email": email,
-                    "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
                     "password": hash_password(password),
                 },
                 "sessions": [],
@@ -269,11 +312,11 @@ class AccountStore:
             self._save(data)
             return self.public(data["account"]), token
 
-    def _check_lock(self, now):
+    def _check_lock(self, now: float) -> None:
         if now < self._locked_until:
             raise AccountError(LOCKED_ERROR, status=429)
 
-    def _fail(self, now, error: AccountError):
+    def _fail(self, now: float, error: AccountError) -> NoReturn:
         """Count a wrong password (at sign-in or when changing it) toward the lockout."""
         while self._failures and now - self._failures[0] > FAILURE_WINDOW_S:
             self._failures.popleft()
@@ -284,7 +327,7 @@ class AccountStore:
             raise AccountError(LOCKED_ERROR, status=429)
         raise error
 
-    def sign_in(self, email, password):
+    def sign_in(self, email: object, password: object) -> tuple[PublicAccount, str]:
         email = email.strip().lower() if isinstance(email, str) else ""
         password = password if isinstance(password, str) else ""
         with self._lock:
@@ -293,36 +336,37 @@ class AccountStore:
             data = self._load()
             account = data["account"] if data else None
             # The password is always checked, so a wrong email takes as long as a wrong password.
-            matches = (
-                account is not None
-                and verify_password(password, account["password"])
-                and hmac.compare_digest(account["email"].encode(), email.encode())
-            )
-            if not matches:
+            if (
+                data is None
+                or account is None
+                or not verify_password(password, account["password"])
+                or not hmac.compare_digest(account["email"].encode(), email.encode())
+            ):
                 self._fail(now, AccountError(SIGN_IN_ERROR, status=401))
             self._failures.clear()
             token = self._start_session(data)
             self._save(data)
             return self.public(account), token
 
-    def sign_out(self, token):
+    def sign_out(self, token: object) -> None:
         with self._lock:
             data = self._load()
             session = self._session(data, token)
-            if session:
+            if data is not None and session is not None:
                 data["sessions"] = [s for s in data["sessions"] if s is not session]
                 self._save(data)
 
-    def update_profile(self, token, name, email):
+    def update_profile(self, token: object, name: object, email: object) -> PublicAccount:
         with self._lock:
-            data = self._require(token)
-            data["account"].update(name=clean_name(name), email=clean_email(email))
+            data, _ = self._require(token)
+            name, email = clean_name(name), clean_email(email)
+            data["account"]["name"], data["account"]["email"] = name, email
             self._save(data)
             return self.public(data["account"])
 
-    def change_password(self, token, current, new):
+    def change_password(self, token: object, current: object, new: object) -> PublicAccount:
         with self._lock:
-            data = self._require(token)
+            data, session = self._require(token)
             now = self._clock()
             # Guessing the current password here is limited like guessing it at sign-in.
             self._check_lock(now)
@@ -332,18 +376,18 @@ class AccountStore:
                 self._fail(now, AccountError(CURRENT_PASSWORD_ERROR, "current_password"))
             data["account"]["password"] = hash_password(check_password(new, "new_password"))
             # Changing the password signs out every other browser.
-            keep = self._session(data, token)
-            data["sessions"] = [keep]
+            data["sessions"] = [session]
             self._save(data)
             return self.public(data["account"])
 
-    def _require(self, token):
+    def _require(self, token: object) -> tuple[AccountFile, Session]:
         data = self._load()
-        if self._session(data, token) is None:
+        session = self._session(data, token)
+        if data is None or session is None:
             raise AccountError(SIGNED_OUT_ERROR, status=401, code="signed_out")
-        return data
+        return data, session
 
-    def reset(self):
+    def reset(self) -> str | None:
         """Remove the account (not the games). Returns the removed account's email, if any."""
         with self._lock:
             # Reset is the way out of a broken file too, so it never depends on reading it.

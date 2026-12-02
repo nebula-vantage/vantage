@@ -5,37 +5,49 @@ import math
 import numpy as np
 
 from vantage.court import project
-from vantage.records import BounceEvent, FrameRecord, TrajectorySample
+from vantage.records import BounceEvent, Detection, FrameRecord, Point, TrajectorySample
 
 
-def _continuous(a: FrameRecord, b: FrameRecord, diagonal: float, config: dict) -> bool:
+def _continuous(
+    a: FrameRecord,
+    a_ball: Detection,
+    b: FrameRecord,
+    b_ball: Detection,
+    diagonal: float,
+    config: dict,
+) -> bool:
     dt = b.time_s - a.time_s
     if dt <= 0 or dt > config["trajectory"]["interpolate_gap_s"]:
         return False
-    if a.ball.track_id != b.ball.track_id:
+    if a_ball.track_id != b_ball.track_id:
         return False
     cfg = config["detection"]
     limit = diagonal * (cfg["motion_slack_diagonals"] + cfg["max_motion_diagonals_s"] * dt)
-    return math.dist(a.ball.center, b.ball.center) <= limit
+    return math.dist(a_ball.center, b_ball.center) <= limit
+
+
+def _observed_center(record: FrameRecord) -> Point:
+    if record.ball is None:
+        raise ValueError(f"Frame {record.index} has no observed ball.")
+    return record.ball.center
 
 
 def build_trajectory(
-    records: list[FrameRecord], homography, width: int, height: int, config: dict
+    records: list[FrameRecord], homography: np.ndarray, width: int, height: int, config: dict
 ) -> list[TrajectorySample | None]:
     samples: list[TrajectorySample | None] = [None] * len(records)
-    observed = [r for r in records if r.ball is not None]
+    observed = [(r, r.ball) for r in records if r.ball is not None]
     diagonal = math.hypot(width, height)
     segment = 0
-    previous = None
+    previous: tuple[FrameRecord, Detection] | None = None
     epsilon = config["court"]["projection_epsilon"]
-    for record in observed:
-        if previous is not None and _continuous(previous, record, diagonal, config):
-            for i in range(previous.index + 1, record.index):
-                alpha = (records[i].time_s - previous.time_s) / (record.time_s - previous.time_s)
-                pixel = tuple(
-                    float(a + alpha * (b - a))
-                    for a, b in zip(previous.ball.center, record.ball.center, strict=True)
-                )
+    for record, ball in observed:
+        if previous is not None and _continuous(*previous, record, ball, diagonal, config):
+            last, last_ball = previous
+            (ax, ay), (bx, by) = last_ball.center, ball.center
+            for i in range(last.index + 1, record.index):
+                alpha = (records[i].time_s - last.time_s) / (record.time_s - last.time_s)
+                pixel = (float(ax + alpha * (bx - ax)), float(ay + alpha * (by - ay)))
                 samples[i] = TrajectorySample(
                     i,
                     records[i].time_s,
@@ -43,11 +55,11 @@ def build_trajectory(
                     project(pixel, homography, epsilon),
                     "interpolated",
                     segment,
-                    record.ball.track_id,
+                    ball.track_id,
                 )
         elif previous is not None:
             segment += 1
-        pixel = record.ball.center
+        pixel = ball.center
         samples[record.index] = TrajectorySample(
             record.index,
             record.time_s,
@@ -55,9 +67,9 @@ def build_trajectory(
             project(pixel, homography, epsilon),
             "observed",
             segment,
-            record.ball.track_id,
+            ball.track_id,
         )
-        previous = record
+        previous = (record, ball)
 
     # Fit local polynomials independently within each uninterrupted segment.
     segments: dict[int, list[TrajectorySample]] = {}
@@ -81,7 +93,8 @@ def build_trajectory(
                 coefficients = np.polynomial.polynomial.polyfit(
                     times[lo:hi] - sample.time_s, pixels[lo:hi], cfg["smooth_degree"]
                 )
-                sample.pixel = tuple(float(v) for v in coefficients[0])
+                x, y = coefficients[0]
+                sample.pixel = (float(x), float(y))
                 sample.court = project(sample.pixel, homography, epsilon)
         # Extrapolation is display-only and may not bridge a discontinuity.
         if len(group) < 2:
@@ -101,7 +114,7 @@ def build_trajectory(
             samples[i] = TrajectorySample(
                 i,
                 records[i].time_s,
-                tuple(float(v) for v in p),
+                (float(p[0]), float(p[1])),
                 None,
                 "coasted",
                 b.segment_id,
@@ -110,7 +123,7 @@ def build_trajectory(
     return samples
 
 
-def in_out(point, config: dict) -> tuple[str, list[str]]:
+def in_out(point: Point, config: dict) -> tuple[str, list[str]]:
     x, y = point
     cfg = config["court"]
     w, length = cfg["width_m"], cfg["length_m"]
@@ -126,7 +139,7 @@ def in_out(point, config: dict) -> tuple[str, list[str]]:
 def detect_bounces(
     records: list[FrameRecord],
     samples: list[TrajectorySample | None],
-    homography,
+    homography: np.ndarray,
     width: int,
     height: int,
     config: dict,
@@ -140,7 +153,7 @@ def detect_bounces(
     for group in groups.values():
         times = np.array([s.time_s for s in group])
         # Use raw observations for fitting; smoothing must not erase the kink.
-        y = np.array([records[s.frame_index].ball.center[1] / height for s in group])
+        y = np.array([_observed_center(records[s.frame_index])[1] / height for s in group])
         for sample in group:
             t = sample.time_s
             lo = np.searchsorted(times, t - cfg["fit_half_window_s"], side="left")
@@ -172,7 +185,7 @@ def detect_bounces(
             if improvement < cfg["min_fit_improvement"]:
                 continue
             frame = records[sample.frame_index]
-            contact = frame.ball.center
+            contact = _observed_center(frame)
             radius = cfg["paddle_radius_diagonals"] * math.hypot(width, height)
             if any(math.dist(contact, paddle.center) <= radius for paddle in frame.paddles):
                 continue
@@ -200,7 +213,7 @@ def detect_bounces(
                 )
             )
     # Keep the strongest candidate within each cooldown neighbourhood.
-    accepted = []
+    accepted: list[BounceEvent] = []
     for candidate in sorted(candidates, key=lambda e: e.fit_improvement, reverse=True):
         if all(abs(candidate.time_s - other.time_s) >= cfg["cooldown_s"] for other in accepted):
             accepted.append(candidate)

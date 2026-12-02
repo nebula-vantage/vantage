@@ -30,11 +30,12 @@ class BallTracker:
         )
 
     def _velocity(self, a: Detection, b: Detection, dt: float) -> tuple[float, float]:
-        velocity = tuple((y - x) / dt for x, y in zip(a.center, b.center, strict=True))
-        speed = math.hypot(*velocity)
+        (ax, ay), (bx, by) = a.center, b.center
+        vx, vy = (bx - ax) / dt, (by - ay) / dt
+        speed = math.hypot(vx, vy)
         limit = self.diagonal * self.detection["max_motion_diagonals_s"]
         scale = min(1.0, limit / speed) if speed else 1.0
-        return tuple(v * scale for v in velocity)
+        return (vx * scale, vy * scale)
 
     def _valid(self, candidate: Detection) -> bool:
         x1, y1, x2, y2 = candidate.box
@@ -124,6 +125,8 @@ class BallTracker:
                         - self.config["confidence_weight"] * c.confidence
                     ),
                 )
+                if self.anchor is None:  # set and cleared together with self.last
+                    raise RuntimeError("Ball tracker lost its stationary anchor.")
                 anchor_time, anchor_center = self.anchor
                 if (
                     math.dist(selected.center, anchor_center)
@@ -138,9 +141,10 @@ class BallTracker:
                     return None
                 measured = self._velocity(last, selected, dt)
                 weight = 1.0 if turning else 1 - math.exp(-dt / self.config["velocity_smoothing_s"])
-                self.velocity = tuple(
-                    (1 - weight) * old + weight * new
-                    for old, new in zip(self.velocity, measured, strict=True)
+                (old_x, old_y), (new_x, new_y) = self.velocity, measured
+                self.velocity = (
+                    (1 - weight) * old_x + weight * new_x,
+                    (1 - weight) * old_y + weight * new_y,
                 )
                 selected = replace(selected, track_id=last.track_id)
                 self.last = (time_s, selected)
