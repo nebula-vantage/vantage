@@ -41,7 +41,8 @@ updates:
       prefix: "ci(deps)"
 
   - package-ecosystem: "docker"
-    directory: "/dashboard"
+    # The rollout dashboard's image, and the image ClusterFuzzLite builds the fuzzers in.
+    directories: ["/dashboard", "/.clusterfuzzlite"]
     schedule:
       interval: "monthly"
     # Wait a week before taking a new base image, so a bad or compromised release can be pulled.
