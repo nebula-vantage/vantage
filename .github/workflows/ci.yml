@@ -127,10 +127,12 @@ jobs:
           fi
           # A hung test fails after its time allowance (rounded up to whole minutes) instead of
           # stalling the job, and XCTest saves a spindump of the app in the result bundle. A failed
-          # test is retried once. xcodebuild boots the simulator itself, which is quick but can
-          # leave a test runner launching before the simulator is ready ("Early unexpected exit");
-          # then the step waits until the simulator has fully booted and runs the tests once more.
-          # Either retry passes the step but is reported as flaky, with the results kept.
+          # test is retried once. The simulator itself can fail under the tests: xcodebuild boots
+          # it quickly but may launch a test runner before it's ready ("Early unexpected exit"),
+          # and on the Xcode 27.1 image its SimLaunchHost process has crashed (SIGBUS in dyld)
+          # right after the app opened the camera, shutting the whole device down. Then the step
+          # waits until the simulator has booted again and runs the tests once more. Either retry
+          # passes the step but is reported as flaky, with the results and crash reports kept.
           for attempt in 1 2; do
             results="$RUNNER_TEMP/simulator-tests-$attempt.xcresult"
             log="$RUNNER_TEMP/simulator-tests-$attempt.log"
@@ -148,8 +150,8 @@ jobs:
               fi
               exit 0
             fi
-            if [[ $attempt == 1 ]] && grep -q -E "never finished bootstrapping|crashed while preparing|Timed out while launching|Failed to launch" "$log"; then
-              echo "::warning title=Simulator test runner didn't start::Waiting for the simulator to finish booting, then running the tests once more."
+            if [[ $attempt == 1 ]] && grep -q -E "never finished bootstrapping|crashed while preparing|Timed out while launching|Failed to launch|Test crashed with signal|for simulator to boot" "$log"; then
+              echo "::warning title=Simulator failed under the tests::The test runner couldn't start or the simulator went down. Waiting for it to boot, then running the tests once more."
               xcrun simctl bootstatus "$iphone" -b 2>&1 | tee "$RUNNER_TEMP/simulator-boot.log"
               continue
             fi
