@@ -27,7 +27,7 @@ public struct PlaybackTrackBuilder {
         if tracker == nil { tracker = BallTracker(width: frame.width, height: frame.height, config: config) }
         if let last = frames.last, !(frame.timeSeconds > last.timeSeconds) { inOrder = false }
         // A timestamp that doesn't rise only costs that frame its ball, as in `BallTrajectory.track`.
-        let ball = (try? tracker?.select(frame.balls, at: frame.timeSeconds)) ?? nil
+        let ball = try? tracker?.select(frame.balls, at: frame.timeSeconds)
         guard keepsFrames else { return ball }
         var drawn = frame.detections.filter { $0.classID == DetectionClass.player || $0.classID == DetectionClass.paddle }
         if let ball { drawn.append(ball.detection) }

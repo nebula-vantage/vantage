@@ -11,7 +11,7 @@ struct GameDetailView: View {
     let run: AnalysisRun?
     let store: RunStore
     /// Opens the import from Photos, as the upload tile on Games does: the sample game ends with it.
-    var analyzeVideo: (() -> Void)? = nil
+    var analyzeVideo: (() -> Void)?
     /// An import is already running; the tile waits for it, as on Games.
     var importing = false
 

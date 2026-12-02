@@ -41,6 +41,15 @@ if [ "$(uname)" = "Darwin" ]; then
     if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode.app ]; then
         export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
     fi
+    # SwiftLint with .swiftlint.yml when the version it pins is installed. Any other version stops
+    # with an error, so it's skipped like a missing one; CI always installs the pinned version.
+    lint_want="$(awk '/^swiftlint_version:/ {print $2}' .swiftlint.yml)"
+    lint_have="$(swiftlint version 2>/dev/null || true)"
+    if [ "$lint_have" = "$lint_want" ]; then
+        run "Swift lint (SwiftLint $lint_have)" swiftlint lint --strict --quiet
+    else
+        echo "== Swift lint: skipped, needs SwiftLint $lint_want (found ${lint_have:-none}); CI runs it"
+    fi
     # Everyone builds with the Xcode in .xcode-version (CI does too); different compilers
     # have disagreed on this code before.
     want="$(cat .xcode-version)"
@@ -52,8 +61,9 @@ if [ "$(uname)" = "Darwin" ]; then
         echo "error: Swift tests require full Xcode, including XCTest. Install Xcode $want and select it with DEVELOPER_DIR or xcode-select." >&2
         status=1
     else
+        # Compiler warnings fail the build, as they do in CI's app build.
         run "ios/VantageKit (swift test)" bash -c \
-            'cd ios/VantageKit && swift test --scratch-path "$HOME/Library/Caches/VantageKit-build"'
+            'cd ios/VantageKit && swift test --scratch-path "$HOME/Library/Caches/VantageKit-build" -Xswiftc -warnings-as-errors'
     fi
 else
     echo "== ios/VantageKit (swift test): skipped, needs macOS with Xcode"

@@ -20,7 +20,7 @@ public enum BallTrajectory {
     public static func track(_ frames: [FrameDetections], config: BallTrackerConfig = .init()) -> [TrackedBall?] {
         guard let first = frames.first else { return [] }
         var tracker = BallTracker(width: first.width, height: first.height, config: config)
-        return frames.map { frame in (try? tracker.select(frame.balls, at: frame.timeSeconds)) ?? nil }
+        return frames.map { frame in try? tracker.select(frame.balls, at: frame.timeSeconds) }
     }
 
     /// Per-frame samples: observed tracked balls, plus interpolation between consecutive
