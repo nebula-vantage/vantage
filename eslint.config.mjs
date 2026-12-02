@@ -4,7 +4,8 @@
 //                              the page's one global scope and talk only through the properties
 //                              they set on it (globalThis.VantageAPI, VantageReplay,
 //                              VantageOverlay, window.vantageTheme), so nothing else may become
-//                              a global.
+//                              a global. app.js is the exception: it loads as an ES module
+//                              (<script type="module">), which keeps its top-level names private.
 //   site/*.js                  classic browser scripts; config.js hands script.js
 //                              window.VANTAGE_CONFIG the same way.
 //   dashboard/public/*.js      browser ES modules (<script type="module">).
@@ -65,6 +66,10 @@ export default defineConfig([
     languageOptions: { sourceType: "script", globals: globals.browser },
     // Top-level const and let are shared with the page's other scripts too.
     rules: { "no-implicit-globals": ["error", { lexicalBindings: true }] },
+  },
+  {
+    files: ["pipeline/vantage/web/app.js"],
+    languageOptions: { sourceType: "module" },
   },
   {
     files: ["dashboard/public/**/*.js"],
