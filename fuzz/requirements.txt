@@ -1,0 +1,5 @@
+# What the fuzz targets import beyond the standard library, installed into the fuzzing image by
+# .clusterfuzzlite/build.sh. Pinned to uv.lock's version, with the hash of the Linux wheel for
+# the image's Python 3.11.
+numpy==2.3.5 \
+    --hash=sha256:8cba086a43d54ca804ce711b2a940b16e452807acebe7852ff327f1ecd49b0d4

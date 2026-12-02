@@ -81,6 +81,10 @@ locally, the item gives the command.
 - **PR title** checks the Conventional Commits title described above, on PRs only.
 - **Scorecard** ([scorecard.yml](.github/workflows/scorecard.yml)) rates the
   repository's supply-chain practices on `main` and weekly. It does not run on PRs.
+- **Fuzz** ([fuzz.yml](.github/workflows/fuzz.yml)) runs the coverage-guided fuzz
+  targets in [fuzz/](fuzz/README.md) with ClusterFuzzLite: five minutes on PRs that
+  change `pipeline/vantage/` or the fuzzing setup, 30 minutes weekly. A crash fails
+  the run and keeps the input that caused it.
 
 ## Local data and credentials
 

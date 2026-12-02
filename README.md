@@ -106,7 +106,8 @@ job passes only if every one of these jobs succeeded, so it is the one CI check 
 **CodeQL** scans the workflows, Python and JavaScript. **Dependency review** fails a pull
 request that adds a dependency with a high-severity vulnerability or a license outside its
 list. **PR title** checks for a Conventional Commits title, which the squash merge uses as
-the commit message. **Scorecard** rates the repository's supply-chain practices on `main`.
+the commit message. **Scorecard** rates the repository's supply-chain practices on `main`. **Fuzz** runs the
+[fuzz targets](fuzz/README.md) on PRs that change the desktop app's Python code, and weekly.
 See [Contributing](CONTRIBUTING.md) for the pull request workflow and how to run each check.
 
 ## Deploy
