@@ -63,20 +63,6 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
-      - name: Start booting an iPhone Simulator
-        shell: bash
-        run: |
-          iphone=$(xcrun simctl list devices available --json | jq -r '
-            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
-          if [[ -z "$iphone" ]]; then
-            echo "::error::No available iPhone Simulator for the selected Xcode."
-            exit 1
-          fi
-          echo "IPHONE_SIMULATOR=$iphone" >> "$GITHUB_ENV"
-          # A cold boot on the runner can take several minutes, so it runs in the background
-          # while the checks and builds below run; the simulator test step waits for it.
-          nohup xcrun simctl bootstatus "$iphone" -b > "$RUNNER_TEMP/simulator-boot.log" 2>&1 &
-
       - name: Lint Swift with SwiftLint
         env:
           # Must match swiftlint_version in .swiftlint.yml, which stops any other version.
@@ -106,6 +92,22 @@ jobs:
         run: |
           bash -n ios/scripts/upload_testflight.sh
           scripts/test.sh
+
+      - name: Start booting an iPhone Simulator
+        shell: bash
+        run: |
+          iphone=$(xcrun simctl list devices available --json | jq -r '
+            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
+          if [[ -z "$iphone" ]]; then
+            echo "::error::No available iPhone Simulator for the selected Xcode."
+            exit 1
+          fi
+          echo "IPHONE_SIMULATOR=$iphone" >> "$GITHUB_ENV"
+          # A cold boot on the runner can take several minutes, so it runs in the background
+          # during the model export and the app build; the simulator test step waits for it.
+          # It starts only after the test suites, whose timing-based waits fail when a boot
+          # competes with them for the runner's CPU.
+          nohup xcrun simctl bootstatus "$iphone" -b > "$RUNNER_TEMP/simulator-boot.log" 2>&1 &
 
       - name: Restore exported Core ML model
         id: model-cache
