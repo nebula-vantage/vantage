@@ -11,24 +11,34 @@
  *   os: string }} UserFacts  What the events say about one install, over all time.
  */
 /** @typedef {{ name: string, user: string, day: string, uses: number }} FeatureDay */
+/**
+ * @typedef {{ week: string, partial: boolean, people: number, w1: number | null, w2: number | null,
+ *   w4: number | null, w8: number | null }} CohortRow  An install week's people, and the share back
+ *   in each of the RETENTION_WEEKS weeks after it, null until that week is over.
+ */
 
 export const STATES = ["new", "current", "reactivated", "resurrected"];
 /** Events that say the app opened or closed, not that a feature was used. */
 export const LIFECYCLE = ["first_open", "session_start", "app_backgrounded"];
 
 const DAY_MS = 86_400_000;
+/** Day 0 is 1970-01-01. @param {string} day  YYYY-MM-DD */
 export const dayNumber = (day) => {
   const [y, m, d] = day.split("-").map(Number);
   return Math.round(Date.UTC(y, m - 1, d) / DAY_MS);
 };
+/** @param {number} n  A day number */
 export const dayString = (n) => new Date(n * DAY_MS).toISOString().slice(0, 10);
-/** The local calendar day of `at` in `timeZone`, as YYYY-MM-DD. */
+/** The local calendar day of `at` in `timeZone`, as YYYY-MM-DD. @param {Date} at @param {string} timeZone */
 export const localDay = (at, timeZone) =>
   new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
-/** The Monday that starts the week of day number `d` (day 0, 1970-01-01, was a Thursday). */
+/** The Monday that starts the week of day number `d` (day 0, 1970-01-01, was a Thursday). @param {number} d */
 export const weekStart = (d) => d - ((d + 3) % 7);
+/** @param {number} from @param {number} to */
 const span = (from, to) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i);
+/** @param {number} part @param {number} of */
 const share = (part, of) => (of ? part / of : null);
+/** @param {number[]} values */
 const median = (values) => {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -37,6 +47,20 @@ const median = (values) => {
 };
 /** The Wn columns of the retention chart and the install-week table. */
 export const RETENTION_WEEKS = [1, 2, 4, 8];
+/**
+ * What `map` holds for `key`, added with `make()` the first time.
+ * @template K, V
+ * @param {Map<K, V>} map
+ * @param {K} key
+ * @param {() => V} make
+ */
+const entry = (map, key, make) => {
+  let value = map.get(key);
+  if (value === undefined) map.set(key, (value = make()));
+  return value;
+};
+
+/** @typedef {ReturnType<typeof computeDashboard>} Dashboard  What /api/dashboard answers, with lastEventAt. */
 
 /**
  * @param {{ rows: UserDay[], users: UserFacts[], features: FeatureDay[], sessionLengths: number[],
@@ -47,6 +71,7 @@ export function computeDashboard(input) {
   const W0 = weekStart(T); // this week's Monday; this week isn't over
   const lastWhole = W0 - 7; // the last week that is
   const firstShown = W0 - (input.weeks - 1) * 7;
+  /** @type {number[]} */
   const shownWeeks = [];
   for (let w = firstShown; w <= W0; w += 7) shownWeeks.push(w);
 
@@ -57,10 +82,8 @@ export function computeDashboard(input) {
   for (const row of input.rows) {
     const d = dayNumber(row.day);
     if (d > T) continue;
-    if (!byUser.has(row.user)) byUser.set(row.user, []);
-    byUser.get(row.user).push(d);
-    if (!byDay.has(d)) byDay.set(d, new Set());
-    byDay.get(d).add(row.user);
+    entry(byUser, row.user, () => []).push(d);
+    entry(byDay, d, () => new Set()).add(row.user);
   }
   /** @type {Map<string, number[]>} each install's active weeks (Mondays), sorted */
   const weeksOf = new Map();
@@ -70,13 +93,15 @@ export function computeDashboard(input) {
     days.sort((a, b) => a - b);
     const weeks = [...new Set(days.map(weekStart))];
     weeksOf.set(user, weeks);
-    for (const w of weeks) {
-      if (!byWeek.has(w)) byWeek.set(w, new Set());
-      byWeek.get(w).add(user);
-    }
+    for (const w of weeks) entry(byWeek, w, () => new Set()).add(user);
   }
+  /** @param {string} user  An install in these maps, so active in at least one week. */
+  const activeWeeks = (user) => weeksOf.get(user) ?? [];
+  /** @param {string} user @param {number} w */
   const inWeek = (user, w) => byWeek.get(w)?.has(user) ?? false;
+  /** @param {number} from @param {number} to */
   const activeIn = (from, to) => {
+    /** @type {Set<string>} */
     const people = new Set();
     for (const d of span(from, to)) for (const user of byDay.get(d) ?? []) people.add(user);
     return people;
@@ -84,8 +109,9 @@ export function computeDashboard(input) {
 
   // A person's state in a week they were active: new in their first week; current if they were
   // active the week before; reactivated after 1 to 3 weeks away; resurrected after longer.
+  /** @param {string} user @param {number} w @returns {"new" | "current" | "reactivated" | "resurrected"} */
   const stateIn = (user, w) => {
-    const weeks = weeksOf.get(user);
+    const weeks = activeWeeks(user);
     if (weeks[0] === w) return "new";
     let previous = weeks[0];
     for (const x of weeks) {
@@ -106,19 +132,19 @@ export function computeDashboard(input) {
   // Install weeks (cohorts) and their Wn retention, newest first.
   /** @type {Map<number, string[]>} */
   const cohortsMap = new Map();
-  for (const [user, weeks] of weeksOf) {
-    if (!cohortsMap.has(weeks[0])) cohortsMap.set(weeks[0], []);
-    cohortsMap.get(weeks[0]).push(user);
-  }
+  for (const [user, weeks] of weeksOf) entry(cohortsMap, weeks[0], () => []).push(user);
   const cohortWeeks = [...cohortsMap.keys()].sort((a, b) => b - a);
+  /** @param {number} c  An install week, so one with members. */
+  const membersOf = (c) => cohortsMap.get(c) ?? [];
   const cohorts = cohortWeeks.slice(0, 26).map((c) => {
-    const members = cohortsMap.get(c);
+    const members = membersOf(c);
+    /** @type {Record<string, string | boolean | number | null>} */
     const row = { week: dayString(c), partial: c === W0, people: members.length };
     for (const n of RETENTION_WEEKS) {
       const target = c + 7 * n;
       row[`w${n}`] = target > lastWhole ? null : share(members.filter((u) => inWeek(u, target)).length, members.length);
     }
-    return row;
+    return /** @type {CohortRow} */ (row);
   });
   const retention = RETENTION_WEEKS.map((n) => {
     let of = 0;
@@ -127,10 +153,10 @@ export function computeDashboard(input) {
     for (const c of cohortWeeks) {
       const target = c + 7 * n;
       if (target > lastWhole) continue;
-      for (const user of cohortsMap.get(c)) {
+      for (const user of membersOf(c)) {
         of++;
         if (inWeek(user, target)) exact++;
-        if (weeksOf.get(user).some((w) => w >= target && w <= lastWhole)) onOrAfter++;
+        if (activeWeeks(user).some((w) => w >= target && w <= lastWhole)) onOrAfter++;
       }
     }
     return { n, of, exact: share(exact, of), onOrAfter: share(onOrAfter, of) };
@@ -145,7 +171,7 @@ export function computeDashboard(input) {
     let retained = 0;
     let resurrected = 0;
     for (const user of now) {
-      if (weeksOf.get(user)[0] === w) made++;
+      if (activeWeeks(user)[0] === w) made++;
       else if (before.has(user)) retained++;
       else resurrected++;
     }
@@ -161,6 +187,7 @@ export function computeDashboard(input) {
       : null;
 
   // Weeks active in the last 4 or 8: of the 7-day stretches ending today, how many each person used.
+  /** @param {number} count */
   const weeksUsed = (count) => {
     const people = Array.from({ length: count }, () => 0);
     for (const days of byUser.values()) {
@@ -175,18 +202,19 @@ export function computeDashboard(input) {
   };
 
   const facts = new Map(input.users.map((u) => [u.user, u]));
+  /** @param {string[]} members */
   const reached = (members) => ({
     installs: members.length,
     account: members.filter((u) => facts.get(u)?.account).length,
     added: members.filter((u) => (facts.get(u)?.addedGames ?? 0) > 0).length,
     analyzed: members.filter((u) => (facts.get(u)?.analyses ?? 0) > 0).length,
-    returned: members.filter((u) => weeksOf.get(u).length > 1).length,
+    returned: members.filter((u) => activeWeeks(u).length > 1).length,
   });
   const everyone = [...byUser.keys()];
   const overall = reached(everyone);
   const funnelByWeek = cohortWeeks
     .filter((c) => c >= firstShown)
-    .map((c) => ({ week: dayString(c), partial: c === W0, ...reached(cohortsMap.get(c)) }));
+    .map((c) => ({ week: dayString(c), partial: c === W0, ...reached(membersOf(c)) }));
 
   const firstDays = [...byUser.values()].map((days) => days[0]);
   const installsByWeek = shownWeeks.map((w) => ({
@@ -205,15 +233,14 @@ export function computeDashboard(input) {
 
   const features = featureUsage(input.features, { T, W0, shownWeeks, wau: wau.size });
 
-  const people = everyone.map((user) => {
-    const days = byUser.get(user);
+  const people = [...byUser].map(([user, days]) => {
     const last = days[days.length - 1];
     const fact = facts.get(user);
     return {
       user,
       firstAt: fact?.firstAt ?? dayString(days[0]),
       lastAt: fact?.lastAt ?? dayString(last),
-      weeksActive: weeksOf.get(user).length,
+      weeksActive: activeWeeks(user).length,
       sessions: fact?.sessions ?? 0,
       analyses: fact?.analyses ?? 0,
       version: fact?.version ?? "",
@@ -224,7 +251,9 @@ export function computeDashboard(input) {
   });
   people.sort((a, b) => (a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0));
 
+  /** @param {"version" | "device" | "os"} key */
   const tally = (key) => {
+    /** @type {Map<string, number>} */
     const counts = new Map();
     for (const p of people) counts.set(p[key] || "Unknown", (counts.get(p[key] || "Unknown") ?? 0) + 1);
     return [...counts].map(([name, n]) => ({ name, people: n })).sort((a, b) => b.people - a.people);
@@ -272,6 +301,9 @@ export function computeDashboard(input) {
  * Each feature (an event that isn't the app opening or closing), by week: how many people used it
  * and how often, its share of the last 7 days' active people, and how many of those who used it in
  * one week used it again the next, over the last four whole weeks.
+ * @param {FeatureDay[]} rows
+ * @param {{ T: number, W0: number, shownWeeks: number[], wau: number }} weeks  Today's day number,
+ *   this week's Monday, the Mondays shown, and WAU.
  */
 function featureUsage(rows, { T, W0, shownWeeks, wau }) {
   /** @type {Map<string, { weeks: Map<number, Map<string, number>>, recentPeople: Set<string>, recentUses: number }>} */
@@ -280,11 +312,8 @@ function featureUsage(rows, { T, W0, shownWeeks, wau }) {
     if (LIFECYCLE.includes(row.name)) continue;
     const d = dayNumber(row.day);
     if (d > T) continue;
-    if (!byName.has(row.name)) byName.set(row.name, { weeks: new Map(), recentPeople: new Set(), recentUses: 0 });
-    const feature = byName.get(row.name);
-    const w = weekStart(d);
-    if (!feature.weeks.has(w)) feature.weeks.set(w, new Map());
-    const week = feature.weeks.get(w);
+    const feature = entry(byName, row.name, () => ({ weeks: new Map(), recentPeople: new Set(), recentUses: 0 }));
+    const week = entry(feature.weeks, weekStart(d), () => new Map());
     week.set(row.user, (week.get(row.user) ?? 0) + row.uses);
     if (d > T - 7) {
       feature.recentPeople.add(row.user);
