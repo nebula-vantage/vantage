@@ -20,8 +20,6 @@ repos:
         # 6 MB admits the committed detector weights (ml/models/*.pt, about 5.5 MB).
         # --enforce-all also checks files already in the repository, so CI catches them.
         args: [--maxkb=6000, --enforce-all]
-        # Print-ready poster PDFs (up to 7.7 MB) are deliberate deliverables.
-        exclude: ^marketing/print/exports/.*\.pdf$
       - id: detect-private-key
       - id: end-of-file-fixer
       - id: trailing-whitespace

@@ -98,7 +98,6 @@ ignorelist = ["license"]
 "ml/eval_data.py" = ["S603"]
 # Tools that run git, ffmpeg and ffprobe from PATH.
 "ml/train.py" = ["S607"]
-"marketing/social/explainer/tools/assemble.py" = ["S603", "S607"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -108,7 +107,6 @@ files = [
     "pipeline/diagnostics",
     "ml",
     "tools/coreml",
-    "marketing/social/explainer/tools",
 ]
 check_untyped_defs = true
 strict_equality = true

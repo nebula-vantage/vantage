@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Vantage mark from the landing page (`site/index.html`, `icon-logo`): an orange V crossed by
+/// The Vantage mark from the landing page (nebula-vantage/website, `icon-logo`): an orange V crossed by
 /// a slash in the background colour. Square; size it with a frame.
 struct VantageMark: View {
     /// The colour behind the mark, which the slash cuts through.

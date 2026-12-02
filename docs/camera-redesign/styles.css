@@ -1,6 +1,6 @@
-@font-face{font-family:Bricolage;src:url(../../site/assets/fonts/bricolage-grotesque-latin.woff2) format('woff2');font-weight:200 900;font-display:swap}
-@font-face{font-family:Plex;src:url(../../site/assets/fonts/ibm-plex-sans-latin.woff2) format('woff2');font-weight:100 700;font-display:swap}
-@font-face{font-family:Plex Mono;src:url(../../site/assets/fonts/ibm-plex-mono-latin.woff2) format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:Bricolage;src:url(../../pipeline/vantage/web/fonts/bricolage-grotesque-variable.woff2) format('woff2');font-weight:200 900;font-display:swap}
+@font-face{font-family:Plex;src:url(../../pipeline/vantage/web/fonts/ibm-plex-sans-variable.woff2) format('woff2');font-weight:100 700;font-display:swap}
+@font-face{font-family:Plex Mono;src:url(../../pipeline/vantage/web/fonts/ibm-plex-mono-medium.woff2) format('woff2');font-weight:500;font-display:swap}
 :root{--page:#e8e8e3;--paper:#f9f8f2;--ink:#171c19;--muted:#4f5850;--line:#cdcec3;--orange:#ad3d13;--sans:Plex,system-ui,sans-serif;--display:Bricolage,system-ui,sans-serif;--mono:'Plex Mono',monospace;color:var(--ink);background:var(--page);font:16px var(--sans)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}

@@ -18,7 +18,7 @@ differs.
 
 ## Brand and tokens
 
-- **Mark:** the orange V with a slash from the landing page (`site/index.html`, `icon-logo`).
+- **Mark:** the orange V with a slash from the landing page ([nebula-vantage/website](https://github.com/nebula-vantage/website), `index.html`, `icon-logo`).
 - **Wordmark:** "vantage." in Bricolage Grotesque Bold with an orange period, as on the landing
   page.
 - **Type:** Bricolage Grotesque for headings and numbers, IBM Plex Sans for body text, and IBM

@@ -29,7 +29,7 @@ run "tools/coreml (python)" uv run --locked coverage run -m unittest discover -s
 run "Python coverage" bash -c "uv run --locked coverage combine --quiet && uv run --locked coverage report"
 run "browser transport (JavaScript)" node --test pipeline/tests/web/*.test.cjs
 run "rollout dashboard (JavaScript)" node --test dashboard/test/*.test.mjs
-for script in pipeline/vantage/web/*.js site/*.js dashboard/public/*.js; do
+for script in pipeline/vantage/web/*.js dashboard/public/*.js; do
     run "JavaScript syntax: $script" node --check "$script"
 done
 # The JavaScript tools are pinned in package-lock.json: run `npm ci` first (CI does).
