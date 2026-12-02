@@ -48,7 +48,7 @@ def main():
         print(f"== {name}", file=sys.stderr)
         try:
             clips = fetch_source(name)
-        except Exception as error:  # keep going: one broken host should not block the others
+        except Exception as error:  # noqa: BLE001 - one broken host must not block the others
             failed.append(name)
             print(f"{name} failed: {error!r}", file=sys.stderr)
             continue

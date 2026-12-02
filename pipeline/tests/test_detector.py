@@ -8,12 +8,20 @@ from helpers import settings
 from ultralytics.engine.results import Results
 from vantage.detector import Detector
 
+NAMES = {0: "person", 32: "sports ball", 38: "tennis racket"}
+
+
+def detections(frame: np.ndarray, boxes: np.ndarray) -> Results:
+    """Ultralytics Results from numpy rows of (x1, y1, x2, y2, confidence, class)."""
+    # Results hands `boxes` to Boxes, which takes numpy arrays as well as tensors, but annotates
+    # the parameter as a tensor only.
+    return Results(frame, path="test", names=NAMES, boxes=boxes)  # type: ignore[arg-type]
+
 
 class DetectorTests(unittest.TestCase):
     def test_one_inference_routes_raw_balls_and_paddles_around_player_tracker(self):
         cfg = settings()
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
-        names = {0: "person", 32: "sports ball", 38: "tennis racket"}
 
         def result(x):
             boxes = np.array(
@@ -24,12 +32,12 @@ class DetectorTests(unittest.TestCase):
                 ],
                 dtype=np.float32,
             )
-            return Results(frame, path="test", names=names, boxes=boxes)
+            return detections(frame, boxes)
 
-        empty = Results(frame, path="test", names=names, boxes=np.empty((0, 6), dtype=np.float32))
+        empty = detections(frame, np.empty((0, 6), dtype=np.float32))
         with tempfile.TemporaryDirectory() as tmp, patch("ultralytics.YOLO") as factory:
             model = factory.return_value
-            model.names = names
+            model.names = NAMES
             model.predict.side_effect = [[result(100)], [result(125)], [empty], [result(175)]]
             detector = Detector(cfg, 640, 360, 30, Path(tmp))
             with patch.object(
@@ -42,9 +50,11 @@ class DetectorTests(unittest.TestCase):
             self.assertEqual(model.predict.call_count, 4)
             model.track.assert_not_called()
             self.assertIsNone(records[0].ball)  # Two observations confirm acquisition.
-            self.assertIsNotNone(records[1].ball)  # A weak, non-overlapping ball is retained.
+            retained, rejoined = records[1].ball, records[3].ball
+            assert retained is not None  # A weak, non-overlapping ball is retained.
             self.assertIsNone(records[2].ball)  # No fabricated measurement over a gap.
-            self.assertEqual(records[1].ball.track_id, records[3].ball.track_id)
+            assert rejoined is not None
+            self.assertEqual(retained.track_id, rejoined.track_id)
             self.assertEqual(records[0].players[0].track_id, records[1].players[0].track_id)
             self.assertEqual(len(records[1].paddles), 1)
             self.assertIsNone(records[1].paddles[0].track_id)
@@ -53,13 +63,12 @@ class DetectorTests(unittest.TestCase):
     def predict_arguments(self, **detection):
         """The keyword arguments a Detector with these detection settings passes to predict()."""
         frame = np.zeros((360, 640, 3), dtype=np.uint8)
-        names = {0: "person", 32: "sports ball", 38: "tennis racket"}
-        empty = Results(frame, path="test", names=names, boxes=np.empty((0, 6), dtype=np.float32))
+        empty = detections(frame, np.empty((0, 6), dtype=np.float32))
         cfg = settings()
         cfg["detection"].update(detection)
         with tempfile.TemporaryDirectory() as tmp, patch("ultralytics.YOLO") as factory:
             model = factory.return_value
-            model.names = names
+            model.names = NAMES
             model.predict.return_value = [empty]
             Detector(cfg, 640, 360, 30, Path(tmp)).process(frame, 0, 0.0)
             return model.predict.call_args.kwargs

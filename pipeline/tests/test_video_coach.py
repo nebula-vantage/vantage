@@ -9,6 +9,7 @@ import unittest
 from copy import deepcopy
 from http.client import HTTPConnection
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 from coach_fixtures import make_run
@@ -142,7 +143,7 @@ class CoachTestCase(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.runs = Path(self.temp.name).resolve() / "runs"
-        self.run = make_run(self.runs / "game")
+        self.run_dir = make_run(self.runs / "game")
         self.sid = session_id("game")
         self.engine = FakeEngine()
         self.engines = FakeEngines(self.engine)
@@ -154,12 +155,13 @@ class CoachTestCase(unittest.TestCase):
 
     def wait_for(self, read, done, timeout=20):
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            value = read()
-            if done(value):
-                return value
+        value = read()
+        while not done(value):
+            if time.monotonic() >= deadline:
+                raise self.failureException(f"Timed out waiting; last value: {value}")
             time.sleep(0.02)
-        self.fail(f"Timed out waiting; last value: {value}")
+            value = read()
+        return value
 
 
 class CoachServiceTests(CoachTestCase):
@@ -219,7 +221,7 @@ class CoachServiceTests(CoachTestCase):
         self.assertTrue(images[1].label.startswith("Moment m02 · "))
         self.assertTrue(
             all(
-                image.path.is_file() and image.path.parent == self.run / COACH_DIR / FRAMES_DIR
+                image.path.is_file() and image.path.parent == self.run_dir / COACH_DIR / FRAMES_DIR
                 for image in images
             )
         )
@@ -234,7 +236,7 @@ class CoachServiceTests(CoachTestCase):
         self.assertIn('"near-left, yellow top"', request.parts[4])
         self.assertTrue(request.parts[5].startswith("Task:"))
 
-        saved = json.loads((self.run / COACH_DIR / "analysis.json").read_text())
+        saved = json.loads((self.run_dir / COACH_DIR / "analysis.json").read_text())
         self.assertEqual(saved["prompt_version"], PROMPT_VERSION)
         self.assertEqual(saved["analysis"], status["analysis"])
         self.assertTrue(saved["created_at"].endswith("+00:00"))
@@ -257,9 +259,9 @@ class CoachServiceTests(CoachTestCase):
         self.assertIn("hasn't said", self.engine.requests[1].parts[4])
 
         # Changed measurements make the saved review stale.
-        stats = json.loads((self.run / "stats.json").read_text())
+        stats = json.loads((self.run_dir / "stats.json").read_text())
         stats["avg_ball_speed_kmh"] = 30.0
-        (self.run / "stats.json").write_text(json.dumps(stats))
+        (self.run_dir / "stats.json").write_text(json.dumps(stats))
         self.assertEqual(self.service().status(self.sid)["state"], "none")
 
     def test_duplicate_analyze_reuses_the_job_and_cancel_stops_the_engine(self):
@@ -282,7 +284,7 @@ class CoachServiceTests(CoachTestCase):
         self.assertEqual(
             (status["state"], status["error"], status["analysis"]), ("cancelled", None, None)
         )
-        self.assertFalse((self.run / COACH_DIR / "analysis.json").exists())
+        self.assertFalse((self.run_dir / COACH_DIR / "analysis.json").exists())
         # A cancelled game can be analyzed again.
         self.engine.block = False
         service.analyze(self.sid)
@@ -422,7 +424,8 @@ class CoachServiceTests(CoachTestCase):
             ]
         )
         self.assertTrue(sanitize_analysis(review(), evidence, player="me")["players"][0]["is_user"])
-        for bad in (None, [], "text", {"headline": "", "summary": "  \n "}):
+        bad_reviews: tuple[object, ...] = (None, [], "text", {"headline": "", "summary": "  \n "})
+        for bad in bad_reviews:
             with self.subTest(bad=bad), self.assertRaises(EngineError):
                 sanitize_analysis(bad, evidence)
 
@@ -529,7 +532,7 @@ class CoachServiceTests(CoachTestCase):
 
     def test_chat_validation_happens_before_any_engine_call(self):
         service = self.service()
-        bad_calls = [
+        bad_calls: list[dict[str, Any]] = [
             {"message": ""},
             {"message": "x" * 2001},
             {"message": None},
@@ -555,7 +558,7 @@ class CoachServiceTests(CoachTestCase):
         service = self.service()
         self.engine.reply = {"answer": "Hello.", "moment_ids": [], "time_s": [], "follow_ups": []}
         service.chat(self.sid, message="Hi", at_s=1.0)  # builds evidence and t-000010.jpg
-        frames = self.run / COACH_DIR / FRAMES_DIR
+        frames = self.run_dir / COACH_DIR / FRAMES_DIR
         self.assertEqual(service.frame_path(self.sid, "m01.jpg"), frames / "m01.jpg")
         self.assertEqual(service.frame_path(self.sid, "t-000010.jpg"), frames / "t-000010.jpg")
         outside = Path(self.temp.name) / "secret.jpg"
@@ -673,8 +676,10 @@ class CoachHTTPTests(CoachTestCase):
         base = f"/api/coach/{self.sid}"
         for path in ("/api/coach/demo", f"/api/coach/{'0' * 20}", "/api/coach/demo/analyze"):
             with self.subTest(path=path):
-                method, body = ("POST", {}) if path.endswith("analyze") else ("GET", None)
-                status, body, _ = self.request(method, path, body)
+                analyze = path.endswith("analyze")
+                status, body, _ = self.request(
+                    "POST" if analyze else "GET", path, {} if analyze else None
+                )
                 self.assertEqual(
                     (status, body), (404, {"error": "This game isn't available for AI coaching."})
                 )

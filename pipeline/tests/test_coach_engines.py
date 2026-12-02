@@ -9,6 +9,7 @@ import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import anthropic
@@ -290,7 +291,7 @@ class ClaudeCLIEngineTests(EngineTestCase):
         worker = threading.Thread(target=run)
         with patch.object(coach_engines, "KILL_GRACE_S", 0.3):
             worker.start()
-            self.assertTrue(wait_until(lambda: (self.root / "ready").exists()))
+            self.assertTrue(wait_until((self.root / "ready").exists))
             started = time.monotonic()
             cancel.set()
             worker.join(10)
@@ -397,16 +398,12 @@ class CodexCLIEngineTests(EngineTestCase):
         self.assertEqual(json.loads((self.root / "schema-seen.json").read_text()), SCHEMA)
         self.assertEqual(
             record["stdin"],
-            "\n\n".join(
-                [
-                    SYSTEM,
-                    "Session data",
-                    "[Image 1: Moment m01]",
-                    "Between moments",
-                    "[Image 2: Moment m02]",
-                    "Question: how was our spacing?",
-                ]
-            ),
+            f"{SYSTEM}\n\n"
+            "Session data\n\n"
+            "[Image 1: Moment m01]\n\n"
+            "Between moments\n\n"
+            "[Image 2: Moment m02]\n\n"
+            "Question: how was our spacing?",
         )
         self.assertFalse(Path(record["cwd"]).exists())
 
@@ -453,8 +450,7 @@ class CodexCLIEngineTests(EngineTestCase):
 
     def test_status_reports_sign_in_and_caches_the_check(self):
         engine = self.engine(self.ANSWER, login_exit=1)
-        for _ in range(3):
-            status = engine.status()
+        status = [engine.status() for _ in range(3)][-1]
         self.assertTrue(status["available"])
         self.assertIn("Not signed in", status["detail"])
         self.assertEqual((self.root / "login-calls").read_text(), "x")
@@ -645,7 +641,7 @@ class RequestValidationTests(EngineTestCase):
     def test_malformed_requests_are_rejected_before_running(self):
         engine = ClaudeCLIEngine(binary=self.fake("sys.exit(0)\n"))
         good = self.request()
-        for change in (
+        changes: tuple[dict[str, Any], ...] = (
             {"purpose": "review"},
             {"timeout_s": 0},
             {"timeout_s": float("nan")},
@@ -658,7 +654,8 @@ class RequestValidationTests(EngineTestCase):
             {"schema": {"bad": float("nan")}},
             {"schema": []},
             {"system": " "},
-        ):
+        )
+        for change in changes:
             with self.subTest(change=change):
                 fields = {**good.__dict__, **change}
                 with self.assertRaises(ValueError):
@@ -733,8 +730,11 @@ class SelectionTests(EngineTestCase):
         ):
             engines = all_engines()
             self.assertEqual(list(engines), list(ENGINE_ORDER))
-            self.assertEqual(engines["claude-cli"].binary, claude)
-            self.assertEqual(engines["codex-cli"].binary, codex)
+            claude_engine, codex_engine = engines["claude-cli"], engines["codex-cli"]
+            assert isinstance(claude_engine, ClaudeCLIEngine)
+            assert isinstance(codex_engine, CodexCLIEngine)
+            self.assertEqual(claude_engine.binary, claude)
+            self.assertEqual(codex_engine.binary, codex)
             config = configuration()
             self.assertEqual([item["available"] for item in config["engines"]], [True, True, True])
             self.assertEqual(config["default"], "claude-cli")

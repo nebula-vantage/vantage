@@ -5,11 +5,27 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LIFECYCLE } from "./metrics.mjs";
 
+/** @import { FeatureDay, UserDay } from "./metrics.mjs" */
+/**
+ * @typedef {{ event_id: string, name: string, install_id: string, session_id: string,
+ *   occurred_at: string, day: string, env: string, app_version: string, build: string,
+ *   os_version: string, device: string, duration_s: number | null, props: string,
+ *   received_at: string }} EventRecord  One event as the events table keeps it.
+ */
+/**
+ * @typedef {{ user: string, firstAt: string, lastAt: string, sessions: number,
+ *   sessionsWeek: number, analyses: number, addedGames: number, account: number,
+ *   appVersion: string, build: string, device: string, os: string }} UserRow
+ *   One install's facts from userFacts(): counts, `account` 0 or 1, and its latest event's phone.
+ */
+
+/** @type {(keyof EventRecord)[]} */
 const COLUMNS = [
   "event_id", "name", "install_id", "session_id", "occurred_at", "day", "env", "app_version", "build",
   "os_version", "device", "duration_s", "props", "received_at",
 ];
 
+/** @param {string} path  The SQLite file, or ":memory:". */
 export function openStore(path) {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -42,7 +58,10 @@ export function openStore(path) {
   const lifecycle = LIFECYCLE.map((n) => `'${n}'`).join(", ");
 
   return {
-    /** Adds the events not already here; answers how many it added. */
+    /**
+     * Adds the events not already here; answers how many it added.
+     * @param {EventRecord[]} records
+     */
     insertEvents(records) {
       let added = 0;
       db.exec("BEGIN");
@@ -57,11 +76,15 @@ export function openStore(path) {
     },
     /** Each install and each day it was active. */
     userDays() {
-      return db.prepare("SELECT install_id AS user, day FROM events GROUP BY install_id, day").all();
+      const rows = db.prepare("SELECT install_id AS user, day FROM events GROUP BY install_id, day").all();
+      return /** @type {UserDay[]} */ (rows);
     },
-    /** One row per install; `recent` is the first day of the last 7, for its sessions this week. */
+    /**
+     * One row per install; `recent` is the first day of the last 7, for its sessions this week.
+     * @param {string} recent
+     */
     userFacts(recent) {
-      return db
+      const rows = db
         .prepare(
           `SELECT e.install_id AS user, min(e.occurred_at) AS firstAt, max(e.occurred_at) AS lastAt,
              sum(e.name = 'session_start') AS sessions,
@@ -78,17 +101,22 @@ export function openStore(path) {
            GROUP BY e.install_id`,
         )
         .all({ recent });
+      return /** @type {UserRow[]} */ (rows);
     },
     /** How many times each install used each feature on each day. */
     featureDays() {
-      return db
+      const rows = db
         .prepare(
           `SELECT name, install_id AS user, day, count(*) AS uses FROM events
            WHERE name NOT IN (${lifecycle}) GROUP BY name, install_id, day`,
         )
         .all();
+      return /** @type {FeatureDay[]} */ (rows);
     },
-    /** Each session's length since `since`: its visits (time in front) added up. */
+    /**
+     * Each session's length since `since`: its visits (time in front) added up.
+     * @param {string} since
+     */
     sessionLengths(since) {
       return db
         .prepare(
@@ -99,9 +127,13 @@ export function openStore(path) {
         .map((r) => Number(r.total));
     },
     lastEventAt() {
-      return db.prepare("SELECT max(occurred_at) AS at FROM events").get()?.at ?? null;
+      const at = db.prepare("SELECT max(occurred_at) AS at FROM events").get()?.at ?? null;
+      return /** @type {string | null} */ (at);
     },
-    /** Removes every event of one install (a test phone); answers how many. */
+    /**
+     * Removes every event of one install (a test phone); answers how many.
+     * @param {string} installId
+     */
     deleteInstall(installId) {
       return Number(db.prepare("DELETE FROM events WHERE install_id = ?").run(installId).changes);
     },

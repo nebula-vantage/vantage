@@ -70,7 +70,7 @@ class ReplayTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.run = Path(temp.name) / "run"
+        self.run_dir = Path(temp.name) / "run"
 
     def test_ball_flight_height_is_recovered_from_gravity(self):
         p0, v0 = (2.0, 2.0, 1.0), (0.5, 8.0, 4.0)
@@ -81,8 +81,8 @@ class ReplayTests(unittest.TestCase):
                 return None
             return flight(p0, v0, t) + rng.normal(0, 0.004, 3)
 
-        write_run(self.run, fps=60.0, frames=60, players=doubles, ball=ball)
-        replay = build_replay(self.run)
+        write_run(self.run_dir, fps=60.0, frames=60, players=doubles, ball=ball)
+        replay = build_replay(self.run_dir)
         json.dumps(replay, allow_nan=False)
         for t in (0.1, 0.45, 0.8):
             estimate, quality = position(replay, t)
@@ -114,8 +114,8 @@ class ReplayTests(unittest.TestCase):
                 "quality_flags": ["heuristic_bounce"],
             }
         ]
-        write_run(self.run, fps=60.0, frames=84, players=doubles, ball=ball, events=events)
-        replay = build_replay(self.run)
+        write_run(self.run_dir, fps=60.0, frames=84, players=doubles, ball=ball, events=events)
+        replay = build_replay(self.run_dir)
         qualities = [piece["quality"] for piece in replay["ball"]]
         self.assertIn("bridged", qualities)
         at_bounce, quality = position(replay, bounce_t)
@@ -134,8 +134,8 @@ class ReplayTests(unittest.TestCase):
                 people[0] = (7, *people[0][1:])
             return people
 
-        write_run(self.run, fps=30.0, frames=60, players=players)
-        replay = build_replay(self.run)
+        write_run(self.run_dir, fps=30.0, frames=60, players=players)
+        replay = build_replay(self.run_dir)
         labels = {p["label"]: p for p in replay["players"]}
         self.assertEqual(set(labels), {"Near left", "Near right", "Far left", "Far right"})
         rate = replay["player_rate_hz"]
@@ -150,20 +150,20 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(replay["quality"]["player_count"], 4)
 
     def test_missing_or_mismatched_inputs_explain_what_to_do(self):
-        write_run(self.run, fps=30.0, frames=10, players=doubles)
-        (self.run / "tracks.jsonl").unlink()
+        write_run(self.run_dir, fps=30.0, frames=10, players=doubles)
+        (self.run_dir / "tracks.jsonl").unlink()
         with self.assertRaisesRegex(ReplayUnavailable, "Analyze its video again"):
-            build_replay(self.run)
-        write_run(self.run, fps=30.0, frames=10, players=doubles)
-        calibration = json.loads((self.run / "calibration.json").read_text())
+            build_replay(self.run_dir)
+        write_run(self.run_dir, fps=30.0, frames=10, players=doubles)
+        calibration = json.loads((self.run_dir / "calibration.json").read_text())
         calibration["width"] = 1280
-        (self.run / "calibration.json").write_text(json.dumps(calibration))
+        (self.run_dir / "calibration.json").write_text(json.dumps(calibration))
         with self.assertRaisesRegex(ReplayUnavailable, "calibration doesn't match"):
-            build_replay(self.run)
+            build_replay(self.run_dir)
 
     def test_a_run_without_ball_tracking_still_replays_the_players(self):
-        write_run(self.run, fps=30.0, frames=30, players=doubles)
-        replay = build_replay(self.run)
+        write_run(self.run_dir, fps=30.0, frames=30, players=doubles)
+        replay = build_replay(self.run_dir)
         self.assertEqual(replay["ball"], [])
         self.assertEqual(len(replay["players"]), 4)
         self.assertTrue(any("No ball flight" in w for w in replay["quality"]["warnings"]))

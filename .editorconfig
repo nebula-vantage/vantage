@@ -1,0 +1,28 @@
+# Shared editor settings (https://editorconfig.org). Formatters and linters in CI
+# enforce the same conventions.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.{py,pyi}]
+indent_size = 4
+max_line_length = 100
+
+[*.{swift,sh}]
+indent_size = 4
+
+[*.md]
+# Two trailing spaces are a Markdown line break.
+trim_trailing_whitespace = false
+
+[*.pbxproj]
+indent_style = tab
+
+[{Makefile,justfile,*.mk}]
+indent_style = tab

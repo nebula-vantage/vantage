@@ -149,7 +149,8 @@ def main():
         described = f"model {weights.name} ({digest}), {args.imgsz} px, detection threshold {args.confidence:g}"
     described += f", ball threshold {ball_confidence:g}" if ball_confidence is not None else ""
 
-    groups = {}  # (level, name) -> {predictor: totals}
+    # (level, name) -> {predictor: totals}
+    groups: dict[tuple[str, str], dict[str, dict[str, float | None]]] = {}
     skipped = []
     for name, spec in sources.items():
         for clip in spec["clips"]:

@@ -1,6 +1,9 @@
 """All tunable choices live here; distances are metres and times are seconds."""
 
-CONFIG = {
+from typing import Any
+
+# Sections are read by key throughout the pipeline, and stats.json stores a copy.
+CONFIG: dict[str, Any] = {
     # Replace this whole entry on one line to use custom weights and class IDs.
     "model": {"path": "yolo26n.pt", "classes": {"player": 0, "ball": 32, "paddle": 38}},
     "detection": {
@@ -191,7 +194,7 @@ CONFIG = {
 COCO_BALL_CLASS = 32
 
 
-def is_coco_model(model) -> bool:
+def is_coco_model(model: object) -> bool:
     """Whether a run's model (its config or stats "model" entry) is a COCO model. Unknown, as
     in older exports without one, counts as COCO: the command line's default."""
     classes = model.get("classes") if isinstance(model, dict) else None

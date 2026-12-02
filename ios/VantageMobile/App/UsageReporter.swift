@@ -106,9 +106,11 @@ final class UsageReporter {
         load()
         Task { await resolveEnvironment() }
         let center = NotificationCenter.default
+        // swiftlint:disable:next discarded_notification_center_observer - never removed: the reporter lives as long as the app
         center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { UsageReporter.shared.becameActive() }
         }
+        // swiftlint:disable:next discarded_notification_center_observer - never removed: the reporter lives as long as the app
         center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { UsageReporter.shared.wentAway() }
         }

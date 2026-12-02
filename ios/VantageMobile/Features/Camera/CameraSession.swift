@@ -41,6 +41,7 @@ final class CameraSession {
     @ObservationIgnored var readPreviewAngle: (() -> CGFloat)?
     @ObservationIgnored var unmountPreview: (() -> Void)?
     @ObservationIgnored let detections = PassthroughSubject<[LiveBox], Never>()
+    // swiftlint:disable:next implicitly_unwrapped_optional - set first thing in init; its callback captures self
     @ObservationIgnored private var worker: CaptureWorker!
     @ObservationIgnored private var visible = false
     @ObservationIgnored private var backgrounded = false
@@ -344,7 +345,9 @@ private final class CaptureWorker: NSObject, AVCaptureFileOutputRecordingDelegat
                 let folder = URL.documentsDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let now = Date()
-                let name = "Match-\(now.formatted(.iso8601.year().month().day().dateSeparator(.dash).time(includingFractionalSeconds: false).timeSeparator(.omitted)))-\(UUID().uuidString.prefix(6)).mov"
+                let stamp = now.formatted(.iso8601.year().month().day().dateSeparator(.dash)
+                    .time(includingFractionalSeconds: false).timeSeparator(.omitted))
+                let name = "Match-\(stamp)-\(UUID().uuidString.prefix(6)).mov"
                 let url = folder.appending(path: name)
                 // Set the movie transform once. Preview rotation never touches this connection.
                 connection.videoRotationAngle = angle
@@ -375,7 +378,8 @@ private final class CaptureWorker: NSObject, AVCaptureFileOutputRecordingDelegat
         }
     }
 
-    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo fileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo fileURL: URL,
+                    from connections: [AVCaptureConnection], error: Error?) {
         let completed = error == nil || ((error as NSError?)?.userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool == true)
         queue.async {
             guard let take = self.taking, take.url == fileURL else { return }

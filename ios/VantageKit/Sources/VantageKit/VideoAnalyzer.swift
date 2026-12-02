@@ -90,7 +90,7 @@ public actor VideoAnalyzer {
                 // Non-increasing timestamps only skip tracking for that frame.
                 trackedBallFrames += playback.add(record) == nil ? 0 : 1
                 totalMilliseconds += record.inferenceMilliseconds
-                if frames % 10 == 0 { await progress(duration > 0 ? min(1, max(0, time/duration)) : 0) }
+                if frames.isMultiple(of: 10) { await progress(duration > 0 ? min(1, max(0, time/duration)) : 0) }
             }
             guard reader.status == .completed else { throw reader.error ?? AnalysisError.message(Self.damaged) }
             guard frames > 0 else { throw AnalysisError.message(Self.damaged) }

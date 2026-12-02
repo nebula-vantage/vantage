@@ -2,7 +2,170 @@
 
 // The browser owns presentation, local video playback, and practice checkmarks.
 // Reports and answers come from the same versioned API a future mobile client can use.
+/**
+ * The server's documents (vantage/coaching_server.py and the modules it calls), by the fields
+ * this file reads.
+ * @typedef {Error & { status?: number, code?: string, field?: string }} ApiError what api.js's
+ *   request() throws: the HTTP status, and the form field an account error is about
+ * @typedef {{ id: string, name: string, email: string, initials: string }} Account
+ *   accounts.py's AccountStore.public
+ * @typedef {object} AccountStatus GET /api/account (AccountStore.status), as this page last
+ *   knew it: signing in and editing the profile update it here
+ * @property {boolean} [has_account]
+ * @property {Account | null} [account] the signed-in account, else null
+ * @property {string | null} [email] the account's, for Sign in
+ * @property {string | null} [first_name]
+ * @typedef {{ frame_index: number, time_s: number, court: number[], call: string, quality_flags?: string[] }}
+ *   Bounce a bounce candidate: where on the court (metres), and whether it was projected IN or OUT
+ * @typedef {object} Stats a game's measurements (coaching.py's validate_stats)
+ * @property {{ duration_s: number }} video
+ * @property {{ status: string, ball_detection_coverage: number, warnings: string[] }} quality
+ *   status: "heuristic", "limited_evidence" or "insufficient_evidence"
+ * @property {number} rally_count
+ * @property {number} shot_count
+ * @property {number | null} [avg_ball_speed_kmh]
+ * @property {Bounce[]} [in_out_calls]
+ * @typedef {object} Session an open game: GET /api/sessions/<id> (SessionLibrary.session),
+ *   GET /api/demo, or POST /api/session for an imported stats.json
+ * @property {string} id
+ * @property {string} name
+ * @property {boolean} is_demo
+ * @property {Stats} stats
+ * @property {string | null} video_url
+ * @property {string | null} [overlay_url] the live overlay (overlay.js) for the game's own video
+ * @property {boolean} [is_temporary] set here on an import, which only this page keeps
+ * @typedef {object} LibraryGame a card in Games: GET /api/sessions (SessionLibrary.list_sessions),
+ *   or an import that libraryEntries lists the same way
+ * @property {string} id
+ * @property {string} name
+ * @property {boolean} is_demo
+ * @property {number} duration_s
+ * @property {string} [analyzed_at] when the analysis was saved (ISO 8601); imports have none
+ * @property {{ status: string, coverage: number }} quality
+ * @property {number | null} [rally_count] null when too little of the ball was seen to count
+ * @property {number | null} [shot_count]
+ * @property {boolean} has_video
+ * @property {boolean} [has_coach_review]
+ * @property {string | null} [coach_next_focus]
+ * @property {string | null} [thumbnail_url]
+ * @property {boolean} [is_temporary]
+ * @typedef {{ status: string, coverage: number, label: string, warnings: string[] }} GameQuality
+ * @typedef {{ label: string, value: string | number | null, unit?: string, detail?: string }} Metric
+ * @typedef {{ id: string, title: string, body: string, evidence: { label: string, value: string | number }[],
+ *   moment_id?: string }} Insight
+ * @typedef {{ id: string, title: string, reason: string, start_s: number, end_s: number }} Moment
+ * @typedef {{ id: string, title: string, minutes: number, why: string, steps: string[], target: string }} Drill
+ * @typedef {object} CoachingReport POST /api/report (coaching.py's build_report) for a game and focus
+ * @property {string} headline
+ * @property {string} summary
+ * @property {GameQuality} quality
+ * @property {Metric[]} metrics
+ * @property {Insight[]} insights
+ * @property {Moment[]} moments
+ * @property {Drill[]} drills
+ * @property {string[]} suggested_questions
+ * @typedef {{ start_s: number, end_s: number, title: string }} ReviewMoment a stretch of the video
+ *   to play: a report's moment, a bounce, or a moment the coach picked
+ * @typedef {{ kind: "games" } | { kind: "account" } | { kind: "sign-in" } | { kind: "create-account" }
+ *   | { kind: "missing" } | { kind: "game", id: string, tab: string }} Route the page the address
+ *   names (readRoute); a game's id is "demo" for the sample
+ * @typedef {{ role: string, content: string }} ChatTurn a turn of the conversation, as the server is sent it
+ * @typedef {object} ChatResult how an answer was made: POST /api/chat's (coaching.py's
+ *   local_answer, coaching_ai.py's answer_question), or coachChatResult's from the AI coach; a
+ *   question about the paused video keeps its time too
+ * @property {string} [source] "local", "openai" or "ai-coach"
+ * @property {string} [warning]
+ * @property {string[]} [evidence_ids] the report's insights and moments the answer rests on
+ * @property {string} [engine_label]
+ * @property {number} [at_s] the video time a question asked about
+ * @property {CoachMoment[]} [frames]
+ * @property {CoachMoment[]} [chips]
+ * @property {string[]} [follow_ups]
+ * @typedef {{ role: string, text: string, result?: ChatResult }} ChatEntry a message in the chat
+ * @typedef {object} GameSnapshot a game opened before, as it was left (rememberCurrentGame)
+ * @property {Session} session
+ * @property {CoachingReport | null} report
+ * @property {string} focus
+ * @property {ChatTurn[]} history
+ * @property {ChatEntry[]} chatEntries
+ * @property {File | null} videoFile
+ * @property {number} videoTime
+ * @property {CoachStatus | null} coachStatus
+ * @property {number} coachReceivedAt
+ * @typedef {{ state: string, [field: string]: unknown }} CoachStatus GET /api/coach/<id>
+ *   (video_coach.py's CoachService.status): its state ("none", "queued", "preparing", "coaching",
+ *   "completed", "failed" or "cancelled"), then available, reason, stage, elapsed_s, error, the
+ *   review (analysis, meta) and its moments, untrusted and each checked where it's read
+ * @typedef {{ id: string, label: string, detail?: string | null }} CoachEngine a coach in
+ *   /api/config's coach.engines (coach_engines.py's configuration)
+ * @typedef {object} CoachMoment a time to play from the coach: a moment it studied, a frame or a
+ *   time it mentioned
+ * @property {string} [id]
+ * @property {number} time_s
+ * @property {number | null} [start_s]
+ * @property {number | null} [end_s]
+ * @property {string} [kind] for a moment: "rally_start", "shot", "bounce", …
+ * @property {string} [title]
+ * @property {string} [frame_url] a still of the moment
+ * @typedef {{ analysis: Record<string, unknown>, meta: Record<string, unknown> | null, moments: CoachMoment[] }}
+ *   CoachReview a saved review, for the export (coachReview)
+ * @typedef {object} AnalysisJobInfo a video upload being analyzed: GET /api/analysis/<id>
+ *   (coaching_jobs.py's job.public)
+ * @property {string} id
+ * @property {string} name
+ * @property {string} stage
+ * @property {number | null} progress
+ * @property {number} frames_done
+ * @property {number} total_frames
+ * @property {string | null} [error]
+ * @property {boolean} [cancellable] false once the game is saved
+ * @property {string} [session_id] the saved game, once completed
+ * @typedef {AnalysisJobInfo & ({ status: "awaiting_calibration", video: AnalysisVideo }
+ *   | { status: "preparing" | "queued" | "analyzing" | "rendering" | "completed" | "failed" | "cancelled", video?: AnalysisVideo })} AnalysisJob
+ *   with the prepared video once it waits for the court's corners
+ * @typedef {{ width: number, height: number, fps: number, duration_s: number }} AnalysisVideo
+ * @typedef {Event & { target: HTMLInputElement & { files: FileList } }} FileChoiceEvent a file
+ *   input's change event
+ */
+/** Looks up an element of index.html; each caller knows its kind. @param {string} id @returns {any} */
 const $ = (id) => document.getElementById(id);
+/**
+ * What the page holds: the open game, its report and chat, and the library.
+ * @typedef {object} State
+ * @property {Session | null} session
+ * @property {CoachingReport | null} report
+ * @property {string} focus
+ * @property {LibraryGame[]} sessions
+ * @property {Map<string, Session>} temporarySessions imports, by id
+ * @property {Map<string, GameSnapshot>} gameSnapshots by game id
+ * @property {ChatEntry[]} chatEntries
+ * @property {File | null} videoFile a video chosen on this computer for the open game
+ * @property {{ id: string, time: number } | null} pendingResume
+ * @property {Route | null} route
+ * @property {string} routeError
+ * @property {boolean} libraryError
+ * @property {boolean} libraryLoaded
+ * @property {boolean} booting
+ * @property {number} reportGeneration
+ * @property {boolean} reportLoading
+ * @property {string} reportError
+ * @property {boolean} aiAvailable
+ * @property {number} generation
+ * @property {number} chatGeneration
+ * @property {ChatTurn[]} history
+ * @property {boolean} chatBusy
+ * @property {string | null} videoURL videoFile's object URL
+ * @property {boolean} hasVideo
+ * @property {boolean} videoFailed
+ * @property {ReviewMoment | null} pendingSeek
+ * @property {number | null} replayStartAt
+ * @property {{ id: string, busy?: boolean } | null} renaming
+ * @property {boolean} deleting
+ * @property {string} bounceFilter
+ * @property {number | null} selectedBounceFrame
+ * @property {Set<string>} completed the drills checked off in the open plan
+ */
+/** @type {State} */
 const state = {
   session: null,
   report: null,
@@ -43,6 +206,7 @@ const state = {
 // The AI video coach belongs to saved games only. Its status is server-owned; the
 // browser keeps one game's copy, guarded by `generation` and request `seq` numbers.
 const COACH_ENGINE_KEY = "vantage.coach.engine";
+/** A running review's states; also asked about a game with no status yet. @type {Set<string | undefined>} */
 const COACH_RUNNING = new Set(["queued", "preparing", "coaching"]);
 const COACH_POLL_MS = 2000;
 const COACH_LEAD_IN_S = 1;
@@ -51,16 +215,43 @@ const COACH_SUGGESTIONS = [
   "How was our positioning at the kitchen line?",
   "Which moment should I rewatch first?",
 ];
+/** @type {Record<string, string>} */
 const COACH_STAGES = {
   queued: "Waiting for your coach to start…",
   preparing: "Picking key moments from your video",
   coaching: "Your coach is watching the key moments",
 };
+/** @type {Record<string, string>} */
 const MOMENT_KINDS = {
   rally_start: "Rally start", shot: "Shot", bounce: "Bounce",
   rally_end: "Rally end", positioning: "Positioning", overview: "Overview",
 };
+/** Highest first. Whatever the coach sent can be looked up in it. @type {readonly unknown[]} */
 const PRIORITIES = ["high", "medium", "low"];
+/**
+ * @typedef {object} CoachState the open game's AI coach
+ * @property {boolean} configured
+ * @property {CoachEngine[]} engines the coaches this computer can use
+ * @property {string | null} defaultEngine
+ * @property {CoachStatus | null} status
+ * @property {string | null} statusFor the game `status` is about
+ * @property {number} receivedAt
+ * @property {string} error
+ * @property {string} pollError
+ * @property {boolean} actionBusy
+ * @property {string} actionError
+ * @property {boolean} cancelling
+ * @property {boolean} editing
+ * @property {number} generation
+ * @property {number} seq
+ * @property {number} appliedSeq
+ * @property {number | null} pollTimer
+ * @property {number | null} tickTimer
+ * @property {string | null} formFor the game the start form was filled in for
+ * @property {string} reviewKey
+ * @property {string} chatMode
+ */
+/** @type {CoachState} */
 const coach = {
   configured: false,
   engines: [],
@@ -83,8 +274,14 @@ const coach = {
   reviewKey: "",
   chatMode: "",
 };
+/** @type {number | undefined} */
 let toastTimer;
 
+/**
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag @param {string} [className] @param {unknown} [text] shown as text, whatever it is
+ * @returns {HTMLElementTagNameMap[K]}
+ */
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -92,21 +289,26 @@ function element(tag, className, text) {
   return node;
 }
 
+/** @param {string} id @param {(Node | string)[]} nodes */
 function replace(id, nodes) {
   $(id).replaceChildren(...nodes);
 }
+/** @param {unknown} value @returns {number} */
 function number(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
+/** @param {unknown} value */
 function percent(value) {
   return `${Math.round(Math.max(0, Math.min(1, number(value))) * 100)}%`;
 }
+/** @param {unknown} value seconds */
 function time(value) {
   const seconds = Math.max(0, Math.floor(number(value)));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 // A short note at the bottom of the screen. It goes after 4.5 s, or at once with its ×: on a phone
 // it covered the stat tiles and half of Analyze my game until then.
+/** @param {string} message */
 function notice(message) {
   $("toast-message").textContent = message;
   $("toast").hidden = false;
@@ -117,6 +319,7 @@ function hideNotice() {
   clearTimeout(toastTimer);
   $("toast").hidden = true;
 }
+/** @param {string} message */
 function showError(message) {
   $("error-banner").textContent = message;
   $("error-banner").hidden = !message;
@@ -128,9 +331,17 @@ const api = globalThis.VantageAPI.request;
 
 // Accounts. The server owns the account and its session cookie; the browser keeps only what
 // the screens show. Every string here matches the iPhone app (docs/app-experience.md).
+/**
+ * @type {{ status: AccountStatus | null, busy: boolean, nextPath: string, leaving: boolean, started: boolean,
+ *   unavailable: boolean }}
+ */
 const account = {
   status: null, busy: false, nextPath: "/games", leaving: false, started: false, unavailable: false,
 };
+/**
+ * Each rule's message for a value, or "" when the value is fine.
+ * @type {Record<"name" | "email" | "password", (value: string) => string>}
+ */
 const ACCOUNT_RULES = {
   name: (value) => {
     const name = value.trim().replace(/\s+/g, " ");
@@ -147,10 +358,12 @@ const ACCOUNT_RULES = {
 function signedInAccount() {
   return account.status?.account || null;
 }
+/** @returns {"sign-in" | "create-account"} */
 function authKind() {
   return account.status?.has_account ? "sign-in" : "create-account";
 }
 // Only Vantage's own pages are valid places to return to after signing in.
+/** @param {string | null} path */
 function safeNext(path) {
   const clean = typeof path === "string" ? path.replace(/(.)\/$/, "$1") : "";
   if (/^\/(?:games(?:\/[a-z0-9]+(?:\/(?:coaching|replay))?)?|account)$/.test(clean)) return clean;
@@ -159,6 +372,7 @@ function safeNext(path) {
   return game ? `/games/${game[1]}` : "/games";
 }
 
+/** @param {string} prefix @param {string} field @param {string} message */
 function fieldError(prefix, field, message) {
   const input = $(`${prefix}-${field.replace("_", "-")}`);
   const error = $(`${prefix}-${field.replace("_", "-")}-error`);
@@ -169,11 +383,13 @@ function fieldError(prefix, field, message) {
   else input.removeAttribute("aria-invalid");
   return true;
 }
+/** @param {HTMLElement} form */
 function clearFieldErrors(form) {
   form.querySelectorAll(".field-error").forEach((node) => { node.hidden = true; node.textContent = ""; });
   form.querySelectorAll("[aria-invalid]").forEach((node) => node.removeAttribute("aria-invalid"));
 }
 // Check fields with the shared rules; show each message and focus the first invalid field.
+/** @param {string} prefix @param {[string, keyof typeof ACCOUNT_RULES][]} rules field, rule */
 function validateFields(prefix, rules) {
   let first = null;
   for (const [field, rule] of rules) {
@@ -207,6 +423,7 @@ function renderAuth() {
   document.title = `${creating ? "Create account" : "Sign in"} · Vantage`;
 }
 
+/** @param {string} [error] @param {{ unavailable?: boolean }} [options] */
 function showAuth(error = "", { unavailable = false } = {}) {
   const kind = authKind();
   const params = new URLSearchParams(window.location.search);
@@ -237,6 +454,7 @@ function showAuth(error = "", { unavailable = false } = {}) {
   $(focus).focus({ preventScroll: true });
 }
 
+/** @param {SubmitEvent} event */
 async function submitAuth(event) {
   event.preventDefault();
   if (account.busy) return;
@@ -252,6 +470,7 @@ async function submitAuth(event) {
     $("auth-password").focus();
     return;
   }
+  /** @type {{ email: string, password: string, name?: string }} */
   const body = { email: $("auth-email").value, password: $("auth-password").value };
   if (creating) body.name = $("auth-name").value;
   account.busy = true;
@@ -263,7 +482,8 @@ async function submitAuth(event) {
     $("auth-password").value = "";
     account.busy = false;
     await enterApp();
-  } catch (error) {
+  } catch (caught) {
+    const error = /** @type {ApiError} */ (caught);
     account.busy = false;
     if (error.status === 409) {
       // The account was created in another tab, which may have signed this browser in too.
@@ -299,6 +519,7 @@ async function enterApp() {
 
 // Sign-out, an expired session and a reset account all start over from a fresh page, so no
 // game, video or conversation from the previous session stays in memory.
+/** @param {string} [next] the page to come back to */
 function leaveForSignIn(next = window.location.pathname) {
   if (account.leaving) return;
   account.leaving = true;
@@ -332,6 +553,7 @@ function renderAccountButtons() {
   $("password-save").disabled = !$("current-password").value || !$("new-password").value;
 }
 
+/** @param {SubmitEvent} event */
 async function saveProfile(event) {
   event.preventDefault();
   const form = $("profile-form");
@@ -342,16 +564,18 @@ async function saveProfile(event) {
   try {
     const result = await api("/api/account/profile", { name: $("profile-name").value, email: $("profile-email").value });
     account.status = { ...account.status, account: result.account, email: result.account.email };
-    document.activeElement?.blur();
+    /** @type {HTMLElement | null} */ (document.activeElement)?.blur();
     renderAccount();
     $("profile-status").textContent = "Profile saved.";
-  } catch (error) {
+  } catch (caught) {
+    const error = /** @type {ApiError} */ (caught);
     if (!error.field || !fieldError("profile", error.field, error.message)) $("profile-status").textContent = error.message;
   } finally {
     renderAccountButtons();
   }
 }
 
+/** @param {SubmitEvent} event */
 async function changePassword(event) {
   event.preventDefault();
   const form = $("password-form");
@@ -372,7 +596,9 @@ async function changePassword(event) {
     $("new-password").value = "";
     renderAccountButtons();
     $("password-status").textContent = "Password changed.";
-  } catch (error) {
+  } catch (caught) {
+    const error = /** @type {ApiError} */ (caught);
+    /** @type {[string, string] | [null, null]} */
     const [prefix, field] = error.field === "current_password" ? ["current", "password"]
       : error.field === "new_password" ? ["new", "password"] : [null, null];
     if (!prefix || !fieldError(prefix, field, error.message)) $("password-status").textContent = error.message;
@@ -389,7 +615,7 @@ async function signOut() {
     leaveForSignIn("/games");
   } catch (error) {
     $("sign-out-button").disabled = false;
-    notice(error.message || "Couldn't sign out. Try again.");
+    notice(/** @type {Error} */ (error).message || "Couldn't sign out. Try again.");
   }
 }
 
@@ -414,9 +640,9 @@ function positionTabIndicator() {
 new ResizeObserver(() => {
   positionTabIndicator();
   // Sideways, the video and the 3D court are sized to the screen under the pinned tabs (app.css).
-  const height = document.getElementById("game-tabs").offsetHeight;
+  const height = /** @type {HTMLElement} */ (document.getElementById("game-tabs")).offsetHeight;
   if (height) document.documentElement.style.setProperty("--game-tabs-height", `${height}px`);
-}).observe(document.getElementById("game-tabs"));
+}).observe(/** @type {HTMLElement} */ (document.getElementById("game-tabs")));
 // Renaming: the title becomes a field; Save sends the name, Escape or Cancel puts the title back.
 function startRename() {
   if (!state.session) return;
@@ -432,11 +658,13 @@ function stopRename() {
   applyAppLayout();
   $("rename-button").focus();
 }
+/** @param {SubmitEvent} event */
 async function saveRename(event) {
   event.preventDefault();
   const session = state.session;
   if (!session || state.renaming?.busy) return;
-  state.renaming.busy = true;
+  // The form only shows while a game is being renamed.
+  /** @type {{ id: string, busy?: boolean }} */ (state.renaming).busy = true;
   try {
     const { name } = await api(`/api/sessions/${encodeURIComponent(session.id)}/name`, {
       name: $("rename-input").value,
@@ -449,7 +677,7 @@ async function saveRename(event) {
     notice(`Renamed to ${name}.`);
   } catch (error) {
     if (state.renaming) state.renaming.busy = false;
-    $("rename-error").textContent = error.message || "The game couldn't be renamed. Try again.";
+    $("rename-error").textContent = /** @type {Error} */ (error).message || "The game couldn't be renamed. Try again.";
     $("rename-error").hidden = false;
   }
 }
@@ -479,27 +707,30 @@ async function deleteGame() {
     await refreshLibrary();
     notice(`Deleted ${session.name}.`);
   } catch (error) {
-    notice(error.message || "The game couldn't be deleted. Try again.");
+    notice(/** @type {Error} */ (error).message || "The game couldn't be deleted. Try again.");
   } finally {
     state.deleting = false;
     $("delete-button").disabled = false;
   }
 }
 
+/** @param {string} id @param {string} [tab] */
 function gamePath(id, tab = "overview") {
   const key = id === "demo" ? "sample" : id;
   return `/games/${encodeURIComponent(key)}${tab === "overview" ? "" : `/${tab}`}`;
 }
 
+/** @returns {Route} */
 function readRoute() {
   const path = window.location.pathname.replace(/\/$/, "") || "/";
   if (path === "/" || path === "/games") return { kind: "games" };
-  if (path === "/sign-in" || path === "/create-account" || path === "/account") return { kind: path.slice(1) };
+  if (path === "/sign-in" || path === "/create-account" || path === "/account") return { kind: /** @type {"sign-in" | "create-account" | "account"} */ (path.slice(1)) };
   const match = /^\/games\/(sample|[a-f0-9]{20})(?:\/(coaching|replay))?$/.exec(path);
   if (!match) return { kind: "missing" };
   return { kind: "game", id: match[1] === "sample" ? "demo" : match[1], tab: match[2] || "overview" };
 }
 
+/** @param {string} path @param {boolean} [replace] replace the history entry rather than add one */
 async function navigate(path, replace = false) {
   const from = state.route;
   if (window.location.pathname !== path) {
@@ -507,7 +738,7 @@ async function navigate(path, replace = false) {
   }
   const opened = await applyRoute();
   $("main").focus({ preventScroll: true });
-  const to = state.route;
+  const to = /** @type {Route} */ (state.route); // applyRoute has just set it.
   const switchedTab =
     from?.kind === "game" && to.kind === "game" && from.id === to.id && from.tab !== to.tab;
   if (switchedTab) showGameTabs();
@@ -530,7 +761,7 @@ function showGameTabs() {
       // Sideways, the tabs stay pinned at the top (app.css): the page scrolls until the tab's
       // own content starts just under them, so the video or the 3D court gets the rest of the
       // screen. Scrolling back to the tabs themselves had hidden the player below them again.
-      const content = document.querySelector("#workspace .workspace-grid");
+      const content = /** @type {HTMLElement} */ (document.querySelector("#workspace .workspace-grid"));
       const gap = parseFloat(getComputedStyle(tabs).marginBottom) || 0;
       const top = content.getBoundingClientRect().top + window.scrollY - tabs.offsetHeight - gap;
       window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
@@ -582,7 +813,7 @@ async function applyRoute() {
   }
   const id = state.route.id;
   return openSession(() => state.temporarySessions.has(id)
-    ? Promise.resolve(state.temporarySessions.get(id))
+    ? Promise.resolve(/** @type {Session} */ (state.temporarySessions.get(id)))
     : api(id === "demo" ? "/api/demo" : `/api/sessions/${encodeURIComponent(id)}`));
 }
 
@@ -593,7 +824,8 @@ function applyAppLayout() {
   const ready = route.kind === "game" && state.session?.id === route.id && !state.routeError;
   const coaching = ready && route.tab === "coaching";
   const replaying = ready && route.tab === "replay";
-  const name = ready ? state.session.name || "Analyzed game" : "Game";
+  // A game is `ready` once it's the open session, so state.session is set wherever it's read.
+  const name = ready ? /** @type {Session} */ (state.session).name || "Analyzed game" : "Game";
   // The library shows once its list arrives, without waiting for the rest of startup.
   $("games-page").hidden = !home || !state.libraryLoaded;
   $("account-page").hidden = !accountPage;
@@ -605,21 +837,21 @@ function applyAppLayout() {
   $("export-button").disabled = !state.report || state.reportLoading;
   // One header: the page's place in the app, then its name. A game's header is the game.
   $("page-eyebrow-text").textContent = home ? "YOUR LIBRARY" : accountPage ? "SAVED ON THIS COMPUTER"
-    : ready ? gameEyebrow(state.session) : "PICKLEBALL";
+    : ready ? gameEyebrow(/** @type {Session} */ (state.session)) : "PICKLEBALL";
   $("page-eyebrow").querySelector(".sport-dot").hidden = home;
   $("page-title").textContent = home ? "Games" : accountPage ? "Account"
     : state.routeError ? "Game unavailable" : name;
   // The sample's name already says so; other synthetic games carry a badge.
-  $("demo-badge").hidden = !ready || !state.session.is_demo || state.session.id === "demo";
+  $("demo-badge").hidden = !ready || !/** @type {Session} */ (state.session).is_demo || /** @type {Session} */ (state.session).id === "demo";
   $("page-description").hidden = Boolean(state.routeError);
   // Saved games can be renamed; the sample and browser imports can't.
-  const renamable = ready && /^[a-f0-9]{20}$/.test(state.session.id) && !state.session.is_temporary;
+  const renamable = ready && /^[a-f0-9]{20}$/.test(/** @type {Session} */ (state.session).id) && !/** @type {Session} */ (state.session).is_temporary;
   if (!renamable || state.renaming?.id !== state.session?.id) state.renaming = null;
   $("rename-button").hidden = !renamable || Boolean(state.renaming);
   $("rename-form").hidden = !state.renaming;
   $("page-title").hidden = Boolean(state.renaming);
   // Saved games can be deleted, as on iPhone; the sample and browser imports aren't in the library.
-  $("delete-button").hidden = !(ready && /^[a-f0-9]{20}$/.test(state.session.id) && !state.session.is_temporary);
+  $("delete-button").hidden = !(ready && /^[a-f0-9]{20}$/.test(/** @type {Session} */ (state.session).id) && !/** @type {Session} */ (state.session).is_temporary);
   $("page-description").textContent = home
     ? "Your game. A clearer picture. A next step."
     : accountPage ? "Your profile, your password, and where your games are saved."
@@ -638,15 +870,15 @@ function applyAppLayout() {
   if (ready) {
     for (const tab of ["overview", "replay", "coaching"]) {
       const link = $(`${tab}-tab`);
-      link.href = gamePath(state.session.id, tab);
+      link.href = gamePath(/** @type {Session} */ (state.session).id, tab);
       link.classList.toggle("active", route.tab === tab);
       if (route.tab === tab) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
     positionTabIndicator();
-    $("game-coach-link").href = gamePath(state.session.id, "coaching");
-    $("replay-link").href = gamePath(state.session.id, "replay");
-    $("temporary-note").hidden = !state.session.is_temporary;
+    $("game-coach-link").href = gamePath(/** @type {Session} */ (state.session).id, "coaching");
+    $("replay-link").href = gamePath(/** @type {Session} */ (state.session).id, "replay");
+    $("temporary-note").hidden = !/** @type {Session} */ (state.session).is_temporary;
   }
   document.querySelectorAll("[data-game-panel]").forEach((node) => {
     node.hidden = !ready || node.dataset.gamePanel !== route.tab ||
@@ -671,6 +903,7 @@ function applyAppLayout() {
   });
 }
 
+/** Your games, with this page's imports first. @returns {LibraryGame[]} */
 function libraryEntries() {
   const saved = new Set(state.sessions.map((game) => game.id));
   const temporary = [...state.temporarySessions.values()].filter((game) => !saved.has(game.id)).map((game) => ({
@@ -681,6 +914,7 @@ function libraryEntries() {
   return [...temporary, ...state.sessions];
 }
 
+/** @param {Session} session */
 function gameEyebrow(session) {
   if (session.id === "demo") return "PICKLEBALL · SYNTHETIC FOOTAGE";
   if (session.is_temporary) return "PICKLEBALL · IMPORTED";
@@ -688,16 +922,23 @@ function gameEyebrow(session) {
   return `PICKLEBALL · ${listed ? analyzedDate(listed.analyzed_at).toUpperCase() : "ANALYZED GAME"}`;
 }
 
+/** @param {string} [value] an ISO 8601 time, if the game has one */
 function analyzedDate(value) {
-  const date = new Date(value);
+  const date = new Date(/** @type {string} */ (value));
   if (!value || !Number.isFinite(date.getTime())) return "Saved analysis";
   return `Analyzed ${new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(date)}`;
 }
 
+/** @param {string} id */
 function planSummaryKey(id) {
   return `vantage.coaching.summary.v1.${id}`;
 }
 
+/**
+ * A game's practice plan progress, as renderProgress saves it.
+ * @typedef {{ focus: string, total: number, done: number, nextDrill: string, updatedAt: number }} PlanSummary
+ */
+/** @param {string} id @returns {PlanSummary | null} */
 function readPlanSummary(id) {
   try {
     const parsed = JSON.parse(localStorage.getItem(planSummaryKey(id)) || "null");
@@ -707,6 +948,7 @@ function readPlanSummary(id) {
   }
 }
 
+/** @param {LibraryGame} game */
 function gameStatsLine(game) {
   const parts = [];
   if (typeof game.rally_count === "number" && game.rally_count > 0) {
@@ -721,6 +963,7 @@ function gameStatsLine(game) {
   return parts.join(" · ");
 }
 
+/** @param {LibraryGame[]} games */
 function renderReturnFocus(games) {
   const card = $("return-focus");
   const candidates = games
@@ -736,7 +979,7 @@ function renderReturnFocus(games) {
   const { game, summary } = candidates[0];
   const title = game.coach_next_focus
     ? game.coach_next_focus
-    : `Continue practice drill: ${summary.nextDrill || "Your next session plan"}`;
+    : `Continue practice drill: ${/** @type {PlanSummary} */ (summary).nextDrill || "Your next session plan"}`;
   const detailParts = [game.name || "Recent game"];
   if (summary && summary.total > 0) detailParts.push(`${summary.done} of ${summary.total} drills completed`);
   else if (game.has_coach_review) detailParts.push("From your AI coach review");
@@ -827,7 +1070,7 @@ async function loadLibrary() {
     $("session-errors").hidden = !library.errors?.length;
     renderLibrary();
     return true;
-  } catch (error) {
+  } catch {
     state.libraryError = true;
     // There's no Refresh button any more, so the message carries its own retry.
     const retry = element("button", "text-button", "Try again");
@@ -843,6 +1086,7 @@ async function loadLibrary() {
   }
 }
 
+/** @param {boolean} active */
 function loading(active) {
   document.body.classList.toggle("is-loading", active);
   syncLoading();
@@ -870,6 +1114,7 @@ function rememberCurrentGame() {
   });
 }
 
+/** @param {() => Promise<Session>} fetchSession */
 async function openSession(fetchSession) {
   rememberCurrentGame();
   const generation = ++state.generation;
@@ -915,7 +1160,8 @@ async function openSession(fetchSession) {
     void loadCoachStatus();
     if (!state.report) await loadReport();
     return generation === state.generation;
-  } catch (error) {
+  } catch (caught) {
+    const error = /** @type {ApiError} */ (caught);
     if (generation === state.generation && state.route?.kind === "game") {
       state.routeError = error.status === 404
         ? "This game isn't available. Imported analyses are temporary; import it again or choose a saved game."
@@ -928,6 +1174,7 @@ async function openSession(fetchSession) {
   }
 }
 
+/** @param {string} [focus] */
 async function loadReport(focus = state.focus) {
   if (!state.session) return false;
   const generation = state.generation;
@@ -944,7 +1191,7 @@ async function loadReport(focus = state.focus) {
     return true;
   } catch (error) {
     if (generation === state.generation && reportGeneration === state.reportGeneration) {
-      state.reportError = error.message || "Please try again.";
+      state.reportError = /** @type {Error} */ (error).message || "Please try again.";
     }
     return false;
   } finally {
@@ -955,6 +1202,7 @@ async function loadReport(focus = state.focus) {
   }
 }
 
+/** @param {string} focus */
 async function setFocus(focus) {
   if (!state.session || (focus === state.focus && !state.reportLoading)) return;
   // Local answers depend on the focus; the AI coach conversation does not.
@@ -965,17 +1213,19 @@ async function setFocus(focus) {
   await loadReport(focus);
 }
 
+/** The open game's evidence, from its report once there is one. @returns {GameQuality} */
 function qualityForGame() {
   if (state.report) return state.report.quality;
-  const quality = state.session.stats.quality;
+  const quality = /** @type {Session} */ (state.session).stats.quality;
   const coverage = quality.ball_detection_coverage;
   const status = coverage === 0 ? "insufficient_evidence" : quality.status;
   return { status, coverage, warnings: quality.warnings || [],
     label: status === "insufficient_evidence" ? "Insufficient evidence" : status === "limited_evidence" ? "Limited evidence" : "Estimated observations" };
 }
 
+// render() runs once a game is open (openSession, loadReport).
 function render() {
-  const { session, report } = state;
+  const { session, report } = /** @type {State & { session: Session }} */ (state);
   $("sample-note").hidden = !session.is_demo;
   // The sample's footage is synthetic, so no video matches it: its card opens the 3D replay instead.
   const sample = session.id === "demo";
@@ -1005,15 +1255,16 @@ function render() {
   applyAppLayout();
 }
 
+/** @returns {Metric[]} */
 function overviewMetrics() {
-  const stats = state.session.stats;
+  const stats = /** @type {Session} */ (state.session).stats;
   const quality = qualityForGame();
   const supported = quality.status !== "insufficient_evidence";
   // With too little of the ball seen (limited evidence: under 30% of frames, as the report reads
   // older stats too), a count of zero would only mean the ball was missed, as four players
   // rallying read "0 rallies": it reads "—" and says why, as the report (coaching.py) does.
   const limited = quality.status === "limited_evidence" || number(quality.coverage) < 0.3;
-  const count = (value, detail) => supported && !(limited && value === 0)
+  const count = (/** @type {number} */ value, /** @type {string} */ detail) => supported && !(limited && value === 0)
     ? { value, detail } : { value: null, detail: "Too little ball tracking to count" };
   return [
     { label: "Estimated rallies", ...count(stats.rally_count, "Grouped by ball loss or inactivity") },
@@ -1040,10 +1291,12 @@ function renderMetrics() {
   );
 }
 
+/** @param {Bounce} bounce */
 function isCloseBounce(bounce) {
   return (bounce.quality_flags || []).some((flag) => /boundary|uncertain/.test(flag));
 }
 
+/** @param {Bounce} bounce */
 function bounceZoneLabel(bounce) {
   const [x, y] = bounce.court;
   const edgeDist = Math.min(Math.abs(x), Math.abs(6.1 - x), Math.abs(y), Math.abs(13.41 - y));
@@ -1053,6 +1306,7 @@ function bounceZoneLabel(bounce) {
   return `${zone} · ${edgeDist.toFixed(1)} m from line`;
 }
 
+/** @param {Bounce} bounce */
 function watchBounce(bounce) {
   const start = Math.max(0, number(bounce.time_s) - 1);
   if (state.hasVideo) {
@@ -1064,7 +1318,7 @@ function watchBounce(bounce) {
     return;
   }
   if (!state.session?.is_temporary) {
-    void navigate(gamePath(state.session.id, "replay")).then(() => {
+    void navigate(gamePath(/** @type {Session} */ (state.session).id, "replay")).then(() => {
       setTimeout(() => {
         globalThis.VantageReplay?.seek(start);
         globalThis.VantageReplay?.play(true);
@@ -1083,7 +1337,7 @@ function watchBounce(bounce) {
 function renderCourt() {
   const supported = qualityForGame().status !== "insufficient_evidence";
   const candidates = (
-    supported ? state.session.stats.in_out_calls || [] : []
+    supported ? /** @type {Session} */ (state.session).stats.in_out_calls || [] : []
   ).filter(
     (bounce) =>
       Array.isArray(bounce.court) &&
@@ -1103,12 +1357,12 @@ function renderCourt() {
     out: candidates.filter((b) => b.call === "OUT" && !isCloseBounce(b)).length,
     close: candidates.filter(isCloseBounce).length,
   };
-  const filterDefs = [
+  const filterDefs = /** @type {[string, string, number][]} key, label, count */ ([
     ["all", "All", counts.all],
     ["in", "Inside", counts.in],
     ["out", "Outside", counts.out],
     ["close", "Close calls", counts.close],
-  ].filter(([key, , count]) => key === "all" || count > 0);
+  ]).filter(([key, , count]) => key === "all" || count > 0);
   if (!filterDefs.some(([key]) => key === state.bounceFilter)) {
     state.bounceFilter = "all";
   }
@@ -1220,8 +1474,9 @@ function renderCourt() {
     : "No supported bounce locations";
 }
 
+// The report's sections run only with a report (render, setVideo).
 function renderInsights() {
-  const insights = state.report.insights || [];
+  const insights = /** @type {CoachingReport} */ (state.report).insights || [];
   replace(
     "insights",
     insights.length
@@ -1254,7 +1509,7 @@ function renderInsights() {
             content.append(evidence);
           }
           if (insight.moment_id) {
-            const moment = state.report.moments.find(
+            const moment = /** @type {CoachingReport} */ (state.report).moments.find(
               (item) => item.id === insight.moment_id,
             );
             if (moment) {
@@ -1282,7 +1537,7 @@ function renderInsights() {
 }
 
 function renderMoments() {
-  const moments = state.report.moments || [];
+  const moments = /** @type {CoachingReport} */ (state.report).moments || [];
   replace(
     "moments",
     moments.length
@@ -1325,7 +1580,7 @@ function renderMoments() {
 }
 
 function planKey() {
-  return `vantage.coaching.plan.v2.${state.session.id}.${state.focus}`;
+  return `vantage.coaching.plan.v2.${/** @type {Session} */ (state.session).id}.${state.focus}`;
 }
 
 function renderDrills() {
@@ -1337,7 +1592,7 @@ function renderDrills() {
   } catch {
     state.completed = new Set();
   }
-  const drills = state.report.drills || [];
+  const drills = /** @type {CoachingReport} */ (state.report).drills || [];
   replace(
     "drills",
     drills.map((drill, index) => {
@@ -1393,7 +1648,7 @@ function renderDrills() {
 }
 
 function renderProgress() {
-  const drills = state.report.drills || [];
+  const drills = /** @type {CoachingReport} */ (state.report).drills || [];
   const done = drills.filter((drill) => state.completed.has(drill.id)).length;
   $("plan-progress").textContent =
     `${done} of ${drills.length} drills completed${done === drills.length && done ? " · Nice work." : ""}`;
@@ -1453,14 +1708,14 @@ function renderSuggestions() {
       return button;
     }),
   );
-  $("chat-log").querySelectorAll(".ai-follow-up").forEach((button) => {
+  $("chat-log").querySelectorAll(".ai-follow-up").forEach((/** @type {HTMLButtonElement} */ button) => {
     button.disabled = state.chatBusy;
   });
   renderMomentControls();
 }
 
 function chatModeKey() {
-  return coachChatActive() ? `coach:${coachEngine().id}` : "local";
+  return coachChatActive() ? `coach:${/** @type {CoachEngine} */ (coachEngine()).id}` : "local";
 }
 
 function renderAIMode() {
@@ -1469,7 +1724,7 @@ function renderAIMode() {
   $("ai-option").hidden = !state.aiAvailable || coachChat;
   if (!state.aiAvailable) $("use-ai").checked = false;
   const useAI = !coachChat && state.aiAvailable && $("use-ai").checked;
-  const engine = coachChat ? coachEngine().label : "";
+  const engine = coachChat ? /** @type {CoachEngine} */ (coachEngine()).label : "";
   const label = coachChat
     ? `AI coach · ${engine}`
     : useAI ? "AI responses · OpenAI" : "Session guide · local";
@@ -1508,6 +1763,7 @@ function resetChat() {
   $("chat-error").hidden = true;
 }
 
+/** @param {string} role "user" or "assistant" @param {string} text @param {ChatResult} [result] */
 function addMessage(role, text, result) {
   state.chatEntries.push({ role, text, result });
   const coachAnswer = result?.source === "ai-coach";
@@ -1532,10 +1788,11 @@ function addMessage(role, text, result) {
   if (result?.evidence_ids?.length) {
     const evidence = element("div", "message-evidence");
     result.evidence_ids.forEach((id) => {
-      const insight = state.report.insights.find((item) => item.id === id);
-      const moment = state.report.moments.find((item) => item.id === id);
+      // Answers that cite evidence come from the report (submitQuestion).
+      const insight = /** @type {CoachingReport} */ (state.report).insights.find((item) => item.id === id);
+      const moment = /** @type {CoachingReport} */ (state.report).moments.find((item) => item.id === id);
       if (!insight && !moment) return;
-      const button = element("button", "", (insight || moment).title);
+      const button = element("button", "", /** @type {Insight | Moment} */ (insight || moment).title);
       button.type = "button";
       button.addEventListener("click", () => {
         const node = $(insight ? `insight-${id}` : `moment-${id}`);
@@ -1553,6 +1810,7 @@ function addMessage(role, text, result) {
   return message;
 }
 
+/** @param {string} raw @param {{ moment?: boolean }} [options] */
 async function submitQuestion(raw, options) {
   if (coachChatActive()) return submitCoachQuestion(raw, options);
   const question = raw.trim();
@@ -1612,7 +1870,7 @@ async function submitQuestion(raw, options) {
     state.chatEntries.pop();
     $("chat-input").value = question;
     $("chat-error").textContent =
-      error.message || "Could not get an answer. Please try again.";
+      /** @type {Error} */ (error).message || "Could not get an answer. Please try again.";
     $("chat-error").hidden = false;
   } finally {
     if (
@@ -1657,6 +1915,7 @@ function clearVideo() {
   $("video-button").textContent = "+ Add video";
 }
 
+/** @param {string} url @param {boolean} local a video chosen on this computer, as an object URL */
 function setVideo(url, local) {
   if (
     !local &&
@@ -1685,6 +1944,7 @@ function setVideo(url, local) {
   globalThis.VantageOverlay?.show?.(local ? null : state.session?.overlay_url);
 }
 
+/** @param {ReviewMoment} moment */
 function seekVideo(moment) {
   const video = $("session-video");
   const start = Math.max(0, number(moment.start_s));
@@ -1708,29 +1968,32 @@ function seekVideo(moment) {
 // analysis" sent people to a file picker for a video that doesn't exist. Imported analyses have
 // neither a recording nor a replay, so they still ask for the video.
 function replaysWithoutVideo() {
-  return Boolean(state.session) && !state.hasVideo && !state.session.is_temporary;
+  return Boolean(state.session) && !state.hasVideo && !/** @type {Session} */ (state.session).is_temporary;
 }
 
+/** @param {ReviewMoment} moment */
 async function replayMoment(moment) {
   const start = Math.max(0, number(moment.start_s));
-  const id = state.session.id;
+  const id = /** @type {Session} */ (state.session).id;
   state.replayStartAt = start;
   await navigate(gamePath(id, "replay"));
   state.replayStartAt = null;
   // A replay opened for the first time starts at `start` once it's built; one already built
   // seeks there now. Either way, the moment plays.
   const replay = globalThis.VantageReplay;
+  if (!replay) return;
   const deadline = performance.now() + 15000;
-  while (replay && !replay.ready() && performance.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  while (!replay.ready() && performance.now() < deadline) {
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
   }
   // Only in this game's replay: someone may have opened another game while it was building.
-  const route = readRoute();
-  if (!replay?.ready() || route.tab !== "replay" || route.id !== id) return;
+  const route = /** @type {{ id?: string, tab?: string }} */ (readRoute());
+  if (!replay.ready() || route.tab !== "replay" || route.id !== id) return;
   replay.seek(start);
   replay.play(true);
 }
 
+/** @param {ReviewMoment} moment */
 function reviewMoment(moment) {
   if (replaysWithoutVideo()) {
     void replayMoment(moment);
@@ -1744,15 +2007,17 @@ function reviewMoment(moment) {
   } else if ($("session-video").readyState >= 1) seekVideo(moment);
 }
 
+// A report belongs to the open game, so state.session is set here.
 function exportReport() {
   if (!state.report) return;
   const format = $("export-format").value;
   const report = state.report;
   const review = coachReview();
+  /** @type {CoachingReport & { session_name: string, is_demo: boolean, completed_drill_ids: string[], ai_review?: CoachReview }} */
   const exported = {
     ...report,
-    session_name: state.session.name,
-    is_demo: Boolean(state.session.is_demo),
+    session_name: /** @type {Session} */ (state.session).name,
+    is_demo: Boolean(/** @type {Session} */ (state.session).is_demo),
     completed_drill_ids: report.drills
       .filter((drill) => state.completed.has(drill.id))
       .map((drill) => drill.id),
@@ -1763,8 +2028,8 @@ function exportReport() {
   else {
     const lines = [
       "VANTAGE · COACHING REPORT",
-      state.session.name,
-      state.session.is_demo ? "SYNTHETIC SAMPLE — not a real session" : "",
+      /** @type {Session} */ (state.session).name,
+      /** @type {Session} */ (state.session).is_demo ? "SYNTHETIC SAMPLE — not a real session" : "",
       `Focus: ${state.focus}`,
       "",
       report.headline,
@@ -1821,7 +2086,7 @@ function exportReport() {
   anchor.href = url;
   // Named for the game, so reports from different games don't all save as the same file.
   const slug =
-    state.session.name
+    /** @type {Session} */ (state.session).name
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
@@ -1841,37 +2106,45 @@ function exportReport() {
 // AI video coach: a saved game's review from key-moment stills plus tracking
 // estimates, and a chat that can attach the paused video moment. Every string
 // from the server is untrusted and is rendered with textContent only.
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
 function isRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
+/** The objects in a list, if it is one. @param {unknown} value @returns {Record<string, unknown>[]} */
 function records(value) {
   return Array.isArray(value) ? value.filter(isRecord) : [];
 }
+/** @param {unknown} value @returns {string} */
 function cleanText(value) {
   return typeof value === "string" ? value.trim() : "";
 }
+/** A time in the video, in seconds. @param {unknown} value @returns {value is number} */
 function validTime(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
+/** @param {unknown} value @returns {string | null} */
 function mediaURL(value) {
   return typeof value === "string" && value.startsWith("/media/") && !value.includes("..") ? value : null;
 }
+/** @param {unknown} value seconds */
 function coachTime(value) {
   const tenths = Math.max(0, Math.round(number(value) * 10));
   const seconds = Math.floor(tenths / 10);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.${tenths % 10}`;
 }
+/** @param {unknown} value an ISO 8601 time, if the server sent one */
 function relativeTime(value) {
-  const date = new Date(value);
+  const date = new Date(/** @type {string} */ (value));
   if (!value || !Number.isFinite(date.getTime())) return "";
   const seconds = (date.getTime() - Date.now()) / 1000;
   const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  for (const [unit, size] of [["year", 31536000], ["month", 2592000], ["week", 604800],
-    ["day", 86400], ["hour", 3600], ["minute", 60]]) {
+  for (const [unit, size] of /** @type {[Intl.RelativeTimeFormatUnit, number][]} */ ([["year", 31536000],
+    ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]])) {
     if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
   }
   return "just now";
 }
+/** @param {string} key */
 function readStorage(key) {
   try {
     return localStorage.getItem(key) || "";
@@ -1879,6 +2152,7 @@ function readStorage(key) {
     return "";
   }
 }
+/** @param {string} key @param {string} value an empty one removes the key */
 function writeStorage(key, value) {
   try {
     if (value) localStorage.setItem(key, value);
@@ -1887,14 +2161,16 @@ function writeStorage(key, value) {
     /* Preferences are a convenience; coaching still works without storage. */
   }
 }
+// Only asked for while a game is open.
 function playerKey() {
-  return `vantage.coach.player.${state.session.id}`;
+  return `vantage.coach.player.${/** @type {Session} */ (state.session).id}`;
 }
 
+/** @param {{ engines?: unknown, default?: unknown } | undefined} config /api/config's coach (coach_engines.py's configuration) */
 function configureCoach(config) {
   coach.configured = isRecord(config);
-  coach.engines = records(config?.engines).filter((engine) =>
-    engine.available === true && typeof engine.id === "string" && cleanText(engine.label));
+  coach.engines = /** @type {CoachEngine[]} */ (records(config?.engines).filter((engine) =>
+    engine.available === true && typeof engine.id === "string" && cleanText(engine.label)));
   coach.defaultEngine = typeof config?.default === "string" ? config.default : null;
   replace("ai-coach-engine-select", coach.engines.map((engine) => {
     const option = element("option", "", engine.detail ? `${engine.label} · ${engine.detail}` : engine.label);
@@ -1902,6 +2178,7 @@ function configureCoach(config) {
     return option;
   }));
 }
+/** The coach chosen on this browser, else the server's default. @returns {CoachEngine | null} */
 function coachEngine() {
   if (!coach.defaultEngine) return null;
   const saved = readStorage(COACH_ENGINE_KEY);
@@ -1925,6 +2202,7 @@ function coachChatActive() {
 function coachGameOpen() {
   return state.route?.kind === "game" && state.route.id === state.session?.id;
 }
+/** @returns {CoachReview | null} */
 function coachReview() {
   const status = currentCoachStatus();
   if (!isRecord(status?.analysis)) return null;
@@ -1935,9 +2213,10 @@ function coachReview() {
       ({ id, time_s, start_s, end_s, kind, title })),
   };
 }
+/** @param {CoachStatus | null} [status] @returns {CoachMoment[]} */
 function coachMoments(status = currentCoachStatus()) {
-  return records(status?.moments).filter((moment) =>
-    typeof moment.id === "string" && validTime(moment.time_s));
+  return /** @type {CoachMoment[]} */ (records(status?.moments).filter((moment) =>
+    typeof moment.id === "string" && validTime(moment.time_s)));
 }
 
 function resetCoach() {
@@ -1955,13 +2234,14 @@ function resetCoach() {
   coach.reviewKey = "";
 }
 function stopCoachPolling() {
-  clearTimeout(coach.pollTimer);
+  clearTimeout(coach.pollTimer ?? undefined);
   coach.pollTimer = null;
-  clearInterval(coach.tickTimer);
+  clearInterval(coach.tickTimer ?? undefined);
   coach.tickTimer = null;
 }
+/** @param {number} [delay] milliseconds */
 function scheduleCoachPoll(delay = COACH_POLL_MS) {
-  clearTimeout(coach.pollTimer);
+  clearTimeout(coach.pollTimer ?? undefined);
   coach.pollTimer = null;
   if (!coachRunning() || !coachGameOpen()) return;
   coach.pollTimer = setTimeout(() => {
@@ -1979,6 +2259,7 @@ function updateCoach() {
   applyAppLayout();
 }
 
+/** @param {unknown} status from the server, checked here @param {number} seq the request's */
 function acceptCoachStatus(status, seq) {
   if (!isRecord(status) || typeof status.state !== "string" ||
       (typeof status.session_id === "string" && status.session_id !== state.session?.id)) return false;
@@ -1986,8 +2267,8 @@ function acceptCoachStatus(status, seq) {
   if (seq < coach.appliedSeq) return true;
   const wasRunning = coachRunning();
   coach.appliedSeq = seq;
-  coach.status = status;
-  coach.statusFor = state.session.id;
+  coach.status = /** @type {CoachStatus} */ (status);
+  coach.statusFor = /** @type {Session} */ (state.session).id;
   coach.receivedAt = performance.now();
   coach.error = "";
   coach.pollError = "";
@@ -2000,7 +2281,7 @@ function acceptCoachStatus(status, seq) {
 
 async function loadCoachStatus() {
   if (!coachSupported()) return;
-  const id = state.session.id;
+  const id = /** @type {Session} */ (state.session).id;
   const generation = coach.generation;
   const seq = ++coach.seq;
   try {
@@ -2008,7 +2289,8 @@ async function loadCoachStatus() {
     if (generation !== coach.generation) return;
     if (!acceptCoachStatus(status, seq))
       throw new Error("Vantage returned an unreadable coach status. Try again.");
-  } catch (error) {
+  } catch (caught) {
+    const error = /** @type {ApiError} */ (caught);
     if (generation !== coach.generation || seq < coach.appliedSeq) return;
     if (coachRunning() && error.status !== 404) {
       coach.pollError = "Lost touch with your coach. Reconnecting…";
@@ -2024,7 +2306,7 @@ async function loadCoachStatus() {
 async function startCoachAnalysis() {
   const engine = coachEngine();
   if (!currentCoachStatus() || !engine || coach.actionBusy || coachRunning()) return;
-  const id = state.session.id;
+  const id = /** @type {Session} */ (state.session).id;
   const generation = coach.generation;
   const seq = ++coach.seq;
   const force = coach.editing;
@@ -2033,6 +2315,7 @@ async function startCoachAnalysis() {
   coach.actionBusy = true;
   coach.actionError = "";
   updateCoach();
+  /** @type {{ engine: string, force: boolean, player?: string }} */
   const body = { engine: engine.id, force };
   if (player) body.player = player;
   try {
@@ -2046,14 +2329,14 @@ async function startCoachAnalysis() {
   } catch (error) {
     if (generation !== coach.generation) return;
     coach.actionBusy = false;
-    coach.actionError = error.message || "Your coach couldn’t start. Try again.";
+    coach.actionError = /** @type {Error} */ (error).message || "Your coach couldn’t start. Try again.";
     updateCoach();
   }
 }
 
 async function cancelCoachAnalysis() {
   if (!coachRunning() || coach.cancelling) return;
-  const id = state.session.id;
+  const id = /** @type {Session} */ (state.session).id;
   const generation = coach.generation;
   const seq = ++coach.seq;
   coach.cancelling = true;
@@ -2068,7 +2351,7 @@ async function cancelCoachAnalysis() {
   } catch (error) {
     if (generation !== coach.generation) return;
     coach.cancelling = false;
-    coach.pollError = error.message || "Couldn’t cancel the review. Try again.";
+    coach.pollError = /** @type {Error} */ (error).message || "Couldn’t cancel the review. Try again.";
     updateCoach();
   }
 }
@@ -2076,9 +2359,15 @@ async function cancelCoachAnalysis() {
 function coachSetupCopy() {
   return ["Install and sign in to Claude Code (", ["code", "claude"], ") or Codex (", ["code", "codex"],
     "), or set ", ["code", "ANTHROPIC_API_KEY"], ", then restart Vantage to get video feedback on this game."]
-    .map((part) => typeof part === "string" ? document.createTextNode(part) : element(part[0], "", part[1]));
+    .map((part) => typeof part === "string" ? document.createTextNode(part) : element(/** @type {"code"} */ (part[0]), "", part[1]));
 }
 
+/**
+ * What the coach card says instead of its controls, if anything.
+ * @param {CoachStatus | null} status @param {CoachEngine | null} engine
+ * @param {boolean} running @param {boolean} hasReview
+ * @returns {{ copy: string | Node[], title?: string, compact?: boolean, upload?: boolean, retry?: boolean, loading?: boolean } | null}
+ */
 function coachNote(status, engine, running, hasReview) {
   if (!coachSupported()) {
     // The sample's footage is synthetic: there's no video of it to upload, so it points to a game
@@ -2110,10 +2399,12 @@ const COACH_SLOT_LABELS = ["Near left", "Near right", "Far left", "Far right"];
 function replayLabelKey() {
   return `vantage.replay.you_label.${state.session?.id || ""}`;
 }
+/** The court position a player description starts with, else "". @param {string} value */
 function matchCoachSlot(value) {
   const clean = value.trim().toLowerCase();
   return COACH_SLOT_LABELS.find((slot) => clean.startsWith(slot.toLowerCase())) || "";
 }
+/** @param {boolean} [syncedFromReplay] */
 function syncCoachSlotChips(syncedFromReplay = false) {
   const current = $("ai-coach-player").value;
   const activeSlot = matchCoachSlot(current);
@@ -2153,6 +2444,7 @@ function renderCoach() {
   $("ai-coach-failure").textContent = failure;
   $("ai-coach-failure").hidden = !failure || Boolean(note) || running;
 
+  // canAnalyze (so showStart) needs a status and an engine, and running needs a status.
   const showStart = canAnalyze && (!hasReview || coach.editing);
   $("ai-coach-start").hidden = !showStart;
   if (showStart) {
@@ -2166,21 +2458,21 @@ function renderCoach() {
       syncCoachSlotChips(false);
     }
     $("ai-coach-engine-field").hidden = coach.engines.length < 2;
-    $("ai-coach-engine-select").value = engine.id;
+    $("ai-coach-engine-select").value = /** @type {CoachEngine} */ (engine).id;
     $("ai-coach-start-title").textContent = coach.editing ? "Re-analyze this game" : "Get a coach’s eye on this game";
     $("ai-coach-start-copy").textContent = coach.editing
       ? "Tell your coach which player you are, or switch coaches, then run a fresh review."
       : "Your coach studies key moments from your video plus tracking data, then tells you what’s working and what to fix.";
     $("ai-coach-analyze").textContent = coach.actionBusy ? "Starting…"
-      : coach.editing ? "Re-analyze" : status.state === "failed" ? "Try again" : "Analyze my game";
+      : coach.editing ? "Re-analyze" : /** @type {CoachStatus} */ (status).state === "failed" ? "Try again" : "Analyze my game";
     $("ai-coach-analyze").disabled = coach.actionBusy;
     $("ai-coach-keep").hidden = !coach.editing;
-    $("ai-coach-privacy").textContent = `Sends about 12 still frames and the measurements to ${engine.label}.`;
+    $("ai-coach-privacy").textContent = `Sends about 12 still frames and the measurements to ${/** @type {CoachEngine} */ (engine).label}.`;
   }
 
   $("ai-coach-running").hidden = !running;
   if (running) {
-    const stage = cleanText(status.stage) || COACH_STAGES[status.state];
+    const stage = cleanText(/** @type {CoachStatus} */ (status).stage) || COACH_STAGES[/** @type {CoachStatus} */ (status).state];
     // Only touch the live region when the words change.
     if ($("ai-coach-stage").textContent !== stage) $("ai-coach-stage").textContent = stage;
     $("ai-coach-cancel").disabled = coach.cancelling;
@@ -2213,7 +2505,7 @@ function renderCoach() {
 function renderCoachElapsed() {
   const status = currentCoachStatus();
   if (!COACH_RUNNING.has(status?.state)) return;
-  const elapsed = number(status.elapsed_s) + (performance.now() - coach.receivedAt) / 1000;
+  const elapsed = number(/** @type {CoachStatus} */ (status).elapsed_s) + (performance.now() - coach.receivedAt) / 1000;
   $("ai-coach-elapsed").textContent = `${time(elapsed)} elapsed`;
 }
 
@@ -2230,6 +2522,7 @@ function renderGameCoachCard() {
 }
 
 // Seek with a short lead-in so the player sees the moment build up.
+/** @param {CoachMoment} moment */
 function playCoachMoment(moment) {
   const at = number(moment.time_s);
   const start = validTime(moment.start_s) ? Math.min(moment.start_s, at) : at;
@@ -2241,6 +2534,7 @@ function playCoachMoment(moment) {
   });
 }
 
+/** @param {CoachMoment} moment @param {string} [label] */
 function coachChip(moment, label = coachTime(moment.time_s)) {
   const button = element("button", "ai-chip");
   button.type = "button";
@@ -2252,6 +2546,7 @@ function coachChip(moment, label = coachTime(moment.time_s)) {
   return button;
 }
 
+/** @param {CoachMoment} moment */
 function coachFrame(moment) {
   const frame = element("span", "ai-thumb-frame");
   const url = mediaURL(moment.frame_url);
@@ -2270,6 +2565,7 @@ function coachFrame(moment) {
   return frame;
 }
 
+/** @param {CoachMoment} moment */
 function coachThumb(moment) {
   const button = element("button", "ai-thumb");
   button.type = "button";
@@ -2280,12 +2576,18 @@ function coachThumb(moment) {
 }
 
 // Resolve an item's cited moments and loose timestamps, dropping near-duplicates.
+/**
+ * @param {Record<string, unknown>} item a strength, an improvement or a chat answer
+ * @param {CoachMoment[]} moments @param {string} title what a loose timestamp is called
+ */
 function coachReferences(item, moments, title) {
+  /** @type {CoachMoment[]} */
   const cited = [];
   for (const id of Array.isArray(item.moment_ids) ? item.moment_ids : []) {
     const moment = moments.find((candidate) => candidate.id === id);
     if (moment && !cited.includes(moment)) cited.push(moment);
   }
+  /** @type {CoachMoment[]} */
   const times = [];
   for (const value of Array.isArray(item.time_s) ? item.time_s : []) {
     if (validTime(value) && ![...cited.map((moment) => moment.time_s), ...times.map((entry) => entry.time_s)]
@@ -2294,6 +2596,10 @@ function coachReferences(item, moments, title) {
   return { cited, times };
 }
 
+/**
+ * @param {Record<string, unknown>} item @param {CoachMoment[]} moments @param {string} title
+ * @param {boolean} thumbnails show the first few cited moments as stills
+ */
 function coachEvidence(item, moments, title, thumbnails) {
   const { cited, times } = coachReferences(item, moments, title);
   const pictured = thumbnails ? cited.filter((moment) => mediaURL(moment.frame_url)).slice(0, 3) : [];
@@ -2310,8 +2616,9 @@ function coachEvidence(item, moments, title, thumbnails) {
 }
 
 // High priority first; the coach's own order breaks ties.
+/** @param {Record<string, unknown>} analysis */
 function coachImprovements(analysis) {
-  const rank = (item) => {
+  const rank = (/** @type {Record<string, unknown>} */ item) => {
     const index = PRIORITIES.indexOf(item.priority);
     return index === -1 ? 1 : index;
   };
@@ -2322,14 +2629,16 @@ function coachImprovements(analysis) {
     .map(({ item }) => item);
 }
 
+/** @param {string} title */
 function reviewBlock(title) {
   const block = element("section", "ai-review-block");
   block.append(element("h3", "", title));
   return block;
 }
 
+/** @param {CoachStatus} status one with a review (renderCoach) @param {boolean} reanalyze */
 function renderCoachReview(status, reanalyze) {
-  const analysis = status.analysis;
+  const analysis = /** @type {Record<string, unknown>} */ (status.analysis);
   const moments = coachMoments(status);
   const nodes = [];
   const head = element("div", "ai-review-head");
@@ -2368,7 +2677,7 @@ function renderCoachReview(status, reanalyze) {
       const body = element("div");
       body.append(element("strong", "", strength.title));
       if (cleanText(strength.detail)) body.append(element("p", "", strength.detail));
-      const evidence = coachEvidence(strength, moments, strength.title, false);
+      const evidence = coachEvidence(strength, moments, /** @type {string} */ (strength.title), false);
       if (evidence) body.append(evidence);
       item.append(mark, body);
       list.append(item);
@@ -2382,7 +2691,7 @@ function renderCoachReview(status, reanalyze) {
     const block = reviewBlock("Work on next");
     const list = element("ol", "ai-improvements");
     improvements.forEach((item) => {
-      const priority = PRIORITIES.includes(item.priority) ? item.priority : "medium";
+      const priority = PRIORITIES.includes(item.priority) ? /** @type {string} */ (item.priority) : "medium";
       const card = element("li", "ai-improvement");
       card.dataset.priority = priority;
       card.append(element("span", `ai-priority ai-priority-${priority}`, `${priority} priority`));
@@ -2405,7 +2714,7 @@ function renderCoachReview(status, reanalyze) {
         if (cleanText(drill.target)) box.append(element("p", "ai-drill-target", `Target: ${drill.target}`));
         card.append(box);
       }
-      const evidence = coachEvidence(item, moments, item.title, true);
+      const evidence = coachEvidence(item, moments, /** @type {string} */ (item.title), true);
       if (evidence) card.append(evidence);
       list.append(card);
     });
@@ -2425,7 +2734,7 @@ function renderCoachReview(status, reanalyze) {
       const button = element("button", "ai-moment");
       button.type = "button";
       const copy = element("span", "ai-moment-copy");
-      const kind = MOMENT_KINDS[moment.kind];
+      const kind = MOMENT_KINDS[/** @type {string} */ (moment.kind)];
       copy.append(element("span", "ai-moment-meta", kind ? `${coachTime(moment.time_s)} · ${kind}` : coachTime(moment.time_s)));
       copy.append(element("strong", "", cleanText(moment.title) || "Key moment"));
       if (notes.has(moment.id)) copy.append(element("span", "ai-moment-note", notes.get(moment.id)));
@@ -2466,16 +2775,17 @@ function renderCoachReview(status, reanalyze) {
   replace("ai-coach-review", nodes);
 }
 
+/** The review as plain text, for the exported report. @param {CoachReview} review */
 function coachReviewLines(review) {
   const { analysis, meta, moments } = review;
   const lines = ["", "AI COACH REVIEW"];
   const reviewer = [cleanText(meta?.engine_label), cleanText(meta?.model)].filter(Boolean).join(" · ");
-  const created = new Date(meta?.created_at);
+  const created = new Date(/** @type {string} */ (meta?.created_at));
   const date = Number.isFinite(created.getTime())
     ? new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(created) : "";
   lines.push(`Reviewed by ${reviewer || "AI coach"}${date ? ` on ${date}` : ""} · from sampled video stills and tracking estimates`);
   for (const value of [analysis.headline, analysis.summary]) if (cleanText(value)) lines.push(cleanText(value));
-  const times = (item) => {
+  const times = (/** @type {Record<string, unknown>} */ item) => {
     const { cited, times: loose } = coachReferences(item, moments, "");
     const all = [...cited, ...loose].map((entry) => entry.time_s).sort((a, b) => a - b).map(coachTime);
     return all.length ? all.join(", ") : "";
@@ -2498,7 +2808,7 @@ function coachReviewLines(review) {
   if (improvements.length) {
     lines.push("", "Work on next");
     improvements.forEach((item, index) => {
-      const priority = PRIORITIES.includes(item.priority) ? item.priority.toUpperCase() : "MEDIUM";
+      const priority = PRIORITIES.includes(item.priority) ? /** @type {string} */ (item.priority).toUpperCase() : "MEDIUM";
       lines.push(`${index + 1}. [${priority}] ${cleanText(item.title)}`);
       if (cleanText(item.observation)) lines.push(`   ${cleanText(item.observation)}`);
       if (cleanText(item.why_it_matters)) lines.push(`   Why it matters: ${cleanText(item.why_it_matters)}`);
@@ -2519,6 +2829,7 @@ function coachReviewLines(review) {
 
 // Chat in AI mode: the answer may cite moments, loose times, and frames the
 // server extracted for this question.
+/** The paused or playing video's time, in tenths of a second, if a coach can ask about it. @returns {number | null} */
 function currentVideoMoment() {
   const video = $("session-video");
   if (!state.hasVideo || video.readyState < 1) return null;
@@ -2539,12 +2850,16 @@ function renderMomentControls() {
     : `Ask about ${coachTime(at)}`;
 }
 
+/**
+ * @param {Record<string, unknown>} result POST /api/coach/<id>/chat (video_coach.py's chat)
+ * @param {CoachEngine | null} engine @returns {ChatResult}
+ */
 function coachChatResult(result, engine) {
   const moments = coachMoments();
   const frames = records(result.frames)
     .filter((frame) => validTime(frame.time_s) && mediaURL(frame.frame_url))
     .slice(0, 4)
-    .map((frame) => ({
+    .map((frame) => /** @type {CoachMoment} time_s and frame_url checked above */ ({
       id: cleanText(frame.id), time_s: frame.time_s, frame_url: frame.frame_url,
       title: `Frames around ${coachTime(frame.time_s)}`,
     }));
@@ -2564,6 +2879,7 @@ function coachChatResult(result, engine) {
   };
 }
 
+/** @param {HTMLElement} message @param {string} role @param {ChatResult} result */
 function appendCoachExtras(message, role, result) {
   if (role === "user") {
     if (validTime(result.at_s)) {
@@ -2585,7 +2901,7 @@ function appendCoachExtras(message, role, result) {
   }
   if (result.follow_ups?.length) {
     // Only the latest answer offers follow-ups.
-    $("chat-log").querySelectorAll(".ai-follow-ups").forEach((node) => node.remove());
+    $("chat-log").querySelectorAll(".ai-follow-ups").forEach((/** @type {Element} */ node) => node.remove());
     const group = element("div", "ai-follow-ups");
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", "Suggested follow-up questions");
@@ -2619,6 +2935,7 @@ function coachPendingMessage() {
   return { node, stop: () => clearInterval(timer) };
 }
 
+/** @param {string} raw @param {{ moment?: boolean }} [options] moment: ask about the paused video */
 async function submitCoachQuestion(raw, { moment = false } = {}) {
   const question = raw.trim();
   if (!question || !state.session || state.chatBusy) return;
@@ -2647,6 +2964,7 @@ async function submitCoachQuestion(raw, { moment = false } = {}) {
   const pending = coachPendingMessage();
   $("chat-log").append(pending.node);
   $("chat-log").scrollTop = $("chat-log").scrollHeight;
+  /** @type {{ message: string, history: ChatTurn[], engine?: string, player?: string, at_s?: number }} */
   const body = {
     message: question,
     history: state.history.slice(-12).map((item) => ({
@@ -2677,7 +2995,7 @@ async function submitCoachQuestion(raw, { moment = false } = {}) {
     state.chatEntries.pop();
     $("chat-input").value = question;
     $("chat-error").textContent =
-      error.message || "Your coach couldn’t answer. Please try again.";
+      /** @type {Error} */ (error).message || "Your coach couldn’t answer. Please try again.";
     $("chat-error").hidden = false;
   } finally {
     pending.stop();
@@ -2694,6 +3012,11 @@ async function submitCoachQuestion(raw, { moment = false } = {}) {
 $("import-button").addEventListener("click", () => $("stats-file").click());
 // Every analysis writes stats.json, so the file's name says nothing about the game: use the
 // name the analysis recorded, else its original video's name, before the file's.
+/**
+ * @param {any} stats the file's JSON as it is, before the server checks it: each field read here
+ *   is checked first
+ * @param {File} file
+ */
 function importedGameName(stats, file) {
   const recorded =
     typeof stats?.session_name === "string" ? stats.session_name.trim() : "";
@@ -2709,7 +3032,7 @@ function importedGameName(stats, file) {
     ? fileName.slice(0, 200)
     : "Imported game";
 }
-$("stats-file").addEventListener("change", async (event) => {
+$("stats-file").addEventListener("change", async (/** @type {FileChoiceEvent} */ event) => {
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
@@ -2726,10 +3049,10 @@ $("stats-file").addEventListener("change", async (event) => {
     renderLibrary();
     await navigate(gamePath(session.id));
     notice("Analysis imported. This game is available until you reload the page.");
-  } catch (error) { showError(error.message || "Could not import this analysis."); }
+  } catch (error) { showError(/** @type {Error} */ (error).message || "Could not import this analysis."); }
 });
 document.addEventListener("click", (event) => {
-  const link = event.target.closest("a[data-route]");
+  const link = /** @type {HTMLAnchorElement | null} */ (/** @type {Element} */ (event.target).closest("a[data-route]"));
   if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const url = new URL(link.href, window.location.href);
   if (url.origin !== window.location.origin) return;
@@ -2742,26 +3065,26 @@ window.addEventListener("popstate", () => { void applyRoute(); });
 // last card, and when it grows (a coach reply) it grows upward, so the reply stays in view.
 const GUIDANCE_PIN_MARGIN = 24;
 function fitGuidanceColumn() {
-  const column = document.querySelector(".coach-column");
+  const column = /** @type {HTMLElement} */ (document.querySelector(".coach-column"));
   // In a window 500 px tall or less the tabs are pinned at the top too: start below them.
   const above = SHORT_SCREEN.matches ? $("game-tabs").offsetHeight : 0;
   const top = Math.min(GUIDANCE_PIN_MARGIN + above, window.innerHeight - column.offsetHeight - GUIDANCE_PIN_MARGIN);
   column.style.setProperty("--guidance-top", `${top}px`);
 }
-new ResizeObserver(fitGuidanceColumn).observe(document.querySelector(".coach-column"));
+new ResizeObserver(fitGuidanceColumn).observe(/** @type {HTMLElement} */ (document.querySelector(".coach-column")));
 window.addEventListener("resize", fitGuidanceColumn);
 $("coaching-retry").addEventListener("click", () => { void loadReport(); });
 document
   .querySelectorAll("[data-focus]")
   .forEach((button) =>
-    button.addEventListener("click", () => setFocus(button.dataset.focus)),
+    button.addEventListener("click", () => setFocus(/** @type {string} */ (button.dataset.focus))),
   );
 $("export-button").addEventListener("click", exportReport);
-$("chat-form").addEventListener("submit", (event) => {
+$("chat-form").addEventListener("submit", (/** @type {SubmitEvent} */ event) => {
   event.preventDefault();
   submitQuestion($("chat-input").value);
 });
-$("chat-input").addEventListener("keydown", (event) => {
+$("chat-input").addEventListener("keydown", (/** @type {KeyboardEvent & { target: HTMLTextAreaElement }} */ event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
     submitQuestion(event.target.value);
@@ -2771,11 +3094,11 @@ $("use-ai").addEventListener("change", renderAIMode);
 $("coach-ask-moment").addEventListener("click", () => {
   submitQuestion("What should I improve in this moment?", { moment: true });
 });
-$("ai-coach-start").addEventListener("submit", (event) => {
+$("ai-coach-start").addEventListener("submit", (/** @type {SubmitEvent} */ event) => {
   event.preventDefault();
   void startCoachAnalysis();
 });
-$("ai-coach-player").addEventListener("input", (event) => {
+$("ai-coach-player").addEventListener("input", (/** @type {Event & { target: HTMLInputElement }} */ event) => {
   if (!state.session) return;
   const val = event.target.value.trim();
   writeStorage(playerKey(), val);
@@ -2786,7 +3109,7 @@ $("ai-coach-player").addEventListener("input", (event) => {
 document.querySelectorAll("[data-coach-slot]").forEach((chip) => {
   chip.addEventListener("click", () => {
     if (!state.session) return;
-    const slot = chip.dataset.coachSlot;
+    const slot = /** @type {string} */ (chip.dataset.coachSlot);
     const raw = $("ai-coach-player").value.trim();
     const prev = matchCoachSlot(raw);
     const rest = prev ? raw.slice(prev.length).replace(/^[,\s·-]+/, "").trim() : raw;
@@ -2810,7 +3133,7 @@ window.addEventListener("vantage:player-chosen", (event) => {
     syncCoachSlotChips(true);
   }
 });
-$("ai-coach-engine-select").addEventListener("change", (event) => {
+$("ai-coach-engine-select").addEventListener("change", (/** @type {Event & { target: HTMLSelectElement }} */ event) => {
   writeStorage(COACH_ENGINE_KEY, event.target.value);
   updateCoach();
 });
@@ -2832,8 +3155,8 @@ for (const type of ["loadedmetadata", "timeupdate", "seeked", "emptied"]) {
 }
 $("rename-button").addEventListener("click", startRename);
 $("rename-cancel").addEventListener("click", stopRename);
-$("rename-form").addEventListener("submit", (event) => { void saveRename(event); });
-$("rename-input").addEventListener("keydown", (event) => {
+$("rename-form").addEventListener("submit", (/** @type {SubmitEvent} */ event) => { void saveRename(event); });
+$("rename-input").addEventListener("keydown", (/** @type {KeyboardEvent} */ event) => {
   if (event.key === "Escape") {
     event.preventDefault();
     stopRename();
@@ -2847,10 +3170,10 @@ $("video-attach-trigger").addEventListener("click", () => {
 });
 // The whole card answers a tap, not just its 64 px button: people tap the words under it and
 // the court around it. The button stays the control for keyboards and screen readers.
-$("video-empty").addEventListener("click", (event) => {
+$("video-empty").addEventListener("click", (/** @type {MouseEvent & { target: Element }} */ event) => {
   if (!event.target.closest("button, a, input")) $("video-attach-trigger").click();
 });
-$("video-file").addEventListener("change", (event) => {
+$("video-file").addEventListener("change", (/** @type {FileChoiceEvent} */ event) => {
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
@@ -2865,7 +3188,8 @@ $("video-file").addEventListener("change", (event) => {
   setVideo(URL.createObjectURL(file), true);
 });
 $("session-video").addEventListener("loadedmetadata", () => {
-  if (state.pendingResume?.id === state.session?.id) {
+  // With no game to resume and none open, both sides were undefined, so this compared equal and threw.
+  if (state.pendingResume && state.pendingResume.id === state.session?.id) {
     const video = $("session-video");
     if (state.pendingResume.time < video.duration) video.currentTime = state.pendingResume.time;
     state.pendingResume = null;
@@ -2891,8 +3215,8 @@ window.addEventListener("beforeunload", () => {
   if (state.videoURL) URL.revokeObjectURL(state.videoURL);
 });
 
-document
-  .querySelector('.quality-card a[href="#evidence-title"]')
+/** @type {HTMLElement} */ (document
+  .querySelector('.quality-card a[href="#evidence-title"]'))
   .addEventListener("click", () => {
     $("evidence-title").closest("details").open = true;
   });
@@ -2902,6 +3226,32 @@ document
 const ANALYSIS_STORAGE_KEY = "vantage.analysis.job.v1";
 const CORNER_NAMES = ["near-left", "near-right", "far-right", "far-left"];
 const TERMINAL_ANALYSIS_STATES = new Set(["completed", "failed", "cancelled"]);
+/**
+ * @typedef {object} AnalysisState the video being uploaded and analyzed
+ * @property {boolean} available
+ * @property {boolean} configLoaded
+ * @property {string} configError
+ * @property {number} maxBytes
+ * @property {number} maxDuration seconds
+ * @property {AnalysisJob | null} job
+ * @property {boolean} uploading
+ * @property {string} uploadName
+ * @property {number | null} uploadProgress
+ * @property {XMLHttpRequest | null} xhr the upload's request
+ * @property {number} generation
+ * @property {number | null} pollTimer
+ * @property {number | null} pollingGeneration
+ * @property {boolean} actionBusy
+ * @property {boolean} cancelling
+ * @property {(number[] | null)[]} corners the court's four outer corners as marked, in video pixels
+ * @property {string | null} previewId the job the preview frame belongs to
+ * @property {boolean} previewReady
+ * @property {string} error
+ * @property {boolean} connectionError
+ * @property {boolean} dismissed
+ * @property {boolean} openingResult
+ */
+/** @type {AnalysisState} */
 const analysis = {
   available: false,
   configLoaded: false,
@@ -2927,6 +3277,7 @@ const analysis = {
   openingResult: false,
 };
 
+/** @param {string | null} id */
 function rememberAnalysisJob(id) {
   try {
     if (id) localStorage.setItem(ANALYSIS_STORAGE_KEY, id);
@@ -2935,19 +3286,24 @@ function rememberAnalysisJob(id) {
     /* Jobs still run if browser storage is unavailable. */
   }
 }
+/** @param {AnalysisJob | null} [job] */
 function analysisTerminal(job = analysis.job) {
   return Boolean(job && TERMINAL_ANALYSIS_STATES.has(job.status));
 }
 function invalidateAnalysisRequests() {
   analysis.generation++;
   analysis.pollingGeneration = null;
-  clearTimeout(analysis.pollTimer);
+  clearTimeout(analysis.pollTimer ?? undefined);
 }
-/** "4 GB" or "512 MB", as the server's size_label shows the upload limit. */
+/** "4 GB" or "512 MB", as the server's size_label shows the upload limit. @param {number} bytes */
 function sizeLabel(bytes) {
   const gib = bytes / 1024 ** 3;
   return gib >= 1 ? `${Number(gib.toFixed(1))} GB` : `${Math.floor(bytes / 1024 ** 2)} MB`;
 }
+/**
+ * @param {{ analysis_available: boolean, max_upload_bytes: number, max_duration_s: number, analysis_error?: string }} config
+ *   GET /api/config (coaching_jobs.py's config, with the coach's and AI chat's)
+ */
 function configureAnalysis(config) {
   analysis.configLoaded = true;
   analysis.available = Boolean(config.analysis_available);
@@ -2967,12 +3323,14 @@ function configureAnalysis(config) {
 }
 // A video that failed while uploading or preparing never reached analysis: say so, and keep the
 // steps on Upload, rather than "Analysis could not finish" on step 3.
+/** @param {AnalysisJob | null} [job] */
 function failedBeforeAnalysis(job = analysis.job) {
   return (
     job?.status === "failed" &&
     ["Upload failed", "Preparation failed"].includes(job.stage)
   );
 }
+/** @param {AnalysisJob | null} [job] */
 function analysisStageLabel(job = analysis.job) {
   if (analysis.uploading) return "Uploading video";
   if (analysis.cancelling) return "Cancelling analysis…";
@@ -2990,7 +3348,7 @@ function analysisStageLabel(job = analysis.job) {
       : "Analysis could not finish",
     cancelled: "Analysis cancelled",
   };
-  return labels[job?.status] || "Video analysis";
+  return labels[/** @type {keyof typeof labels} */ (job?.status)] || "Video analysis";
 }
 function renderAnalysis() {
   const job = analysis.job;
@@ -3042,9 +3400,10 @@ function renderAnalysis() {
     $("analysis-progress").removeAttribute("value");
     $("analysis-job-percent").textContent = "";
   }
+  // With no job, `undefined > 0` is false, so the counts are only read from a job.
   const frames =
-    job?.total_frames > 0
-      ? `${Number(job.frames_done || 0).toLocaleString()} / ${Number(job.total_frames).toLocaleString()} frames`
+    /** @type {number} */ (job?.total_frames) > 0
+      ? `${Number(/** @type {AnalysisJob} */ (job).frames_done || 0).toLocaleString()} / ${Number(/** @type {AnalysisJob} */ (job).total_frames).toLocaleString()} frames`
       : "";
   const timeLeft = analysis.uploading ? "" : analysisTimeLeft(job);
   $("analysis-job-detail").textContent = analysis.uploading
@@ -3062,13 +3421,14 @@ function renderAnalysis() {
     : job && !terminal
       ? "You can hide this panel. Processing continues while the local app is running."
       : "Processing stays on this computer. No AI account is needed to analyze a video.";
+  // analysisTerminal() needs a job.
   if (terminal) {
     $("analysis-result-title").textContent = analysisStageLabel();
     $("analysis-result-copy").textContent =
-      job.status === "completed"
+      /** @type {AnalysisJob} */ (job).status === "completed"
         ? "Open the annotated replay, review the measured evidence, and choose your next practice focus."
-        : job.status === "failed"
-          ? job.error ||
+        : /** @type {AnalysisJob} */ (job).status === "failed"
+          ? /** @type {AnalysisJob} */ (job).error ||
             "Try a shorter, fixed-camera recording with a clearly visible court."
           : "This job has stopped. You can choose another video when you’re ready.";
   }
@@ -3116,6 +3476,7 @@ function openAnalysisPanel() {
   if (!$("analysis-dialog").open) $("analysis-dialog").showModal();
   renderAnalysis();
 }
+/** @param {AnalysisJob} job the server's, checked first @param {boolean} [autoOpen] */
 function acceptAnalysisJob(job, autoOpen = true) {
   if (!job || typeof job.id !== "string" || typeof job.status !== "string")
     throw new Error(
@@ -3171,11 +3532,14 @@ function acceptAnalysisJob(job, autoOpen = true) {
 // Time left, from how fast the current step has gone over the last 20 seconds of progress.
 // Detecting is the last long step: the statistics after it take seconds, and the game page draws
 // the overlays over the video itself rather than waiting for them to be rendered into a copy.
+/** @type {{ key: string, samples: [number, number][] }} samples: when, and frames done then */
 const analysisPace = { key: "", samples: [] };
+// Only a job has a stage, so `job` is set wherever a stage is measured.
+/** @param {AnalysisJob | null} job */
 function analysisTimeLeft(job) {
   const stage = job?.stage || "";
-  const measured = /^(detect|render)/i.test(stage) && job.total_frames > 0;
-  const key = measured ? `${job.id}:${stage}` : "";
+  const measured = /^(detect|render)/i.test(stage) && /** @type {AnalysisJob} */ (job).total_frames > 0;
+  const key = measured ? `${/** @type {AnalysisJob} */ (job).id}:${stage}` : "";
   if (key !== analysisPace.key) {
     analysisPace.key = key;
     analysisPace.samples = [];
@@ -3183,7 +3547,7 @@ function analysisTimeLeft(job) {
   if (!measured) return "";
   const now = performance.now();
   const samples = analysisPace.samples;
-  const done = Number(job.frames_done) || 0;
+  const done = Number(/** @type {AnalysisJob} */ (job).frames_done) || 0;
   if (!samples.length || samples[samples.length - 1][1] !== done) samples.push([now, done]);
   while (samples.length > 2 && now - samples[0][0] > 20000) samples.shift();
   const [startTime, startFrames] = samples[0];
@@ -3191,12 +3555,13 @@ function analysisTimeLeft(job) {
   // Wait for a few seconds of steady progress before promising anything.
   if (lastTime - startTime < 4000 || lastFrames <= startFrames) return "";
   const perSecond = (lastFrames - startFrames) / ((lastTime - startTime) / 1000);
-  const seconds = (job.total_frames - done) / perSecond;
+  const seconds = (/** @type {AnalysisJob} */ (job).total_frames - done) / perSecond;
   if (seconds < 50) return "less than a minute left";
   return `about ${Math.round(seconds / 60)} min left`;
 }
+/** @param {number} [delay] milliseconds */
 function scheduleAnalysisPoll(delay = 1200) {
-  clearTimeout(analysis.pollTimer);
+  clearTimeout(analysis.pollTimer ?? undefined);
   analysis.pollTimer = setTimeout(pollAnalysisJob, delay);
 }
 async function pollAnalysisJob() {
@@ -3210,7 +3575,7 @@ async function pollAnalysisJob() {
     acceptAnalysisJob(job);
   } catch (error) {
     if (generation !== analysis.generation || analysis.job?.id !== id) return;
-    if (error.status === 404) {
+    if (/** @type {ApiError} */ (error).status === 404) {
       analysis.job = null;
       analysis.error =
         "This analysis stopped, most likely because Vantage restarted. Finished games are in Your games; upload the video again to analyze it.";
@@ -3242,16 +3607,18 @@ async function restoreAnalysisJob() {
     analysis.uploading
   )
     return;
-  analysis.job = {
+  // A stand-in until the server answers for the job, counts and all.
+  analysis.job = /** @type {AnalysisJob} */ ({
     id,
     name: "Previous video analysis",
     status: "preparing",
     stage: "Reconnecting",
     progress: null,
-  };
+  });
   renderAnalysis();
   await pollAnalysisJob();
 }
+/** @param {File | undefined} file */
 async function uploadAnalysisVideo(file) {
   if (!file || analysis.uploading || (analysis.job && !analysisTerminal()))
     return;
@@ -3284,7 +3651,7 @@ async function uploadAnalysisVideo(file) {
       leaveForSignIn();
       return;
     }
-    const job = await new Promise((resolve, reject) => {
+    const job = await new Promise((/** @type {(job: AnalysisJob) => void} */ resolve, reject) => {
       const xhr = new XMLHttpRequest();
       analysis.xhr = xhr;
       xhr.open("POST", `/api/analysis?name=${encodeURIComponent(file.name)}`);
@@ -3345,7 +3712,7 @@ async function uploadAnalysisVideo(file) {
     if (generation !== analysis.generation) return;
     analysis.uploading = false;
     analysis.xhr = null;
-    analysis.error = error.message || "The video could not be uploaded.";
+    analysis.error = /** @type {Error} */ (error).message || "The video could not be uploaded.";
     renderAnalysis();
   }
 }
@@ -3354,10 +3721,12 @@ async function uploadAnalysisVideo(file) {
 // frame would skew the court. The border is this share of the frame's shorter side, as the server
 // allows (config.py court.corner_margin_fraction) and the iPhone app draws it.
 const CORNER_MARGIN_FRACTION = 0.12;
+/** @param {AnalysisVideo} video */
 function cornerMargin(video) {
   // Rounded down, so every whole-pixel corner allowed here is inside the server's margin too.
   return Math.floor(CORNER_MARGIN_FRACTION * Math.min(video.width, video.height));
 }
+/** @param {number[] | null} point @param {AnalysisVideo} video @returns {point is number[]} */
 function validCorner(point, video) {
   const margin = cornerMargin(video);
   return (
@@ -3370,7 +3739,9 @@ function validCorner(point, video) {
     point[1] < video.height + margin
   );
 }
+/** Whether segment ab crosses segment cd. @param {number[]} a @param {number[]} b @param {number[]} c @param {number[]} d */
 function segmentsCross(a, b, c, d) {
+  /** @param {number[]} p @param {number[]} q @param {number[]} r */
   const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
   const d1 = cross(a, b, c);
   const d2 = cross(a, b, d);
@@ -3381,6 +3752,7 @@ function segmentsCross(a, b, c, d) {
 
 // What's wrong with four placed corners, and which of them it's about (the step pills and the
 // mini court flag those), or null.
+/** @param {(number[] | null)[]} corners @param {AnalysisVideo} video */
 function calibrationProblem(corners, video) {
   if (!corners.every((point) => validCorner(point, video))) return null;
   for (let i = 0; i < 4; i++) {
@@ -3413,20 +3785,20 @@ function renderCalibration() {
   $("calibration-warning").hidden = !issue;
   // A corner caught up in the problem is flagged, not ticked: four green ticks above the red
   // warning said the marking was fine.
-  const cornerState = (idx) => problem?.corners.includes(idx) ? "invalid"
+  const cornerState = (/** @type {number} */ idx) => problem?.corners.includes(idx) ? "invalid"
     : validCorner(analysis.corners[idx], video) ? "done" : idx === next ? "active" : "pending";
   document.querySelectorAll("[data-corner-step]").forEach((pill) => {
     const idx = Number(pill.dataset.cornerStep);
     const stateName = cornerState(idx);
     pill.dataset.state = stateName;
-    pill.querySelector("span").textContent =
+    /** @type {HTMLElement} */ (pill.querySelector("span")).textContent =
       stateName === "invalid" ? "!" : stateName === "done" ? "✓" : String(idx + 1);
   });
   document.querySelectorAll("[data-mini-corner]").forEach((dot) => {
     const idx = Number(dot.dataset.miniCorner);
     const stateName = cornerState(idx);
     dot.dataset.state = stateName;
-    dot.querySelector("text").textContent = stateName === "invalid" ? "!" : String(idx + 1);
+    /** @type {SVGTextElement} */ (dot.querySelector("text")).textContent = stateName === "invalid" ? "!" : String(idx + 1);
   });
   $("calibration-instruction").textContent = issue
     ? "Drag the corners so the outline traces the outer court, or start again with Reset."
@@ -3456,6 +3828,7 @@ function renderCalibration() {
   edge.setAttribute("width", video.width);
   edge.setAttribute("height", video.height);
   edge.setAttribute("class", "calibration-edge");
+  /** @type {SVGElement[]} */
   const nodes = [edge];
   const points = analysis.corners.filter((point) => validCorner(point, video));
   if (points.length > 1) {
@@ -3529,7 +3902,7 @@ async function startVideoAnalysis() {
     if (generation !== analysis.generation) return;
     analysis.actionBusy = false;
     analysis.error =
-      error.message ||
+      /** @type {Error} */ (error).message ||
       "Could not start analysis. Check the four court corners.";
     renderAnalysis();
   }
@@ -3550,7 +3923,7 @@ async function cancelVideoAnalysis() {
   if (!id || analysisTerminal()) return;
   // Before Run analysis there's nothing to show for a cancelled job, so the panel just closes
   // (its close handler forgets the job) instead of opening an "Analysis cancelled" page.
-  const beforeStart = analysis.job.status === "awaiting_calibration";
+  const beforeStart = /** @type {AnalysisJob} */ (analysis.job).status === "awaiting_calibration";
   invalidateAnalysisRequests();
   const generation = analysis.generation;
   analysis.actionBusy = true;
@@ -3571,7 +3944,7 @@ async function cancelVideoAnalysis() {
     analysis.actionBusy = false;
     analysis.cancelling = false;
     analysis.error =
-      error.message ||
+      /** @type {Error} */ (error).message ||
       "Could not cancel this job. Reconnect to check its status.";
     analysis.connectionError = true;
     renderAnalysis();
@@ -3601,7 +3974,7 @@ async function openCompletedAnalysis() {
     );
     $("main").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    analysis.error = error.message || "Could not open the coaching results.";
+    analysis.error = /** @type {Error} */ (error).message || "Could not open the coaching results.";
   } finally {
     analysis.openingResult = false;
     renderAnalysis();
@@ -3634,19 +4007,19 @@ $("analysis-dialog").addEventListener("close", () => {
 $("analysis-choose-file").addEventListener("click", () =>
   $("analysis-file").click(),
 );
-$("analysis-file").addEventListener("change", (event) => {
+$("analysis-file").addEventListener("change", (/** @type {FileChoiceEvent} */ event) => {
   const file = event.target.files[0];
   event.target.value = "";
   void uploadAnalysisVideo(file);
 });
-$("analysis-drop-zone").addEventListener("dragover", (event) => {
+$("analysis-drop-zone").addEventListener("dragover", (/** @type {DragEvent & { currentTarget: HTMLElement }} */ event) => {
   event.preventDefault();
   event.currentTarget.classList.add("drag-over");
 });
-$("analysis-drop-zone").addEventListener("dragleave", (event) =>
+$("analysis-drop-zone").addEventListener("dragleave", (/** @type {DragEvent & { currentTarget: HTMLElement }} */ event) =>
   event.currentTarget.classList.remove("drag-over"),
 );
-$("analysis-drop-zone").addEventListener("drop", (event) => {
+$("analysis-drop-zone").addEventListener("drop", (/** @type {DragEvent & { currentTarget: HTMLElement, dataTransfer: DataTransfer }} */ event) => {
   event.preventDefault();
   event.currentTarget.classList.remove("drag-over");
   if (event.dataTransfer.files.length !== 1) {
@@ -3672,16 +4045,19 @@ $("analysis-preview").addEventListener("error", () => {
 // Corners: press to place the next one, or on a placed one to pick it up, then drag to adjust.
 // While the pointer is down, a loupe magnifies the frame around it, so a finger on a phone can
 // still put a corner exactly on the line's end.
+/** @type {{ index: number, pointer: number | null }} the corner being dragged, and by which pointer */
 const calibrationDrag = { index: -1, pointer: null };
 // The video pixel under the pointer; `rect` is the whole frame, border included.
+/** @param {PointerEvent} event @param {DOMRect} rect @param {AnalysisVideo} video */
 function calibrationPoint(event, rect, video) {
   const margin = cornerMargin(video);
-  const clamp = (value, max) => Math.max(-margin, Math.min(max + margin - 1, Math.round(value)));
+  const clamp = (/** @type {number} */ value, /** @type {number} */ max) => Math.max(-margin, Math.min(max + margin - 1, Math.round(value)));
   return [
     clamp(((event.clientX - rect.left) / rect.width) * (video.width + 2 * margin) - margin, video.width),
     clamp(((event.clientY - rect.top) / rect.height) * (video.height + 2 * margin) - margin, video.height),
   ];
 }
+/** @param {number[]} point @param {DOMRect} rect @param {AnalysisVideo} video */
 function showCalibrationLoupe(point, rect, video) {
   const loupe = $("calibration-loupe");
   const preview = $("analysis-preview");
@@ -3725,7 +4101,7 @@ function endCalibrationDrag() {
   $("calibration-overlay").classList.remove("is-dragging");
   writeCornerInputs();
 }
-$("calibration-overlay").addEventListener("pointerdown", (event) => {
+$("calibration-overlay").addEventListener("pointerdown", (/** @type {PointerEvent & { currentTarget: SVGSVGElement }} */ event) => {
   if (
     !analysis.previewReady ||
     analysis.actionBusy ||
@@ -3757,16 +4133,17 @@ $("calibration-overlay").addEventListener("pointerdown", (event) => {
   calibrationDrag.pointer = event.pointerId;
   overlay.classList.add("is-dragging");
   renderCalibration();
-  showCalibrationLoupe(analysis.corners[index], rect, video);
+  // A corner just placed or picked up.
+  showCalibrationLoupe(/** @type {number[]} */ (analysis.corners[index]), rect, video);
 });
-$("calibration-overlay").addEventListener("pointermove", (event) => {
+$("calibration-overlay").addEventListener("pointermove", (/** @type {PointerEvent & { currentTarget: SVGSVGElement }} */ event) => {
   if (calibrationDrag.index === -1 || event.pointerId !== calibrationDrag.pointer) return;
   const video = analysis.job?.video;
   if (!video) return endCalibrationDrag();
   const rect = event.currentTarget.getBoundingClientRect();
   analysis.corners[calibrationDrag.index] = calibrationPoint(event, rect, video);
   renderCalibration();
-  showCalibrationLoupe(analysis.corners[calibrationDrag.index], rect, video);
+  showCalibrationLoupe(/** @type {number[]} */ (analysis.corners[calibrationDrag.index]), rect, video);
 });
 for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
   $("calibration-overlay").addEventListener(type, endCalibrationDrag);
@@ -3792,11 +4169,12 @@ $("calibration-reset").addEventListener("click", () => {
   analysis.corners = [null, null, null, null];
   writeCornerInputs();
 });
+/** @type {number | null} */
 let previewSeekTimer = null;
-$("calibration-frame-time").addEventListener("input", (event) => {
+$("calibration-frame-time").addEventListener("input", (/** @type {Event & { target: HTMLInputElement }} */ event) => {
   const seconds = Number(event.target.value) || 0;
   $("calibration-frame-label").textContent = time(seconds);
-  clearTimeout(previewSeekTimer);
+  clearTimeout(previewSeekTimer ?? undefined);
   previewSeekTimer = setTimeout(() => {
     const job = analysis.job;
     if (job?.status !== "awaiting_calibration") return;
@@ -3854,15 +4232,15 @@ $("analysis-retry").addEventListener("click", async () => {
   renderAnalysis();
 });
 
-$("auth-form").addEventListener("submit", (event) => { void submitAuth(event); });
+$("auth-form").addEventListener("submit", (/** @type {SubmitEvent} */ event) => { void submitAuth(event); });
 $("auth-retry").addEventListener("click", () => window.location.reload());
 $("auth-forgot").addEventListener("click", () => {
   const help = $("auth-forgot-help");
   help.hidden = !help.hidden;
   $("auth-forgot").setAttribute("aria-expanded", String(!help.hidden));
 });
-$("profile-form").addEventListener("submit", (event) => { void saveProfile(event); });
-$("password-form").addEventListener("submit", (event) => { void changePassword(event); });
+$("profile-form").addEventListener("submit", (/** @type {SubmitEvent} */ event) => { void saveProfile(event); });
+$("password-form").addEventListener("submit", (/** @type {SubmitEvent} */ event) => { void changePassword(event); });
 $("sign-out-button").addEventListener("click", () => { void signOut(); });
 // Appearance: System (follow this computer), Light or Dark, saved on this browser by theme.js.
 function syncAppearance() {
@@ -3871,16 +4249,16 @@ function syncAppearance() {
     button.setAttribute("aria-pressed", String(button.dataset.themeChoice === choice));
   }
 }
-$("appearance").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-theme-choice]");
+$("appearance").addEventListener("click", (/** @type {MouseEvent & { target: Element }} */ event) => {
+  const button = /** @type {HTMLElement | null} */ (event.target.closest("[data-theme-choice]"));
   if (!button || !window.vantageTheme) return;
-  window.vantageTheme.set(button.dataset.themeChoice);
+  window.vantageTheme.set(/** @type {string} */ (button.dataset.themeChoice));
   syncAppearance();
 });
 syncAppearance();
 document.querySelectorAll("[data-reveal]").forEach((button) => {
   button.addEventListener("click", () => {
-    const input = $(button.dataset.reveal);
+    const input = $(/** @type {string} */ (button.dataset.reveal));
     const show = input.type === "password";
     input.type = show ? "text" : "password";
     button.textContent = show ? "Hide" : "Show";
@@ -3889,7 +4267,7 @@ document.querySelectorAll("[data-reveal]").forEach((button) => {
 });
 for (const form of ["auth-form", "profile-form", "password-form"]) {
   // Typing in a field clears its message; the next submit checks it again.
-  $(form).addEventListener("input", (event) => {
+  $(form).addEventListener("input", (/** @type {Event & { target: HTMLElement }} */ event) => {
     const error = $(`${event.target.id}-error`);
     if (error) {
       error.hidden = true;
@@ -3907,7 +4285,7 @@ async function initialize() {
     account.status = await api("/api/account");
   } catch (error) {
     account.status = null;
-    showAuth(error.message || "Couldn't reach Vantage. Check that it's running, then try again.",
+    showAuth(/** @type {Error} */ (error).message || "Couldn't reach Vantage. Check that it's running, then try again.",
       { unavailable: true });
     return;
   }

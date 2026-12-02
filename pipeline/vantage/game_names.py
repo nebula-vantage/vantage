@@ -11,7 +11,8 @@ spaces) read as spaces. The iPhone app names games the same way (VantageKit's Ga
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from pathlib import Path
 
 MAX_LENGTH = 120
 
@@ -80,12 +81,15 @@ def _recorded_at(stem: str) -> datetime | None:
             return None
         hour = hour % 12 + (12 if half.lower() == "p" else 0)
     try:
-        when = datetime(int(year), int(month), int(day), hour, int(minute), int(second))
+        # The local wall-clock time the name shows; file names carry no time zone.
+        when = datetime(  # noqa: DTZ001
+            int(year), int(month), int(day), hour, int(minute), int(second)
+        )
     except ValueError:
         return None
     if stem[:4].lower() == "pxl_":
         # Pixel phones name videos by the UTC time; the name is about the local one.
-        when = when.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+        when = when.replace(tzinfo=UTC).astimezone().replace(tzinfo=None)
     return when
 
 
@@ -104,7 +108,7 @@ _APPLE_DATE = re.compile(r"com\.apple\.quicktime\.creationdate\s*:\s*(\S+)")
 _CREATION_TIME = re.compile(r"^\s*creation_time\s*:\s*(\S+)", re.MULTILINE)
 
 
-def recorded_time(video) -> datetime | None:
+def recorded_time(video: str | Path) -> datetime | None:
     """When a video was recorded, as the local wall-clock time, from its metadata; None when it
     doesn't say (or says something implausible, as the 1904/1970 zeros some exporters write)."""
     import subprocess
@@ -136,7 +140,7 @@ def recorded_time(video) -> datetime | None:
         utc = _CREATION_TIME.search(text)
         if utc:
             try:
-                found = datetime.fromisoformat(utc.group(1).replace("Z", "+00:00"))
+                found = datetime.fromisoformat(utc.group(1))
                 found = found.astimezone().replace(tzinfo=None) if found.tzinfo else found
             except ValueError:
                 found = None

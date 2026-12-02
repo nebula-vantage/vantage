@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/nebula-vantage/vantage/security/advisories/new
+    about: Report security problems privately, not as public issues.
+  - name: Setup and usage help
+    url: https://github.com/nebula-vantage/vantage/blob/main/SUPPORT.md
+    about: Guides for the desktop app, the iPhone app, model training and the services.

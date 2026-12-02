@@ -6,7 +6,7 @@ import VantageKit
 /// `overlay` gets a `CourtGeometry` to place marks by court position (landing dots).
 struct CourtDiagram<Overlay: View>: View {
     let court: CourtDimensions
-    var heat: CourtHeat? = nil
+    var heat: CourtHeat?
     /// Room drawn behind each baseline: more where people stand back there (Where players stood).
     var endMarginM = CourtGeometry.marginM
     @ViewBuilder var overlay: (CourtGeometry) -> Overlay

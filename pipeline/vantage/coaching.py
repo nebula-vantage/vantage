@@ -8,6 +8,7 @@ analysis engine's uncertainty; practice suggestions are exercises, not diagnoses
 import hashlib
 import json
 import math
+from typing import Any
 
 from vantage.config import is_coco_model
 
@@ -149,8 +150,8 @@ def validate_stats(stats):
 
     rallies = []
     rally_ids = set()
-    for raw in _array(stats.get("rallies", []), "rallies"):
-        raw = _object(raw, "rally")
+    for item in _array(stats.get("rallies", []), "rallies"):
+        raw = _object(item, "rally")
         identity = _number(raw.get("id"), "rally.id", integer=True, minimum=1, maximum=1_000_000)
         if identity in rally_ids:
             raise ValueError("Rally IDs must be unique.")
@@ -196,8 +197,8 @@ def validate_stats(stats):
             rallies[-1].pop("crossing_times_s")
     rallies.sort(key=lambda item: (item["start_s"], item["id"]))
     crossings = []
-    for raw in _array(stats.get("crossing_events", []), "crossing_events"):
-        raw = _object(raw, "crossing")
+    for item in _array(stats.get("crossing_events", []), "crossing_events"):
+        raw = _object(item, "crossing")
         crossings.append(
             {
                 "frame_index": frame(raw.get("frame_index"), "crossing.frame_index"),
@@ -206,8 +207,8 @@ def validate_stats(stats):
         )
     bounces = []
     seen_frames = set()
-    for raw in _array(stats.get("in_out_calls", []), "in_out_calls"):
-        raw = _object(raw, "bounce")
+    for item in _array(stats.get("in_out_calls", []), "in_out_calls"):
+        raw = _object(item, "bounce")
         index = frame(raw.get("frame_index"), "bounce.frame_index")
         if index in seen_frames:
             raise ValueError("Bounce evidence must have unique frame indices.")
@@ -359,7 +360,8 @@ def build_report(stats, focus="consistency"):
             "detail": "Court-plane projection; not true airborne ball speed.",
         },
     ]
-    moments, insights = [], []
+    moments: list[dict[str, Any]] = []
+    insights: list[dict[str, Any]] = []
     coverage_insight = {
         "id": "coverage",
         "title": "Start with clearer ball evidence"
@@ -647,11 +649,10 @@ def local_answer(report, message, history=None):
     elif any(
         word in query for word in ("drill", "practi", "train", "plan", "improv", "next", "work on")
     ):
-        parts = []
-        for drill in report["drills"]:
-            parts.append(
-                f"{drill['title']} ({drill['minutes']} min): {' '.join(drill['steps'])} Target: {drill['target']}"
-            )
+        parts = [
+            f"{drill['title']} ({drill['minutes']} min): {' '.join(drill['steps'])} Target: {drill['target']}"
+            for drill in report["drills"]
+        ]
         answer = "\n\n".join(parts)
         evidence = [item["id"] for item in report["insights"]]
     elif any(

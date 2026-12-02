@@ -18,7 +18,7 @@ class CoachingUploadAPITests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.job_id = "b" * 32
-        self.job = {
+        self.job: dict[str, object] = {
             "id": self.job_id,
             "name": "Court practice.mov",
             "status": "preparing",
@@ -37,7 +37,7 @@ class CoachingUploadAPITests(unittest.TestCase):
         self.jobs.get.side_effect = lambda identity: (
             dict(self.job) if identity == self.job_id else None
         )
-        self.received = []
+        self.received: list[tuple[str, bytes, int]] = []
 
         def receive(name, stream, length):
             self.received.append((name, stream.read(length), length))
