@@ -47,6 +47,9 @@ final class GameNameTests: XCTestCase {
             "IMG_4021.MOV", "clip__.mov", "_video.mp4", "clipboard.mp4", "Clipper Cup.mp4", "C0042 finals.mp4",
             "Video of the final.mov", "no-suffix", "Mixed   doubles__semis.webm", "tuesday-league-final.mov",
             "Finals - game 2.mp4", "2026-05-01-doubles.mp4", "round_01.mp4", "Video\tof the final.mov",
+            // Cut to 120 characters, these lose their only spaces, which kept their dashes.
+            String(repeating: "league-night-", count: 12) + "final round.mp4",
+            "a-b " + String(repeating: "x", count: 130) + ".mp4",
         ] {
             let made = name(fileName)
             XCTAssertEqual(name(made), made, fileName)

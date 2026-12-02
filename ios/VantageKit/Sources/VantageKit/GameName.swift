@@ -21,27 +21,39 @@ public enum GameName {
         if let dot = base.lastIndex(of: "."), base.drop(while: { $0 == "." }).contains(".") {
             stem = String(base[..<dot])
         }
-        // A tab or a run of spaces reads as one space.
-        stem = stem.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // A saved game's name is read again later (the web app's games list does), so it's read
+        // until reading changes nothing: "clip_" shows as "Clip", which reads as a camera's name,
+        // and cutting a long name to maxLength can drop the only space that kept its dashes.
+        var name = shownName(stem)
+        for _ in 0..<maxLength {
+            guard let current = name else { break }
+            let again = shownName(current)
+            if again == current {
+                return current
+            }
+            name = again
+        }
+        let spaced = stem.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return timeName(fileNameTimestamp(spaced, calendar: calendar) ?? recordedAt ?? analyzedAt, calendar: calendar)
+    }
+
+    /// How a name reads once shown, or nil when a camera or a tool made it (the web app's
+    /// game_names.py reads names the same way).
+    static func shownName(_ text: String) -> String? {
+        let stem = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")  // A tab or a run of spaces is one space.
         if readsAsCameraName(stem) {
-            return timeName(fileNameTimestamp(stem, calendar: calendar) ?? recordedAt ?? analyzedAt, calendar: calendar)
+            return nil
         }
         var words = stem.replacingOccurrences(of: "_", with: " ")
         if !words.trimmingCharacters(in: .whitespaces).contains(" ") {
             words = words.replacingOccurrences(of: "-", with: " ")
         }
         var name = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard let first = name.first else { return timeName(analyzedAt, calendar: calendar) }
+        guard let first = name.first else { return nil }
         if name == name.lowercased() {
             name = first.uppercased() + name.dropFirst()
         }
-        name = String(name.prefix(maxLength)).trimmingCharacters(in: .whitespaces)
-        // A name that would read as a camera's ("clip_" shown as "Clip") is named by the day and
-        // time, as the web app's game_names.py does, so both name a video the same way.
-        if readsAsCameraName(name) {
-            return timeName(fileNameTimestamp(stem, calendar: calendar) ?? recordedAt ?? analyzedAt, calendar: calendar)
-        }
-        return name
+        return String(name.prefix(maxLength)).trimmingCharacters(in: .whitespaces)
     }
 
     /// Whether a name, as written or as shown, is one a camera or a tool made rather than a title.

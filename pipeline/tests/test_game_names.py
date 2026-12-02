@@ -191,6 +191,9 @@ class GameNameTests(unittest.TestCase):
             "indoor_doubles_fwuks_0500_long_mid_baseline.mp4",
             "A" * 200 + ".mp4",
             "Video\tof the final.mov",
+            # Cut to 120 characters, this loses its only spaces, which kept its dashes.
+            "league-night-" * 12 + "final round.mp4",
+            "a-b " + "x" * 130 + ".mp4",
         ):
             made = game_name(filename, SATURDAY_EVENING)
             with self.subTest(filename):
