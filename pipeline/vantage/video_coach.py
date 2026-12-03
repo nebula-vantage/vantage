@@ -19,8 +19,9 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from vantage import coach_engines, coach_evidence
 from vantage.coach_engines import EngineCancelled, EngineError, EngineRequest, Image
@@ -259,24 +260,35 @@ def _enum(value, allowed, default):
 
 
 def _ids(value, allowed):
-    result = []
+    result: list[str] = []
     for item in value if isinstance(value, list) else []:
         if isinstance(item, str) and item.strip() in allowed and item.strip() not in result:
             result.append(item.strip())
     return result[:4]
 
 
+def _finite_number(value: object) -> float | None:
+    """A JSON number as a finite float, else None. JSON allows integers of any length, and one
+    too large for a float (10**400) is refused here rather than raising OverflowError."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _times(value, duration):
-    result = []
+    result: list[float] = []
     for item in value if isinstance(value, list) else []:
+        number = _finite_number(item)
         if (
-            not isinstance(item, bool)
-            and isinstance(item, (int, float))
-            and math.isfinite(item)
-            and 0 <= item <= duration
-            and all(abs(item - t) >= 0.05 for t in result)
+            number is not None
+            and 0 <= number <= duration
+            and all(abs(number - t) >= 0.05 for t in result)
         ):
-            result.append(round(float(item), 2))
+            result.append(round(number, 2))
     return result[:4]
 
 
@@ -292,7 +304,7 @@ def sanitize_analysis(raw, evidence, player=None) -> dict:
     }
     if not analysis["headline"] and not analysis["summary"]:
         raise EngineError(EMPTY)
-    players = []
+    players: list[dict[str, Any]] = []
     for item in _items(raw.get("players")):
         label = _text(item.get("label"), 120, line=True)
         if label and len(players) < 4:
@@ -305,7 +317,7 @@ def sanitize_analysis(raw, evidence, player=None) -> dict:
                     "is_user": player is not None and item.get("is_user") is True,
                 }
             )
-    strengths = []
+    strengths: list[dict[str, Any]] = []
     for item in _items(raw.get("strengths")):
         title = _text(item.get("title"), 120, line=True)
         if title and len(strengths) < 4:
@@ -317,7 +329,7 @@ def sanitize_analysis(raw, evidence, player=None) -> dict:
                     "time_s": _times(item.get("time_s"), duration),
                 }
             )
-    improvements = []
+    improvements: list[dict[str, Any]] = []
     for item in _items(raw.get("improvements")):
         title = _text(item.get("title"), 120, line=True)
         if title and len(improvements) < 5:
@@ -338,11 +350,18 @@ def sanitize_analysis(raw, evidence, player=None) -> dict:
                     "time_s": _times(item.get("time_s"), duration),
                 }
             )
-    notes, noted = [], set()
+    notes: list[dict[str, str]] = []
+    noted: set[str] = set()
     for item in _items(raw.get("moment_notes")):
         identity = item.get("moment_id").strip() if isinstance(item.get("moment_id"), str) else None
         note = _text(item.get("note"), 700)
-        if identity in allowed and identity not in noted and note and len(notes) < 14:
+        if (
+            identity is not None
+            and identity in allowed
+            and identity not in noted
+            and note
+            and len(notes) < 14
+        ):
             noted.add(identity)
             notes.append({"moment_id": identity, "note": note})
     return {
@@ -363,8 +382,9 @@ def sanitize_chat(raw, moment_ids, duration) -> dict:
     answer = _text(raw.get("answer"), 4000)
     if not answer:
         raise EngineError(EMPTY)
-    follow_ups = []
-    for item in raw.get("follow_ups") if isinstance(raw.get("follow_ups"), list) else []:
+    follow_ups: list[str] = []
+    suggested = raw.get("follow_ups")
+    for item in suggested if isinstance(suggested, list) else []:
         question = _text(item, 120, line=True)
         if question and question not in follow_ups and len(follow_ups) < 3:
             follow_ups.append(question)
@@ -407,9 +427,10 @@ def _engine_id(value):
 def _at(value):
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    number = _finite_number(value)
+    if number is None:
         raise ValueError("Choose a valid video time.")
-    return float(value)
+    return number
 
 
 def _session_data(evidence, stats):
@@ -494,7 +515,7 @@ def analysis_request(run_dir: Path, evidence, stats, player=None) -> EngineReque
 def _chat_moments(moments, review):
     """Up to six stills: moments the review's improvements cite, then spread over the game."""
     by_id = {m["id"]: m for m in moments}
-    chosen = []
+    chosen: list[dict[str, Any]] = []
     for item in (review or {}).get("improvements", []):
         for identity in item.get("moment_ids", []) if isinstance(item, dict) else []:
             if (
@@ -554,7 +575,7 @@ def chat_request(
 
 def mentioned_times(message, duration, at_s=None):
     """Up to two m:ss(.s) times named in a question, inside the video and ≥1 s from at_s and each other."""
-    found = []
+    found: list[float] = []
     for match in TIME_MENTION.finditer(message):
         value = int(match[1]) * 60 + int(match[2]) + (int(match[3]) / 10 if match[3] else 0)
         taken = found + ([at_s] if at_s is not None else [])
@@ -676,7 +697,7 @@ class CoachService:
         self._jobs: dict[str, _Job] = {}
         self._chats: set[threading.Event] = set()
         self._lock = threading.RLock()
-        self._tasks = queue.Queue()
+        self._tasks: queue.Queue[_Job | None] = queue.Queue()  # None stops the worker
         self._closed = False
         self._worker = threading.Thread(target=self._work, name="vantage-coach", daemon=True)
         self._worker.start()
@@ -902,7 +923,7 @@ class CoachService:
                 job.state, job.stage = "preparing", "Getting your game ready"
             try:
                 self._analyze(job)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - _fail logs unexpected errors
                 self._fail(job, exc)
 
     def _analyze(self, job):
@@ -928,7 +949,7 @@ class CoachService:
                 job.run_dir,
                 {
                     "prompt_version": PROMPT_VERSION,
-                    "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
                     "engine": job.engine.id,
                     "engine_label": job.engine.label,
                     "model": job.engine.model,
@@ -948,7 +969,7 @@ class CoachService:
             message = FAILED
             if not isinstance(exc, EngineCancelled) and not job.cancel.is_set():
                 # Details stay in the local server log, never in the browser.
-                LOGGER.exception("AI coach analysis failed")
+                LOGGER.error("AI coach analysis failed", exc_info=exc)
         with self._lock:
             if job.state not in RUNNING:
                 return  # Already cancelled.

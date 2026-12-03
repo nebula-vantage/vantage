@@ -17,11 +17,11 @@ PREPARED_NAME = "prepared.mp4"
 PREPARATION_TIMEOUT_S = 30 * 60
 
 
-def needs_preparation(path):
+def needs_preparation(path: str | Path) -> bool:
     return Path(path).suffix.lower() != ".mp4"
 
 
-def prepare_video(source, output_dir):
+def prepare_video(source: str | Path, output_dir: str | Path) -> Path:
     """Return a CFR H.264 copy of source in output_dir, reusing it while source is unchanged."""
     import cv2
     from imageio_ffmpeg import get_ffmpeg_exe

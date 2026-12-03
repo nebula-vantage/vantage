@@ -2,9 +2,11 @@
 
 import math
 from dataclasses import asdict
+from typing import Any
 
 import numpy as np
 
+from vantage.config import is_coco_model
 from vantage.records import Rally
 
 
@@ -24,7 +26,7 @@ def _valid_pair(a, b, config):
 
 def speed_series(samples, config):
     """Use adjacent observed frames only; return filtered speed and valid duration."""
-    speeds = [None] * len(samples)
+    speeds: list[float | None] = [None] * len(samples)
     durations = [0.0] * len(samples)
     for i in range(1, len(samples)):
         a, b = samples[i - 1 : i + 1]
@@ -40,10 +42,11 @@ def speed_series(samples, config):
         neighbours = [speed]
         for direction in (-1, 1):
             j = i + direction
-            while 0 <= j < len(samples) and speeds[j] is not None:
-                if abs(samples[j].time_s - samples[i].time_s) > half_window:
+            while 0 <= j < len(samples):
+                neighbour = speeds[j]
+                if neighbour is None or abs(samples[j].time_s - samples[i].time_s) > half_window:
                     break
-                neighbours.append(speeds[j])
+                neighbours.append(neighbour)
                 j += direction
         filtered[i] = float(np.median(neighbours))
     return filtered, durations
@@ -125,10 +128,10 @@ def segment_rallies(records, samples, crossings, speeds, config):
             )
             group["end"] = record.time_s
     for event in crossings:
-        group = groups.get(frame_groups[event["frame_index"]])
-        if group is not None:
-            group["crossings"].append(event["time_s"])
-    rallies = []
+        crossed = groups.get(frame_groups[event["frame_index"]])
+        if crossed is not None:
+            crossed["crossings"].append(event["time_s"])
+    rallies: list[Rally] = []
     for group in groups.values():
         if group["crossings"]:
             rallies.append(
@@ -139,7 +142,7 @@ def segment_rallies(records, samples, crossings, speeds, config):
 
 def tracking_summary(records, fps):
     """Observation coverage and per-track visibility, not player identities."""
-    players = {}
+    players: dict[int, dict[str, Any]] = {}
     ball_ids = set()
     player_frames = 0
     longest_run = run = 0
@@ -257,7 +260,9 @@ def aggregate(records, samples, bounces, fps, width, height, config):
         "Speed is a court-plane projection, not true airborne ball speed.",
         "Bounce calls and net-crossing shot counts are heuristic estimates.",
         "Rallies are grouped by ball inactivity/loss, not official scoring rules.",
-        "Ball track IDs change after prolonged loss; COCO may miss pickleballs and paddles.",
+        "Ball track IDs change after prolonged loss; COCO may miss pickleballs and paddles."
+        if is_coco_model(config["model"])
+        else "Ball track IDs change after prolonged loss.",
     ]
     if coverage < config["stats"]["low_coverage_fraction"]:
         warnings.append(

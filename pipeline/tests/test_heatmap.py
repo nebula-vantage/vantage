@@ -60,7 +60,7 @@ class HeatmapTests(unittest.TestCase):
             meta = render_landing_heatmap(path, [], 0, self.cfg)
             self.assertEqual(meta["included_candidates"], 0)
             image = cv2.imread(str(path))
-            self.assertIsNotNone(image)
+            assert image is not None
             self.assertGreater(image.shape[0], 1000)
 
     def test_counts_and_margin_edges_match_image_metadata(self):

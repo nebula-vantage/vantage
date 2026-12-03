@@ -82,7 +82,7 @@ class DatasetTests(unittest.TestCase):
             samples = video_samples(folder, {"holdout-clip"}, 0.5)
             self.assertEqual({s[2] for s in samples}, {"labels/train-clip"})
             self.assertEqual(len(samples), 24)
-            by_block = {}
+            by_block: dict[int, set[str]] = {}
             for split, _key, _source, _video, frame, _ball in samples:
                 by_block.setdefault(int(frame / 30 // 2), set()).add(split)
             self.assertTrue(

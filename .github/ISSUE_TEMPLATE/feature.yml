@@ -1,0 +1,31 @@
+name: Feature request
+type: Feature
+description: Propose a change for players or developers.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe who has the problem and where the current workflow falls short.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful change look like?
+      description: Give an example a reviewer could check.
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: When does the team need this work?
+      options:
+        - Needs triage
+        - High — required for the current milestone
+        - Medium — planned after current commitments
+        - Low — can wait
+    validations:
+      required: true

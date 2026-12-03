@@ -7,15 +7,26 @@ import UIKit
 import VantageKit
 
 /// Persists analysis runs under `Documents/Runs/<id>/`. A folder only counts as a run
-/// once `run.json` is written. Durable analysis-job markers preserve interrupted inputs.
+/// once `run.json` is written. A job marker keeps an unfinished video available for recovery.
 @MainActor @Observable
 final class RunStore {
     private(set) var runs: [AnalysisRun] = []
+    private(set) var unfinished: [AnalysisJob] = []
     var notice: String?
     /// The last `reload()` found games it couldn't read, as before the first unlock after a
     /// restart, when iOS can launch the app; reloading once they're readable lists them.
     private(set) var hadUnreadableRuns = false
     private var statsByRun: [UUID: GameStats] = [:]
+    /// The court corners marked for each game (`calibration.json`), from which its stats are measured.
+    private var courtByRun: [UUID: CourtCalibration] = [:]
+    /// Where players stood in each measured game (`positions.json`).
+    private var positionsByRun: [UUID: CourtPositions] = [:]
+    /// Games being measured from their court and detections right now.
+    private(set) var measuring: Set<UUID> = []
+    /// Games whose corners changed while they were being measured: measured again after.
+    private var measureAgain: Set<UUID> = []
+    /// The measurements writing into game folders right now, so deleting a game can stop them first.
+    @ObservationIgnored private var statsWriters: [UUID: Task<(GameStats, CourtPositions), Error>] = [:]
     let root: URL
 
     private static let log = Logger(subsystem: "Vantage", category: "RunStore")
@@ -26,8 +37,8 @@ final class RunStore {
         reload()
     }
 
-    /// Lists completed runs. Incomplete folders with durable job markers are retained for recovery;
-    /// only abandoned legacy imports without an intent/completion marker are cleaned up.
+    /// Lists the runs on disk and removes interrupted ones, so not during an import, whose folder has
+    /// no `run.json` until it finishes.
     func reload() {
         notice = nil
         hadUnreadableRuns = false
@@ -43,6 +54,8 @@ final class RunStore {
             return
         }
         var loaded: [AnalysisRun] = []
+        var recoverable: [AnalysisJob] = []
+        var removedInterrupted = false
         for folder in folders {
             guard let folderID = UUID(uuidString: folder.lastPathComponent),
                   let values = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
@@ -63,28 +76,20 @@ final class RunStore {
                 }
                 loaded.append(run)
             } catch CocoaError.fileReadNoSuchFile where !hasCompletionMarker {
-                // A checkpointed job is not an abandoned folder. An unreadable intent marker
-                // must also preserve the source (e.g. before first unlock after reboot).
-                do {
-                    _ = try FileManager.default.attributesOfItem(
-                        atPath: folder.appending(path: AnalysisJob.fileName).path)
-                    continue
-                } catch CocoaError.fileReadNoSuchFile {
-                    // Older builds had no durable marker. Keep a saved source video and
-                    // migrate it to a manually resumable job rather than deleting it.
-                    do {
-                        if try recoverLegacyInput(in: folder, id: folderID) { continue }
-                    } catch {
+                // Keep a job even if its marker is unreadable; the original may only live here.
+                let jobURL = folder.appending(path: AnalysisJob.fileName)
+                if FileManager.default.fileExists(atPath: jobURL.path) {
+                    if let job = try? AnalysisJob.load(in: folder) {
+                        recoverable.append(job)
+                    } else {
+                        notice = "An unfinished analysis could not be read. Its video was kept."
                         hadUnreadableRuns = true
-                        notice = "An interrupted import could not be recovered automatically. Its files have been kept."
-                        continue
                     }
-                } catch {
-                    hadUnreadableRuns = true
                     continue
                 }
                 do {
                     try FileManager.default.removeItem(at: folder)
+                    removedInterrupted = true
                 } catch {
                     Self.log.error("Could not remove incomplete run: \(String(describing: error), privacy: .public)")
                 }
@@ -95,29 +100,20 @@ final class RunStore {
                 Self.log.error("Unreadable run \(folderID.uuidString, privacy: .public): \(String(describing: error), privacy: .public)")
             }
         }
-        runs = loaded.sorted { $0.createdAt > $1.createdAt }
-        statsByRun = [:]
-        for run in loaded { statsByRun[run.id] = loadStats(for: run.id) }
-    }
-
-    private func recoverLegacyInput(in folder: URL, id: UUID) throws -> Bool {
-        let files = try FileManager.default.contentsOfDirectory(at: folder,
-            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        let videos = try files.filter { url in
-            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            return values.isRegularFile == true && values.isSymbolicLink != true
-                && url.lastPathComponent.hasPrefix("video.")
-                && ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased())
+        // Otherwise the video imported before Vantage closed would just be gone, without a word.
+        if removedInterrupted && notice == nil {
+            notice = "An analysis was interrupted when Vantage closed. Analyze the video again."
         }
-        guard videos.count <= 1 else { throw AnalysisError.message("Multiple legacy input videos.") }
-        guard let video = videos.first else { return false }
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                                             ofItemAtPath: video.path)
-        var recovered = AnalysisJob(id: id, sourceName: "Recovered video", videoFileName: video.lastPathComponent,
-                                    state: .paused, message: "Recovered an interrupted import. Resume will reanalyze the saved video.")
-        recovered.autoResume = false
-        try recovered.save(in: folder)
-        return true
+        runs = loaded.sorted { $0.createdAt > $1.createdAt }
+        unfinished = recoverable.sorted { $0.createdAt > $1.createdAt }
+        statsByRun = [:]
+        courtByRun = [:]
+        positionsByRun = [:]
+        for run in loaded {
+            statsByRun[run.id] = loadStats(for: run.id)
+            courtByRun[run.id] = Self.loadCourt(in: folder(for: run.id))
+            positionsByRun[run.id] = Self.loadPositions(in: folder(for: run.id))
+        }
     }
 
     nonisolated func folder(for id: UUID) -> URL {
@@ -130,44 +126,131 @@ final class RunStore {
     func thumbnailURL(for run: AnalysisRun) -> URL {
         folder(for: run.id).appending(path: AnalysisRun.thumbnailFileName)
     }
+    /// The video's overlay, saved when the analysis finished (`PlaybackTrack`); games analyzed
+    /// before that get it the first time they're opened.
+    func playbackURL(for run: AnalysisRun) -> URL {
+        folder(for: run.id).appending(path: PlaybackTrack.fileName)
+    }
 
     /// Stats the engine wrote after analysis; nil until it has (or if the file is unreadable).
     func stats(for run: AnalysisRun) -> GameStats? { statsByRun[run.id] }
 
-    /// Reuses saved raw detections: calibration changes never rerun the neural network.
-    /// Compute off the UI actor; retain previous results if computing or saving fails.
-    func computeStats(for run: AnalysisRun, calibration: CourtCalibration) async throws {
-        let url = detectionsURL(for: run)
-        let stats = try await Task.detached(priority: .userInitiated) {
-            try GameStats.compute(frames: DetectionTimeline.load(url), calibration: calibration)
-        }.value
-        let folder = folder(for: run.id)
-        guard runs.contains(where: { $0.id == run.id }) else {
-            throw AnalysisError.message("This game was deleted before its stats could be saved.")
+    /// The court corners marked for a game; nil until they are.
+    func court(for run: AnalysisRun) -> CourtCalibration? { courtByRun[run.id] }
+
+    /// Where players stood, measured with the stats; nil until the court is marked.
+    func positions(for run: AnalysisRun) -> CourtPositions? { positionsByRun[run.id] }
+
+    /// Saves the court corners marked for a game and measures it from its detections: rallies,
+    /// shots, ball speed and landing spots. A game still analyzing is measured when it finishes
+    /// (`RunImporter`), from the same saved corners.
+    func saveCourt(_ court: CourtCalibration, for id: UUID) async {
+        do {
+            let data = try Self.encoder.encode(court)
+            try data.write(to: folder(for: id).appending(path: CourtCalibration.fileName), options: .atomic)
+        } catch {
+            notice = "The court couldn't be saved. Try again."
+            Self.log.error("Could not save court: \(String(describing: error), privacy: .public)")
+            return
         }
-        // stats.json is the completion marker. The UI changes only after a successful write.
-        try GameStats.encoder.encode(calibration).write(to: folder.appending(path: CourtCalibration.fileName), options: .atomic)
-        try GameStats.encoder.encode(stats).write(to: folder.appending(path: GameStats.fileName), options: .atomic)
-        statsByRun[run.id] = stats
+        courtByRun[id] = court
+        UsageReporter.shared.track("court_marked")
+        if runs.contains(where: { $0.id == id }) { await measure(id) }
     }
+
+    /// Measures a finished game from its saved detections and court, writing `stats.json` and
+    /// `positions.json`.
+    func measure(_ id: UUID) async {
+        guard let court = courtByRun[id] ?? Self.loadCourt(in: folder(for: id)) else { return }
+        guard !measuring.contains(id) else {
+            measureAgain.insert(id)
+            return
+        }
+        courtByRun[id] = court
+        measuring.insert(id)
+        defer {
+            measuring.remove(id)
+            if measureAgain.remove(id) != nil { Task { await measure(id) } }
+        }
+        let folder = folder(for: id)
+        let writer = Task.detached(priority: .userInitiated) { try Self.writeStats(in: folder, court: court) }
+        statsWriters[id] = writer
+        defer { statsWriters[id] = nil }
+        do {
+            let (stats, positions) = try await writer.value
+            // Deleted while it was being measured.
+            guard runs.contains(where: { $0.id == id }) else { return }
+            statsByRun[id] = stats
+            positionsByRun[id] = positions
+        } catch is CancellationError {
+            // Stopped because the game is being deleted (`stopWriting(into:)`).
+        } catch {
+            guard runs.contains(where: { $0.id == id }) else { return }
+            notice = "This game couldn't be measured. \(error.localizedDescription)"
+            Self.log.error("Could not measure run: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Computes a game's stats and where its players stood on this iPhone, from its detections and
+    /// court, and saves them. Synchronous; call off the main actor. Run in a task that's cancelled
+    /// (an import cancelled while its game is measured), it stops between its steps, writing nothing.
+    @discardableResult
+    nonisolated static func writeStats(in folder: URL, court: CourtCalibration) throws -> (GameStats, CourtPositions) {
+        let frames = try DetectionTimeline.load(folder.appending(path: AnalysisRun.detectionsFileName))
+        try Task.checkCancellation()
+        let stats = try GameStats.compute(frames: frames, calibration: court)
+        let homography = try CourtHomography(calibration: court)
+        let positions = CourtPositions.measure(frames: frames) { homography.project($0) }
+        try Task.checkCancellation()
+        try CourtPositions.encoder.encode(positions)
+            .write(to: folder.appending(path: CourtPositions.fileName), options: .atomic)
+        try GameStats.encoder.encode(stats).write(to: folder.appending(path: GameStats.fileName), options: .atomic)
+        return (stats, positions)
+    }
+
+    nonisolated static func loadPositions(in folder: URL) -> CourtPositions? {
+        guard let data = try? Data(contentsOf: folder.appending(path: CourtPositions.fileName)) else { return nil }
+        return try? CourtPositions.decoder.decode(CourtPositions.self, from: data)
+    }
+
+    nonisolated static func loadCourt(in folder: URL) -> CourtCalibration? {
+        guard let data = try? Data(contentsOf: folder.appending(path: CourtCalibration.fileName)) else { return nil }
+        return try? JSONDecoder().decode(CourtCalibration.self, from: data)
+    }
+
+    /// The run as the library has it now (renamed, say), or as given once it's gone.
+    func latest(_ run: AnalysisRun) -> AnalysisRun { runs.first { $0.id == run.id } ?? run }
 
     func add(_ run: AnalysisRun) throws {
         let data = try Self.encoder.encode(run)
-        try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName),
-                       options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        runs.removeAll { $0.id == run.id }
+        try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
         runs.insert(run, at: 0)
+        unfinished.removeAll { $0.id == run.id }
+        try? FileManager.default.removeItem(at: folder(for: run.id).appending(path: AnalysisJob.fileName))
         statsByRun[run.id] = loadStats(for: run.id)
+        courtByRun[run.id] = Self.loadCourt(in: folder(for: run.id))
+        positionsByRun[run.id] = Self.loadPositions(in: folder(for: run.id))
+    }
+
+    /// Gives a game a name of the player's own, as the web's Rename does; an empty name goes back to
+    /// the automatic one. Names are trimmed, single-spaced and at most `GameName.maxLength` long.
+    func rename(_ run: AnalysisRun, to name: String) throws {
+        guard let index = runs.firstIndex(where: { $0.id == run.id }) else { return }
+        let cleaned = String(name.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(GameName.maxLength))
+        var renamed = runs[index]
+        renamed.name = cleaned.isEmpty ? nil : cleaned
+        let data = try Self.encoder.encode(renamed)
+        try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
+        runs[index] = renamed
+        UsageReporter.shared.track("game_renamed")
     }
 
     func delete(_ run: AnalysisRun) async {
         // Nothing more may be written into the folder once it's going. If deleting fails, its cover
         // just isn't remade this launch.
-        await Self.thumbnails.forget(run.id)
+        await stopWriting(into: run.id)
         do {
-            try FileManager.default.removeItem(at: folder(for: run.id))
-        } catch CocoaError.fileNoSuchFile {
-            // Already absent on disk: removing the stale list entry is safe.
+            try await Self.removeFolder(folder(for: run.id))
         } catch {
             notice = "This game could not be deleted. Please try again."
             Self.log.error("Could not delete run: \(String(describing: error), privacy: .public)")
@@ -175,6 +258,79 @@ final class RunStore {
         }
         runs.removeAll { $0.id == run.id }
         statsByRun[run.id] = nil
+        UsageReporter.shared.track("game_deleted")
+        courtByRun[run.id] = nil
+        positionsByRun[run.id] = nil
+    }
+
+    /// How many games `deleteAll` would delete: every game folder on this iPhone, listed or not (one
+    /// that couldn't be read, the import being analyzed), and the import under way (`pending`) when
+    /// its video isn't in its folder yet.
+    func gameCount(includingImport pending: UUID?) -> Int {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        let ids = Set(folders.compactMap { folder -> UUID? in
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { return nil }
+            return UUID(uuidString: folder.lastPathComponent)
+        })
+        let importing = pending.map { ids.contains($0) ? 0 : 1 } ?? 0
+        return max(ids.count, runs.count) + importing
+    }
+
+    /// Deletes every game on this iPhone, as Forgot password's "Reset and delete games" asks before a
+    /// new account takes over a shared iPhone: each game's folder with its video and analysis, and
+    /// anything else in the library folder. Returns whether everything went; a game that couldn't
+    /// be deleted stays listed.
+    func deleteAll() async -> Bool {
+        let folders: [URL]
+        do {
+            folders = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+        } catch {
+            Self.log.error("Could not list runs to delete: \(String(describing: error), privacy: .public)")
+            return false
+        }
+        var deletedAll = true
+        for folder in folders {
+            // Nothing more may be written into a folder once it's going, as in `delete(_:)`.
+            if let id = UUID(uuidString: folder.lastPathComponent) { await stopWriting(into: id) }
+            do {
+                try await Self.removeFolder(folder)
+            } catch {
+                deletedAll = false
+                Self.log.error("""
+                    Could not delete \(folder.lastPathComponent, privacy: .public): \
+                    \(String(describing: error), privacy: .public)
+                    """)
+            }
+        }
+        reload()
+        return deletedAll
+    }
+
+    /// Stops what would still write into a game's folder: its cover being remade, and its stats
+    /// being measured (cancelled, then waited for, so its files are in before the folder goes).
+    private func stopWriting(into id: UUID) async {
+        await Self.thumbnails.forget(id)
+        if let writer = statsWriters[id] {
+            writer.cancel()
+            _ = await writer.result
+        }
+    }
+
+    /// Removes a game's folder; one that's already gone is fine. A writer nothing here knows of
+    /// (the game screen saving the playback track it just made) can put a file in between the
+    /// listing and the removal, failing it with "directory not empty": one more try a moment
+    /// later, once that file is in, takes it too.
+    nonisolated static func removeFolder(_ folder: URL) async throws {
+        do {
+            try FileManager.default.removeItem(at: folder)
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            try? await Task.sleep(for: .milliseconds(250))
+            do {
+                try FileManager.default.removeItem(at: folder)
+            } catch CocoaError.fileNoSuchFile {}
+        }
     }
 
     /// Decodes a run's stats.json once, so screens don't read disk on every render. A file that
@@ -201,22 +357,36 @@ final class RunStore {
         }
     }
 
-    /// Removes a run folder that never completed.
-    func discard(_ id: UUID) {
-        try? FileManager.default.removeItem(at: folder(for: id))
+    /// Called when a committed input could not finish. Keep its staged copy and derived work.
+    func exposeUnfinished(_ job: AnalysisJob) {
+        unfinished.removeAll { $0.id == job.id }
+        unfinished.insert(job, at: 0)
     }
 
-    /// Moves a picked video (the app's own temporary copy) into the run folder.
+    /// Removes a run folder that never completed.
+    func discard(_ id: UUID) {
+        guard !runs.contains(where: { $0.id == id }) else { return }
+        do {
+            try FileManager.default.removeItem(at: folder(for: id))
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            notice = "The unfinished analysis could not be deleted. Try again."
+            return
+        }
+        unfinished.removeAll { $0.id == id }
+    }
+
+    /// Installs the video in the run folder. Keep the original camera take until analysis succeeds.
     /// Synchronous; call off the main actor.
-    nonisolated static func moveVideo(from source: URL, into folder: URL) throws -> URL {
+    nonisolated static func stageVideo(from source: URL, into folder: URL, keepOriginal: Bool) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension.lowercased()
         let destination = folder.appending(path: "video.\(ext)")
-        try FileManager.default.moveItem(at: source, to: destination)
-        // A moved Photos file can retain complete protection; allow analysis after locking,
-        // but never before the first unlock following a reboot.
-        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                                             ofItemAtPath: destination.path)
+        if keepOriginal {
+            try FileManager.default.copyItem(at: source, to: destination)
+        } else {
+            try FileManager.default.moveItem(at: source, to: destination)
+        }
         return destination
     }
 

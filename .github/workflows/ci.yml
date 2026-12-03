@@ -1,4 +1,4 @@
-# Runs every test suite and builds the iOS app on each pull request and on main.
+# Runs the test suites and builds the iOS app on each PR and on main.
 # Xcode comes from .xcode-version, so CI builds with the same version as the team.
 name: CI
 
@@ -6,22 +6,191 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never interrupt an App Store Connect upload already in progress.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  web-e2e:
+    name: Web app browser tests
+    # macOS: the Linux wheels for the pinned PyTorch pull in several GB of CUDA libraries.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: '0.13.10'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install Python dependencies
+        run: uv sync --locked
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Cache Playwright's Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('e2e/package-lock.json') }}
+
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: |
+          npm ci
+          # The browser download has failed on a runner DNS hiccup; try it up to three times.
+          for attempt in 1 2 3; do
+            if npx playwright install chromium; then break; fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            sleep 15
+          done
+
+      - name: Sign up, explore the sample game and check accessibility
+        working-directory: e2e
+        run: npx playwright test
+
+      - name: Keep traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-e2e-traces
+          path: e2e/test-results/
+          retention-days: 7
+
+  dashboard:
+    name: Rollout dashboard container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    cache-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the production dashboard image
+        run: docker build --tag vantage-dashboard:ci dashboard
+
+      - name: Check sign-in, ingest and storage across a restart
+        working-directory: dashboard
+        shell: bash
+        run: |
+          base=http://127.0.0.1:8080
+          key=ci-ingest-key
+          password=ci-dashboard-password
+          fail() {
+            echo "::error::$*"
+            docker logs vantage-dashboard || true
+            exit 1
+          }
+          start() {
+            # A new container on the same volume, as after a deploy. --init passes SIGTERM to Node.
+            docker run --detach --init --name vantage-dashboard --publish 127.0.0.1:8080:8080 \
+              --env INGEST_KEY="$key" --env DASHBOARD_PASSWORD="$password" \
+              --volume vantage-rollout-data:/data vantage-dashboard:ci > /dev/null
+            health=$(curl --fail --silent --show-error --retry 8 --retry-delay 1 --retry-all-errors \
+              --max-time 5 "$base/healthz") || fail "/healthz did not answer."
+            [[ $health == ok ]] || fail "/healthz answered '$health'."
+          }
+          status() { curl --silent --output /dev/null --write-out '%{http_code}' --max-time 5 "$@"; }
+          ingest() {
+            curl --silent --show-error --max-time 5 "$base/api/ingest" --data "$event" \
+              --header 'content-type: application/json' --header "x-vantage-key: $key"
+          }
+          shows_event() {
+            curl --fail --silent --show-error --max-time 5 --cookie "$cookie" "$base/api/dashboard" |
+              jq --exit-status --arg ts "$ts" '.kpis.installs == 1 and .lastEventAt == $ts' > /dev/null
+          }
+          ts=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+          event=$(jq --compact-output --null-input --arg ts "$ts" '{events: [{id: "ci-1",
+            name: "session_start", ts: $ts, install_id: "ci-phone", session_id: "ci-session",
+            app_version: "0.0.0", build: "1", os_version: "iOS 26.1", device: "iPhone18,1",
+            env: "testflight"}]}')
+
+          # Production's volume already holds a database that earlier images wrote as root.
+          docker run --rm --entrypoint sh --volume vantage-rollout-data:/data vantage-dashboard:ci \
+            -c 'touch /data/rollout.db && chown root:root /data /data/rollout.db'
+          start
+          # docker top needs a pid column to pick out the container's processes.
+          processes=$(docker top vantage-dashboard -eo pid,uid,args)
+          # --init's docker-init (root) also has server.mjs in its arguments; the server is `node server.mjs`.
+          uid=$(awk '$3 == "node" && $4 == "server.mjs" { print $2 }' <<< "$processes")
+          [[ $uid == 1000 ]] ||
+            fail "The server runs as uid '${uid:-unknown}', not node (1000). Processes: $processes"
+          curl --fail --silent --show-error "$base/login" | cmp - public/login.html ||
+            fail "/login is not public/login.html."
+          [[ $(status "$base/") == 303 ]] || fail "The dashboard opened without a password."
+          [[ $(status "$base/api/dashboard") == 401 ]] || fail "The data opened without a password."
+          [[ $(status "$base/api/ingest" --data "$event") == 401 ]] || fail "Ingest took no key."
+          [[ $(status "$base/api/ingest" --data "$event" --header 'x-vantage-key: wrong') == 401 ]] ||
+            fail "Ingest took a wrong key."
+          [[ $(ingest) == '{"accepted":1,"duplicates":0,"rejected":0,"ignored":0}' ]] ||
+            fail "Ingest did not keep the event."
+          cookie=$(curl --silent --show-error --max-time 5 --output /dev/null --dump-header - \
+            --data-urlencode "password=$password" "$base/login" |
+            awk -F '[ ;\r]' 'tolower($1) == "set-cookie:" { print $2 }')
+          [[ -n $cookie ]] || fail "Signing in set no cookie."
+          shows_event || fail "The dashboard does not show the event."
+
+          docker stop vantage-dashboard > /dev/null
+          docker rm vantage-dashboard > /dev/null
+          start
+          shows_event || fail "The event did not survive the restart."
+          [[ $(ingest) == '{"accepted":0,"duplicates":1,"rejected":0,"ignored":0}' ]] ||
+            fail "The resent event was stored twice."
+
+      - name: Validate the dashboard's Fly app config
+        shell: bash
+        env:
+          FLYCTL_VERSION: 0.5.19
+          FLYCTL_SHA256: 403d14a46d495d112c98dcf42aacd397833f5e471eb2b6c6f42cde4bbca45a0a
+          # Validation runs locally in flyctl, which only needs some token to start.
+          FLY_API_TOKEN: offline-validation-only
+          FLY_NO_UPDATE_CHECK: '1'
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/flyctl.tar.gz" \
+            "https://github.com/superfly/flyctl/releases/download/v$FLYCTL_VERSION/flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
+          echo "$FLYCTL_SHA256  $RUNNER_TEMP/flyctl.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/flyctl.tar.gz" -C "$RUNNER_TEMP" flyctl
+          "$RUNNER_TEMP/flyctl" config validate --strict --config dashboard/fly.toml
+
+      - name: Scan the production image for fixable critical vulnerabilities
+        shell: bash
+        env:
+          TRIVY_VERSION: 0.76.2
+          TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/trivy.tar.gz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY_VERSION/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "$TRIVY_SHA256  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP" trivy
+          # Only the findings: the summary table lists every package.json in the image.
+          "$RUNNER_TEMP/trivy" image --scanners vuln --severity CRITICAL --ignore-unfixed \
+            --exit-code 1 --no-progress --table-mode detailed vantage-dashboard:ci
+
   test:
     name: Tests and iOS build
     # GitHub's Xcode 27 image (public preview); the macos-26 image only has Xcode 26.x.
     runs-on: xcode-27
-    timeout-minutes: 45
+    # Room for three simulator test attempts when the simulator fails (see that step).
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Select Xcode from .xcode-version
         run: |
@@ -34,24 +203,44 @@ jobs:
           echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$XCODE/Contents/Developer" xcodebuild -version
 
-      - uses: astral-sh/setup-uv@v7
+      - name: Lint Swift with SwiftLint
+        env:
+          # Must match swiftlint_version in .swiftlint.yml, which stops any other version.
+          SWIFTLINT_VERSION: 0.65.1
+          SWIFTLINT_SHA256: c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0
+        run: |
+          curl --fail --silent --show-error --location --retry 3 --output "$RUNNER_TEMP/swiftlint.zip" \
+            "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/portable_swiftlint.zip"
+          echo "$SWIFTLINT_SHA256  $RUNNER_TEMP/swiftlint.zip" | shasum --algorithm 256 --check
+          unzip -q "$RUNNER_TEMP/swiftlint.zip" swiftlint -d "$RUNNER_TEMP/swiftlint"
+          "$RUNNER_TEMP/swiftlint/swiftlint" lint --strict --reporter github-actions-logging
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: '0.13.10'
           enable-cache: true
           cache-dependency-glob: uv.lock
 
       - name: Install Python dependencies
         run: uv sync --locked
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+          cache: npm
 
-      - name: Run all tests (Python, JavaScript, signing check, VantageKit Swift)
-        run: scripts/test.sh
+      - name: Install JavaScript tools
+        # Pinned in package-lock.json; none of the packages needs an install script.
+        run: npm ci --ignore-scripts
+
+      - name: Run Python, JavaScript, signing and VantageKit checks
+        run: |
+          bash -n ios/scripts/upload_testflight.sh
+          scripts/test.sh
 
       - name: Restore exported Core ML model
         id: model-cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: artifacts/pickleball-v1-1280
           key: coreml-${{ hashFiles('ml/models/pickleball-v1.pt', 'tools/coreml/export_model.py', 'uv.lock') }}
@@ -63,8 +252,144 @@ jobs:
           --weights ml/models/pickleball-v1.pt --ball-confidence 0.20
           --output artifacts/pickleball-v1-1280
 
+      # Compiler warnings fail this build and the simulator tests' build.
       - name: Build iOS app (unsigned)
         run: >-
           xcodebuild -project ios/VantageMobile.xcodeproj -scheme VantageMobile
           -configuration Debug -destination 'generic/platform=iOS'
-          -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO -quiet build
+          -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO
+          SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES -quiet build
+
+      - name: Test camera dismissal on iPhone Simulator
+        id: simulator-tests
+        shell: bash
+        run: |
+          iphone=$(xcrun simctl list devices available --json | jq -r '
+            first(.devices[][] | select(.deviceTypeIdentifier | startswith("com.apple.CoreSimulator.SimDeviceType.iPhone-")) | .udid) // empty')
+          if [[ -z "$iphone" ]]; then
+            echo "::error::No available iPhone Simulator for the selected Xcode."
+            exit 1
+          fi
+          # A hung test fails after its time allowance (rounded up to whole minutes) instead of
+          # stalling the job, and XCTest saves a spindump of the app in the result bundle. A failed
+          # test is retried once. The simulator itself can fail under the tests: xcodebuild boots
+          # it quickly but may launch a test runner before it's ready ("Early unexpected exit"),
+          # and on the Xcode 27.1 image its SimLaunchHost process has crashed (SIGBUS in dyld)
+          # right after the app opened the camera, shutting the whole device down. Then the step
+          # waits until the simulator has booted again and runs the tests again, up to three
+          # attempts in all. Any retry passes the step but is reported as flaky, with the results
+          # and crash reports kept.
+          for attempt in 1 2 3; do
+            results="$RUNNER_TEMP/simulator-tests-$attempt.xcresult"
+            log="$RUNNER_TEMP/simulator-tests-$attempt.log"
+            if xcodebuild test -project ios/VantageMobile.xcodeproj -scheme VantageMobile \
+                -configuration Debug -destination "platform=iOS Simulator,id=$iphone" \
+                -derivedDataPath build/DerivedData -parallel-testing-enabled NO ONLY_ACTIVE_ARCH=YES \
+                SWIFT_TREAT_WARNINGS_AS_ERRORS=YES GCC_TREAT_WARNINGS_AS_ERRORS=YES \
+                -resultBundlePath "$results" -retry-tests-on-failure -test-iterations 2 \
+                -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+                -maximum-test-execution-time-allowance 300 \
+                -only-testing:VantageMobileTests -only-testing:VantageMobileUITests 2>&1 | tee "$log"; then
+              if [[ $attempt != 1 ]] || grep -q -E "^Test Case .* failed" "$log"; then
+                echo "flaky=true" >> "$GITHUB_OUTPUT"
+                echo "::warning title=Flaky simulator test::The simulator tests passed only after a retry. The simulator-test-results artifact has the logs and result bundles."
+              fi
+              exit 0
+            fi
+            # "encountered an error" is how xcodebuild reports a test runner or app failing outside
+            # any test (it never starts, fails to initialize for UI testing, or exits early);
+            # assertion failures are reported per test case instead. "Restarting after unexpected
+            # exit" means the app or simulator died or hung past the time allowance mid-test: when
+            # the simulator went down with it, XCTest's own retry runs nothing, so run again here.
+            if [[ $attempt != 3 ]] && grep -q -E "encountered an error|never finished bootstrapping|crashed while preparing|failed to initialize for UI testing|Timed out while launching|Failed to launch|Test crashed with signal|for simulator to boot|Restarting after unexpected exit" "$log"; then
+              echo "::warning title=Simulator failed under the tests::The test runner couldn't start or the simulator went down (attempt $attempt of 3). Waiting for it to boot, then running the tests again."
+              xcrun simctl bootstatus "$iphone" -b 2>&1 | tee "$RUNNER_TEMP/simulator-boot.log"
+              continue
+            fi
+            exit 1
+          done
+
+      - name: Keep simulator test results
+        if: failure() || steps.simulator-tests.outputs.flaky == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simulator-test-results
+          path: ${{ runner.temp }}/simulator-*
+          retention-days: 7
+
+  ci-result:
+    name: CI result
+    # The check to require on main: it passes only if every job above succeeded. A job that
+    # failed, was cancelled or never got a runner (GitHub reports that one as "abandoned") fails it.
+    if: always()
+    needs: [web-e2e, dashboard, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    cache-mode: none
+    steps:
+      - name: Check every CI job's result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq --raw-output 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          if ! jq --exit-status 'all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null; then
+            echo "::error::A CI job didn't succeed: it failed, was cancelled or never got a runner."
+            exit 1
+          fi
+
+  testflight:
+    name: Upload iOS build to TestFlight
+    needs: [test]
+    if: >-
+      github.repository == 'nebula-vantage/vantage' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.TESTFLIGHT_ENABLED == 'true'
+    environment: testflight
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode from .xcode-version
+        run: |
+          XCODE="/Applications/Xcode_$(<.xcode-version).app"
+          if [ ! -d "$XCODE" ]; then
+            echo "::error::Missing $XCODE"
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$XCODE/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Restore exported Core ML model
+        id: model-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: artifacts/pickleball-v1-1280
+          key: coreml-${{ hashFiles('ml/models/pickleball-v1.pt', 'tools/coreml/export_model.py', 'uv.lock') }}
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        with:
+          version: '0.13.10'
+
+      - name: Export Core ML model if cache is unavailable
+        if: steps.model-cache.outputs.cache-hit != 'true'
+        run: >-
+          uv run --locked python tools/coreml/export_model.py
+          --weights ml/models/pickleball-v1.pt --ball-confidence 0.20
+          --output artifacts/pickleball-v1-1280
+
+      - name: Sign, archive and upload
+        shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          IOS_APPSTORE_PROFILE_BASE64: ${{ secrets.IOS_APPSTORE_PROFILE_BASE64 }}
+          CI_VANTAGE_USAGE_KEY: ${{ secrets.VANTAGE_USAGE_KEY }}
+        run: bash ios/scripts/upload_testflight.sh "$((100 + GITHUB_RUN_NUMBER))"

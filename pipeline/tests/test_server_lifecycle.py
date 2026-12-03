@@ -17,15 +17,18 @@ class ServerLifecycleTests(unittest.TestCase):
     def test_partial_startup_releases_socket_workers_and_temporary_files(self):
         for boundary in ("PlaybackCache", "AnalysisJobs", "CoachService"):
             with self.subTest(boundary=boundary):
+                # Initialised in two steps to keep the half-built server that __init__ raised from.
                 server = CoachingServer.__new__(CoachingServer)
-                with patch(
-                    f"vantage.coaching_server.{boundary}",
-                    side_effect=RuntimeError("startup failed"),
+                with (
+                    patch(
+                        f"vantage.coaching_server.{boundary}",
+                        side_effect=RuntimeError("startup failed"),
+                    ),
+                    self.assertRaisesRegex(RuntimeError, "startup failed"),
                 ):
-                    with self.assertRaisesRegex(RuntimeError, "startup failed"):
-                        server.__init__(("127.0.0.1", 0), self.root)
+                    CoachingServer.__init__(server, ("127.0.0.1", 0), self.root)
                 self.assertEqual(server.socket.fileno(), -1)
-                self.assertFalse(Path(server.playback_dir.name).exists())
+                self.assertFalse(list(self.root.glob(".vantage/playback/.playback-*")))
                 if hasattr(server, "jobs"):
                     server.jobs._worker.join(timeout=2)
                     self.assertFalse(server.jobs._worker.is_alive())
@@ -40,16 +43,31 @@ class ServerLifecycleTests(unittest.TestCase):
             server.server_close()
         server.jobs._worker.join(timeout=2)
         self.assertFalse(server.jobs._worker.is_alive())
-        self.assertFalse(Path(server.playback_dir.name).exists())
+        self.assertFalse(list(self.root.glob(".vantage/playback/.playback-*")))
         self.assertEqual(server.socket.fileno(), -1)
         server.server_close()
         coach.return_value.close.assert_called_once()
 
+    def test_playback_copies_live_with_the_library_and_stale_ones_go_at_startup(self):
+        cache = self.root / ".vantage" / "playback"
+        cache.mkdir(parents=True)
+        orphan = cache / ("h264-v1-" + "0" * 64 + ".mp4")
+        orphan.write_bytes(b"copy of a deleted game")
+        server = CoachingServer(("127.0.0.1", 0), self.root)
+        try:
+            self.assertEqual(server.playback.cache_dir, cache.resolve())
+            self.assertFalse(orphan.exists())
+        finally:
+            server.server_close()
+            server.jobs._worker.join(timeout=2)
+
     def test_bind_failure_can_be_closed_repeatedly(self):
         server = CoachingServer.__new__(CoachingServer)
-        with patch.object(CoachingServer, "server_bind", side_effect=OSError("bind failed")):
-            with self.assertRaisesRegex(OSError, "bind failed"):
-                server.__init__(("127.0.0.1", 0), self.root)
+        with (
+            patch.object(CoachingServer, "server_bind", side_effect=OSError("bind failed")),
+            self.assertRaisesRegex(OSError, "bind failed"),
+        ):
+            CoachingServer.__init__(server, ("127.0.0.1", 0), self.root)
         self.assertEqual(server.socket.fileno(), -1)
         server.server_close()
 
@@ -58,8 +76,8 @@ class ServerLifecycleTests(unittest.TestCase):
             patch("vantage.coaching_server.CoachingServer") as server,
             patch("vantage.coaching_server.webbrowser.open", side_effect=OSError("browser failed")),
             patch("builtins.print"),
+            self.assertRaisesRegex(OSError, "browser failed"),
         ):
-            with self.assertRaisesRegex(OSError, "browser failed"):
-                main(["--open", "--runs-dir", str(self.root)])
+            main(["--open", "--runs-dir", str(self.root)])
         server.return_value.server_close.assert_called_once()
         server.return_value.serve_forever.assert_not_called()

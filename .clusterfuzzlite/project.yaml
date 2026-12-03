@@ -1,0 +1,2 @@
+# ClusterFuzzLite builds and runs the Atheris fuzz targets in fuzz/ (see fuzz/README.md).
+language: python

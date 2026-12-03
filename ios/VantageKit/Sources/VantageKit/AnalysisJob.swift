@@ -9,6 +9,7 @@ public struct AnalysisJob: Codable, Sendable, Equatable, Identifiable {
   public let createdAt: Date
   public let sourceName: String
   public let videoFileName: String
+  public var recordedAt: Date?
   public var state: State
   public var progress: Double?
   public var message: String?

@@ -1,0 +1,49 @@
+name: Bug report
+type: Bug
+description: Report unexpected behavior and how to reproduce it.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+      description: Identify the affected component and describe what you saw.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the command or screen sequence. Use synthetic or shareable inputs.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the commit or app version, operating system, and relevant browser or device.
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: When does the team need this work?
+      options:
+        - Needs triage
+        - High — required for the current milestone
+        - Medium — planned after current commitments
+        - Low — can wait
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: How does the failure affect a player, their data or a supported workflow?
+      options:
+        - Needs triage
+        - Critical — data loss or unsafe disclosure
+        - Major — a supported workflow is blocked
+        - Moderate — the workflow needs a workaround
+        - Minor — limited impact on use
+    validations:
+      required: true

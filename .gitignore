@@ -9,6 +9,9 @@ __pycache__/
 # Ultralytics settings/cache written by tools/coreml (YOLO_CONFIG_DIR).
 .cache/
 
+# JavaScript tools (`npm ci`).
+node_modules/
+
 # Model weights: downloaded base models (yolo26n.pt) stay local; trained Vantage models
 # are small (~5 MB) and versioned with their model cards.
 *.pt
@@ -50,3 +53,25 @@ build-simulator/
 
 # Per-developer signing (copy ios/Config/Local.xcconfig.example).
 ios/Config/Local.xcconfig
+
+# Local provider credentials, Apple signing exports, and per-library account data.
+.env
+.env.*
+!.env.example
+!.env.*.example
+roboflow_api_key
+*.p8
+*.p12
+*.mobileprovision
+.vantage/
+
+# Xcode and Python build/test output created outside the standard build folders.
+DerivedData/
+*.xcresult/
+*.xcarchive/
+*.ipa
+*.egg-info/
+dist/
+.coverage
+.coverage.*
+htmlcov/

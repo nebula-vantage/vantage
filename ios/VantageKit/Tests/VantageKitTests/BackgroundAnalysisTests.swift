@@ -37,7 +37,7 @@ final class BackgroundAnalysisTests: XCTestCase {
     XCTAssertEqual(restored.id, id)
     XCTAssertEqual(restored.progress, 0.4)
     XCTAssertEqual(restored.state, .paused)
-    XCTAssertEqual(restored.autoResume, false)
+    XCTAssertFalse(try XCTUnwrap(restored.autoResume))
     let unsafe = AnalysisJob(id: id, sourceName: "game", videoFileName: "../other.mov")
     XCTAssertThrowsError(try unsafe.save(in: target))
     XCTAssertThrowsError(try job.save(in: root.appending(path: UUID().uuidString)))
@@ -133,19 +133,6 @@ final class BackgroundAnalysisTests: XCTestCase {
           inferenceMilliseconds: 0, detections: [bad])))
   }
 
-  func testLiveGateNeverQueuesConcurrentInference() {
-    let gate = LiveFrameGate(maximumFramesPerSecond: 10)
-    DispatchQueue.concurrentPerform(iterations: 1_000) { _ in _ = gate.admit(time: 10) }
-    XCTAssertEqual(gate.counts.admitted, 1)
-    XCTAssertEqual(gate.counts.skipped, 999)
-    gate.finish()
-    XCTAssertFalse(gate.admit(time: 10.01))
-    XCTAssertTrue(gate.admit(time: 10.2))
-    XCTAssertFalse(gate.admit(time: .nan))
-    gate.finish()
-    XCTAssertFalse(gate.admit(time: 9))
-  }
-
   private final class FakeDetector: FrameDetecting, @unchecked Sendable {
     private let lock = NSLock()
     private var calls = 0
@@ -154,7 +141,7 @@ final class BackgroundAnalysisTests: XCTestCase {
       defer { lock.unlock() }
       return calls
     }
-    func detect(_ image: CIImage) throws -> [Detection] {
+    func detect(_ image: CIImage) -> [Detection] {
       lock.lock()
       calls += 1
       lock.unlock()
@@ -211,9 +198,9 @@ final class BackgroundAnalysisTests: XCTestCase {
     let destination = root.appending(path: "detections.jsonl")
     let detector = FakeDetector()
     let analyzer = VideoAnalyzer(makeDetector: { _, _ in detector })
+    let playback = root.appending(path: PlaybackTrack.fileName)
     let interrupted = Task {
-      try await analyzer.analyze(video: video, model: model, destination: destination, resume: true)
-      { progress in
+      try await analyzer.analyze(video: video, model: model, destination: destination, resume: true) { progress in
         if progress >= 0.25 { withUnsafeCurrentTask { $0?.cancel() } }
       }
     }
@@ -225,9 +212,10 @@ final class BackgroundAnalysisTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     let result = try await analyzer.analyze(
       video: video, model: model, destination: destination,
-      resume: true
+      playbackDestination: playback, resume: true
     ) { _ in }
     XCTAssertEqual(result.frames, 30)
+    XCTAssertEqual(PlaybackTrack.load(playback)?.frames.count, 30)
     XCTAssertEqual(result.ballFrames, 30)
     XCTAssertEqual(detector.count, 30, "Committed frames must not rerun inference")
     let lines = try String(contentsOf: destination, encoding: .utf8).split(separator: "\n")
@@ -237,11 +225,13 @@ final class BackgroundAnalysisTests: XCTestCase {
     XCTAssertEqual(times.count, Set(times).count)
     XCTAssertEqual(times.first!, 0, accuracy: 1e-8)
     XCTAssertEqual(times.last!, 29.0 / 30, accuracy: 1e-8)
+    try FileManager.default.removeItem(at: playback)
     let cached = try await analyzer.analyze(
       video: video, model: model, destination: destination,
-      resume: true
+      playbackDestination: playback, resume: true
     ) { _ in }
     XCTAssertEqual(cached.frames, 30)
+    XCTAssertEqual(PlaybackTrack.load(playback)?.frames.count, 30)
     XCTAssertEqual(detector.count, 30)
   }
 

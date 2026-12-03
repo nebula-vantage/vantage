@@ -78,7 +78,11 @@ test("stalled headers abort at the deadline without retrying a POST", async () =
     return waitForAbort(signal);
   });
   const pending = request("/api/analysis/job/start", {});
-  const rejection = assert.rejects(pending, /took too long/);
+  const rejection = assert.rejects(pending, (error) => {
+    assert.match(error.message, /took too long/);
+    assert.equal(error.cause?.message, "aborted"); // what fetch failed with, for debugging
+    return true;
+  });
   const timer = [...timers.values()][0];
   assert.equal(timer.delay, 30_000);
   timer.callback();
@@ -142,8 +146,8 @@ test("an unreachable server gets plain words instead of the browser's fetch erro
   await assert.rejects(request("/api/account"), (error) => {
     assert.equal(error.message, "Couldn't reach Vantage. Check that it's running, then try again.");
     assert.equal(error.status, undefined);
+    assert.equal(error.cause?.message, "Failed to fetch"); // kept for debugging
     return true;
   });
   assert.equal(timers.size, 0);
 });
-

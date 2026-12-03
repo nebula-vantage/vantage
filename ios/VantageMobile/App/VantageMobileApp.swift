@@ -9,6 +9,7 @@ struct VantageMobileApp: App {
 
     init() {
         Theme.Fonts.register()
+        UsageReporter.shared.start()
         let accounts = AccountStore()
         #if DEBUG
         accounts.applyLaunchArguments()
@@ -21,34 +22,29 @@ struct VantageMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // The local library needs no account. Preserve the sign-in screen for users who
-            // previously chose a local account and explicitly signed out.
+            // A local profile is optional. Existing accounts can still sign out.
             Group {
                 switch accounts.status {
                 case .unavailable:
                     OpeningView()
                 case .signedOut:
-                    SignInView(accounts: accounts)
+                    SignInView(accounts: accounts, store: store, importer: importer)
                 case .noAccount, .signedIn:
                     GamesListView(store: store, importer: importer, accounts: accounts)
                 }
             }
             .animation(.default, value: accounts.status)
+            // Each session says whether it opened signed in (UsageReporter).
+            .onChange(of: accounts.status, initial: true) { _, status in
+                UsageReporter.shared.signedIn = status == .signedIn
+            }
             .tint(Theme.Colors.ink)
-            // The palette is light-only for the MVP.
-            .preferredColorScheme(.light)
             // A launch before the first unlock after a restart can't read the account or the games yet.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
                 reloadUnreadable()
             }
-            .task { importer.applicationBecameActive() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active {
-                    reloadUnreadable()
-                    importer.applicationBecameActive()
-                } else if phase == .background {
-                    importer.applicationEnteredBackground()
-                }
+                if phase == .active { reloadUnreadable() }
             }
         }
     }
@@ -56,7 +52,7 @@ struct VantageMobileApp: App {
     /// Reads the account and the games again if they couldn't be read before.
     private func reloadUnreadable() {
         accounts.reloadIfUnavailable()
-        // Don't rebuild the library mid-import. Durable job folders are retained by reload().
+        // Not during an import: reloading removes run folders without `run.json`, as the import's is.
         if store.hadUnreadableRuns, !importer.isRunning { store.reload() }
     }
 }

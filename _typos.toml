@@ -1,0 +1,28 @@
+# Spelling check (https://github.com/crate-ci/typos), run by pre-commit. List here the
+# domain terms, names and external identifiers that it would otherwise "correct".
+[default]
+extend-ignore-re = [
+  # Latin-1 bytes for "Café" in a test of non-UTF-8 input.
+  'Caf\\xe9',
+]
+
+[default.extend-words]
+# Creative Commons NoDerivatives, as in "CC BY-NC-ND 4.0".
+ND = "ND"
+# Part of a clip name in an external evaluation dataset.
+Confort = "Confort"
+# The Rauch-Tung-Striebel smoother.
+Tung = "Tung"
+# An iPhone's unique device identifier.
+UDID = "UDID"
+# The HTML media element's event.
+seeked = "seeked"
+# A recognized spelling, in a test name.
+unparseable = "unparseable"
+# The OpenType width axis of a variable font.
+wdth = "wdth"
+
+[default.extend-identifiers]
+# OpenCV's Perspective-n-Point pose solvers.
+SQPnP = "SQPnP"
+solvePnP = "solvePnP"

@@ -92,9 +92,7 @@ final class AnnotatedVideoExportTests: XCTestCase {
         forResource: "share-rotated-audio", withExtension: "mov", subdirectory: "Fixtures"))
     let bytes = try Data(contentsOf: original)
     do {
-      try await AnnotatedVideoExport.write(video: original, detections: original, to: original) {
-        _ in
-      }
+      try await AnnotatedVideoExport.write(video: original, detections: original, to: original) { _ in }
       XCTFail("Expected an error for an existing destination")
     } catch let error as AnalysisError {
       XCTAssertTrue(error.localizedDescription.contains("new destination"))

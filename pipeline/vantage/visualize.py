@@ -8,6 +8,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from vantage.records import BounceEvent, TrajectorySample
+
 
 class Overlay:
     def __init__(self, width, height, bounces, rallies, config, ball_coverage=None):
@@ -17,12 +19,12 @@ class Overlay:
         self.scale = max(self.visual["min_scale"], height / self.visual["reference_height"])
         self.stroke = max(1, round(self.visual["line_width"] * self.scale))
         self.font = self.visual["font_scale"] * self.scale
-        self.trail = deque(maxlen=self.visual["trail_length"])
+        self.trail: deque[TrajectorySample] = deque(maxlen=self.visual["trail_length"])
         self.segment = None
         self.bounces = bounces
         self.rallies = rallies
         self.bounce_index = 0
-        self.active_bounces = deque()
+        self.active_bounces: deque[BounceEvent] = deque()
         self.rally_index = -1
         self.crossing_times = sorted(t for rally in rallies for t in rally.crossing_times_s)
         self.ball_coverage = ball_coverage
@@ -65,11 +67,13 @@ class Overlay:
 
     def draw(self, frame, record, sample, speed):
         v = self.visual
+        labels = v["track_labels"]
         for player in record.players:
             label = f"Player {player.track_id}" if player.track_id is not None else "Player ?"
-            self.box(frame, player, v["player_color"], label)
+            self.box(frame, player, v["player_color"], label if labels else None)
         if record.ball is not None:
-            self.box(frame, record.ball, v["ball_color"], f"Ball {record.ball.track_id}")
+            ball_label = f"Ball {record.ball.track_id}" if labels else None
+            self.box(frame, record.ball, v["ball_color"], ball_label)
         if sample is None or sample.segment_id != self.segment:
             self.trail.clear()
         self.segment = sample.segment_id if sample is not None else None
@@ -129,7 +133,12 @@ class Overlay:
             and self.rallies[self.rally_index + 1].crossing_times_s[0] <= record.time_s
         ):
             self.rally_index += 1
-        lines = self.stats_lines(record, sample, speed)
+        if v["stats_panel"]:
+            self.panel(frame, self.stats_lines(record, sample, speed))
+        return frame
+
+    def panel(self, frame, lines):
+        v = self.visual
         margin = max(1, round(v["margin"] * self.scale))
         line_height = max(1, round(v["line_height"] * self.scale))
         panel_width = min(
@@ -146,16 +155,16 @@ class Overlay:
         cv2.addWeighted(panel, v["panel_alpha"], roi, 1 - v["panel_alpha"], 0, dst=roi)
         for i, line in enumerate(lines):
             self.text(frame, line, (margin, margin + (i + 1) * line_height), v["text_color"])
-        return frame
 
     def stats_lines(self, record, sample, speed):
         rally = self.rallies[self.rally_index] if self.rally_index >= 0 else None
-        active = rally is not None and rally.start_s <= record.time_s <= rally.end_s
-        shots = bisect_right(rally.crossing_times_s, record.time_s) if active else 0
+        if rally is not None and not rally.start_s <= record.time_s <= rally.end_s:
+            rally = None  # Only a rally in progress is current.
+        shots = bisect_right(rally.crossing_times_s, record.time_s) if rally is not None else 0
         lines = [
             f"Rallies (est.): {self.rally_index + 1} | Shots (est.): {bisect_right(self.crossing_times, record.time_s)}",
             f"Current rally: {rally.id} | Shots: {shots}"
-            if active
+            if rally is not None
             else "Current rally: no supported rally",
             f"Projected speed: {speed:.1f} km/h"
             if speed is not None
@@ -194,7 +203,7 @@ def render_video(
     capture = cv2.VideoCapture(str(input_path))
     size = encoded_size(width, height)
     writer = cv2.VideoWriter(
-        str(output_path), cv2.VideoWriter_fourcc(*config["visual"]["codec"]), fps, size
+        str(output_path), cv2.VideoWriter.fourcc(*config["visual"]["codec"]), fps, size
     )
     try:
         if not capture.isOpened():

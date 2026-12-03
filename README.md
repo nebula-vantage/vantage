@@ -1,99 +1,140 @@
 # Vantage
 
-Racket-sport measurements (players, ball, paddles, court position, speed) from a single
-phone camera. Capstone project by team Nebula, University of Waterloo.
+[![CI](https://github.com/nebula-vantage/vantage/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nebula-vantage/vantage/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.13](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)](.python-version)
+[![iOS 18+](https://img.shields.io/badge/iOS-18%2B-000000?logo=apple&logoColor=white)](ios/README.md)
 
-## Demo
+Vantage helps pickleball players review a match recorded with one fixed phone camera.
+Import the recording after play, mark the court corners and use the tracking overlay to
+check a rally or a possible bounce against the video. The desktop app adds an estimated
+3D replay and a coaching review. Each iPhone or desktop keeps its own account and games.
+
+**Team Nebula · Group 18 · University of Waterloo SE 490**
+
+| Course name | GitHub username |
+| --- | --- |
+| Muneeb Farrukh | [Muneeb-F](https://github.com/Muneeb-F) |
+| Faseeh Irfan | [faseehirfan](https://github.com/faseehirfan) |
+| Derek Li | [rejieli](https://github.com/rejieli) |
+| Peter Wang | [petemango](https://github.com/petemango) |
+| Jacob Zhou | [zhoujacob](https://github.com/zhoujacob) |
+
+[Requirements](docs/requirements.md) · [Design and architecture](docs/design.md) ·
+[QA plan](docs/qa-plan.md) · [Fall work and milestones](docs/fall-work.md) ·
+[Capstone engineering evidence](docs/capstone-deliverables.md) · [AI usage](docs/ai-usage.md) · [Contributing](CONTRIBUTING.md)
+
+## Try the sample game
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) (on macOS, `brew install uv`).
+In a terminal, clone the repository and start the app:
+
+```sh
+git clone https://github.com/nebula-vantage/vantage.git
+cd vantage
+uv sync --locked
+uv run --locked vantage-app --open
+```
+
+The app opens at <http://127.0.0.1:8765/games>. Create a local account, then select
+**Sample game** in Games. Open the 3D replay to inspect the synthetic rally. This path
+works without a recording, a phone or an AI provider account. The sample illustrates
+the interface. For an example of tracking on real footage, watch the 20-second desktop
+pipeline demo below.
 
 https://github.com/user-attachments/assets/172193ca-42d6-488d-ad7e-fb9f65463d10
 
-Player and ball tracking with the stats overlay (about 20 seconds), from the
-[desktop pipeline](pipeline/README.md).
+## Analyze a recording
 
-## Current status
+- **Desktop browser.** Choose **Upload video**, select a fixed-camera clip showing the
+  whole court, and mark near-left, near-right, far-right and far-left. Choose **Run
+  analysis**, then open the saved game for annotated playback, court statistics, replay
+  and coaching. The server runs on your computer and uses the weights in `ml/models/`.
+  Requesting an AI video review sends selected stills and measurements to the configured
+  provider. [Coaching setup and privacy](pipeline/COACHING.md)
+- **Command line.** Put a recording in `input/` and run
+  `uv run --locked vantage --input input/game.mp4 --output-dir output/game`. The CLI
+  downloads generic YOLO weights on first use. Its output includes an annotated video
+  and `stats.json`. Team members can also download `sideview.MOV` into `assets/` from
+  the [team Drive](https://drive.google.com/drive/folders/1SdQtkB20qAhdSWJeDpUTPMgY6hVcE1Hu).
+  [CLI setup, offline use and outputs](pipeline/README.md)
+- **iPhone.** The app on `main` records with the rear camera or imports from Photos, then runs the detector and ball tracker
+  on-device. Keep the app in the foreground during analysis. Open the saved game to
+  check its overlays and mark the court for estimated statistics. The separately built
+  TestFlight beta has its own release cycle. [iPhone guide](ios/README.md)
 
-- **One app experience:** the web app and the iPhone app share the same sign-in flow, screens,
-  words, and design tokens ([docs/app-experience.md](docs/app-experience.md)). Each keeps a
-  local account and its games on that computer or iPhone; nothing is synced between them yet.
-- **Desktop/web app:** a Games library with video upload and analysis, annotated playback,
-  and a Coaching tab inside each game for reviews, practice plans, and questions. Saved games
-  also get an AI video coach that studies still frames of key moments plus the measurements,
-  writes a review, and answers follow-ups. It runs through your local Claude Code or Codex
-  sign-in, or an `ANTHROPIC_API_KEY`, and sends those stills and measurements to that
-  provider. Start with `uv run vantage-app --open` ([setup, privacy, and scope](pipeline/COACHING.md)).
-  Each saved game also has a **3D replay** you can watch from any angle (original camera,
-  overhead, sideline, or behind you), showing your court position against the play.
-  Positions and ball heights are estimated from the single camera ([how](pipeline/COACHING.md#3d-replay)).
-- **Desktop pipeline:** player and ball tracking, court calibration, estimated shot/rally
-  stats, bounce calls, and a landing heatmap from one fixed-camera video.
-- **iPhone app:** record or import a video, analyse it on-device, and replay tracking overlays.
-  Mark the court for estimated rallies, net crossings, projected speed and bounce candidates.
-  Share an annotated video or a stats image. No account is required to get started, and
-  per-player identities and stats are not available. The Swift tracker and match stats have
-  desktop parity fixtures.
-- **Detector:** the fine-tuned `pickleball-v1` model tracks the ball in 61.6% of
-  visible-ball frames at 96.2% precision on a held-out clip (confidence threshold tuned on
-  that clip), up from 39.6% with the generic model ([details](ml/README.md)).
+## Architecture
 
-## What's where
+| Component | Role |
+| --- | --- |
+| [Desktop pipeline](pipeline/README.md) | Python runs the detector, tracks players and the ball, and projects detections onto a calibrated court to estimate shots, rallies and landing spots. |
+| [Desktop web app](pipeline/COACHING.md) | `vantage-app` serves the browser interface and the local Games library. Uploads run through a separate analysis process. Playback, replay and coaching use the saved results. |
+| [Model training and evaluation](ml/README.md) | Labels, training scripts and evaluations for the pickleball detector. The repository includes its trained weights and [model card](ml/models/pickleball-v1.json). |
+| [Core ML tools](tools/coreml/README.md) | Convert the trained weights into an iOS model under `artifacts/` and generate parity fixtures from the Python tracker and statistics engine. |
+| [iPhone app](ios/README.md) | The `VantageMobile` SwiftUI app uses the `VantageKit` Swift package for on-device analysis. Tests compare Swift output with the Python fixtures. |
+| [Public site](https://github.com/nebula-vantage/website) | Standalone static landing page and signup link, in its own repository and hosted separately from the local analysis app. |
+| [Rollout dashboard](dashboard/README.md) | Takes the iPhone app's anonymous usage events and shows the TestFlight rollout by week: installs, active people, retention and feature use. Runs on Fly as `vantage-rollout`. |
 
-| Folder | What it is | Docs |
-| --- | --- | --- |
-| `pipeline/` | Desktop Python pipeline (the `vantage` package): detection, tracking, court calibration, stats, heatmaps. The reference implementation. | [pipeline/README.md](pipeline/README.md) |
-| `pipeline/vantage/web/` | Vantage desktop/web app: Games, analysis, and in-game coaching, served by `vantage-app` | [pipeline/COACHING.md](pipeline/COACHING.md) |
-| `ml/` | Ball labeling, accuracy evaluation, dataset building, detector fine-tuning | [ml/README.md](ml/README.md) |
-| `ios/` | iPhone app (SwiftUI) and `VantageKit`, the on-device analysis package | [ios/README.md](ios/README.md) |
-| `site/` | Public landing page with links to the early access signup form | [site/README.md](site/README.md) |
-| `docs/` | The shared web and iPhone experience: structure, sign-in flow, copy, tokens | [docs/app-experience.md](docs/app-experience.md) |
-| `tools/coreml/` | Core ML export of trained models and PyTorch vs Core ML parity checks | [tools/coreml/README.md](tools/coreml/README.md) |
-| `scripts/` | `test.sh` runs every test suite | |
-| `assets/` | Local sample videos (git-ignored; download from the [team Drive](https://drive.google.com/drive/folders/1SdQtkB20qAhdSWJeDpUTPMgY6hVcE1Hu)) | |
+The web and iPhone apps share a [screen and interaction guide](docs/app-experience.md).
+Single-camera positions, heights and bounce calls are estimates. At the threshold chosen
+on one held-out clip, the iPhone tracker recovered 61.6% of visible labeled balls at
+96.2% precision. The generic model recovered 39.6% on that clip. [Evaluation and limitations](ml/README.md#current-baseline-topcorner60fps-evaluation-set-164-visible-balls)
 
-Generated or local-only (git-ignored): `artifacts/` (Core ML exports), `reports/`,
-`input/`, `output/`, `.venv/`.
+## Build and test
 
-How the parts connect: models trained in `ml/` are exported by `tools/coreml/` into
-`artifacts/`, which the iOS app bundles. The Swift ball tracker in `VantageKit` is a port
-of the Python tracker in `pipeline/vantage/`, and its tests replay fixtures generated by
-the Python tracker, so a tracker change updates both sides in the same PR.
-
-## Setup
-
-**Python.** `pipeline/`, `ml/`, and `tools/coreml/` share one environment.
-
-1. Install [uv](https://docs.astral.sh/uv/): `brew install uv`
-2. From the repository root: `uv sync`
-
-This creates `.venv/` with Python 3.13 and the exact versions in `uv.lock`. Run commands
-with `uv run`, for example `uv run vantage --input assets/sideview.MOV`. To add a
-dependency, use `uv add <package>` (or `uv add --group ml <package>`) and commit the
-updated `uv.lock`.
-
-**Videos.** Videos never go in git; they live in the
-[team Drive](https://drive.google.com/drive/folders/1SdQtkB20qAhdSWJeDpUTPMgY6hVcE1Hu) (Capstone - Nebula > Videos). To run the examples,
-download `sideview.MOV` into `assets/`. Put your own recordings in `input/`, which is
-git-ignored. Small text files that describe videos, such as rally labels in
-`ml/labels/rallies/`, stay in git.
-
-**iOS.** Xcode 27.1 on a Mac (pinned in `.xcode-version`; the scripts warn if yours differs).
-Follow [ios/README.md](ios/README.md): copy
-`ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and set your team ID,
-export the model, then run `ios/scripts/run_on_iphone.sh`.
-
-## Tests
+Python 3.13 is pinned in [.python-version](.python-version). `uv sync --locked` installs
+the shared environment, including Ruff and mypy, from [uv.lock](uv.lock). Install Node.js
+24 and run `npm ci` for the JavaScript checks. On macOS, install the full Xcode version
+pinned in [.xcode-version](.xcode-version) for the Swift package and iOS build.
 
 ```sh
+uvx pre-commit install   # once per clone: checks each commit
 scripts/test.sh
 ```
 
-Runs the pipeline, `ml/`, and `tools/coreml/` Python suites, plus VantageKit's Swift tests
-on macOS with Xcode. CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the same on
-every pull request and also builds the iOS app.
+The script runs Ruff and mypy, the Python tests for the pipeline, ML and Core ML tools with
+a coverage floor, ESLint and the JavaScript tests, and a check on iOS signing settings. On
+macOS it also runs SwiftLint and the VantageKit Swift tests with warnings as errors. The
+pre-commit hooks check formatting, workflows, shell scripts, Dockerfiles, spelling and
+secrets. `uvx pre-commit run --all-files` runs them on every file.
 
-Node.js 24 or newer is required for the browser transport tests and JavaScript syntax
-checks included in this command. No npm packages or frontend build step are needed.
+[GitHub Actions](.github/workflows) runs on pull requests and pushes to `main`. **CI** runs
+the script, builds the unsigned iOS app with warnings as errors and tests it on the iPhone
+Simulator. It also checks the rollout dashboard's container over HTTP, validates its Fly
+configuration and scans its image for fixable critical vulnerabilities. Its **CI result**
+job passes only if every one of these jobs succeeded, so it is the one CI check to require. **Lint** runs the pre-commit hooks and scans the Git history for secrets.
+**CodeQL** scans the workflows, Python and JavaScript. **Dependency review** fails a pull
+request that adds a dependency with a high-severity vulnerability or a license outside its
+list. **PR title** checks for a Conventional Commits title, which the squash merge uses as
+the commit message. **Scorecard** rates the repository's supply-chain practices on `main`. **Fuzz** runs the
+[fuzz targets](fuzz/README.md) on PRs that change the desktop app's Python code, and weekly.
+See [Contributing](CONTRIBUTING.md) for the pull request workflow and how to run each check.
 
-The command also checks Python lint and formatting with the locked Ruff version.
-Before submitting Python changes, run `uv run ruff check . --fix` and
-`uv run ruff format .`, then rerun `scripts/test.sh`. Lint rules cover invalid syntax,
-undefined names, unused imports, import ordering, and common correctness mistakes.
+## Deploy
+
+- **iPhone development build.** On a Mac with Xcode, export the committed weights using
+  the [Core ML export command](tools/coreml/README.md). Copy
+  `ios/Config/Local.xcconfig.example` to `ios/Config/Local.xcconfig` and enter your
+  Apple team ID and bundle ID suffix. Connect and unlock a development-enabled iPhone,
+  then run `ios/scripts/run_on_iphone.sh` to build, sign, install and launch the app.
+  [Device and Simulator instructions](ios/README.md#run-on-your-iphone-free-apple-id-no-paid-developer-program)
+- **Public landing page.** The site lives in [nebula-vantage/website](https://github.com/nebula-vantage/website), whose
+  CI checks it and deploys `main` to the Fly.io app `vantage-landing`; its
+  [README](https://github.com/nebula-vantage/website#publish) covers previews and manual deploys.
+- **Rollout dashboard.** Maintainers signed in to the Fly.io account that owns
+  `vantage-rollout` can publish `dashboard/` from the repository root with
+  `fly deploy ./dashboard --remote-only --ha=false`. Its secrets and removing a test
+  phone are in the [dashboard guide](dashboard/README.md#deploy).
+- **Desktop analysis.** Run `vantage-app` on the computer holding the recordings.
+  The default library is `output/`. Use `--runs-dir` to open a different library.
+
+## Community
+
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
+[Security policy](SECURITY.md) · [Getting help](SUPPORT.md)
+
+## License
+
+Vantage's source code is available under the [MIT License](LICENSE). The detector
+weights, training data and fonts keep their own terms, which the
+[third-party notices](NOTICE.md) list.

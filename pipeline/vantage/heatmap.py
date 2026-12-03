@@ -104,11 +104,13 @@ def render_landing_heatmap(path, bounces, coverage, config):
     cv2.rectangle(board, (x0, y0), (x1, y1), (66, 67, 43), -1)
     peak = float(density.max())
     normalized = density / peak if peak > 0 else density
-    colours = cv2.applyColorMap(np.uint8(np.clip(normalized, 0, 1) * 255), cv2.COLORMAP_INFERNO)
-    alpha = np.minimum(normalized * 2, 0.90)[..., None]
-    image[top : top + board_h, left : left + board_w] = np.uint8(
-        board * (1 - alpha) + colours * alpha
+    colours = cv2.applyColorMap(
+        (np.clip(normalized, 0, 1) * 255).astype(np.uint8), cv2.COLORMAP_INFERNO
     )
+    alpha = np.minimum(normalized * 2, 0.90)[..., None]
+    image[top : top + board_h, left : left + board_w] = (
+        board * (1 - alpha) + colours * alpha
+    ).astype(np.uint8)
     cv2.rectangle(image, (left, top), (left + board_w - 1, top + board_h - 1), (78, 78, 64), 1)
     w, length = court["width_m"], court["length_m"]
     net = length / 2
@@ -155,7 +157,7 @@ def render_landing_heatmap(path, bounces, coverage, config):
     gradient = np.tile(np.linspace(255, 0, 240, dtype=np.uint8)[:, None], (1, 25))
     legend = cv2.applyColorMap(gradient, cv2.COLORMAP_INFERNO)
     legend_alpha = np.minimum(gradient.astype(float) / 255 * 2, 0.90)[..., None]
-    legend = np.uint8(np.array([66, 67, 43]) * (1 - legend_alpha) + legend * legend_alpha)
+    legend = (np.array([66, 67, 43]) * (1 - legend_alpha) + legend * legend_alpha).astype(np.uint8)
     image[top + 430 : top + 670, sidebar : sidebar + 25] = legend
     for label, offset in (("High", 446), ("Low", 660)):
         text(label, sidebar + 44, top + offset, 0.52, muted)

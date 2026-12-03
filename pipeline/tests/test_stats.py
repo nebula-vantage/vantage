@@ -11,9 +11,19 @@ class StatsTests(unittest.TestCase):
     def setUp(self):
         self.cfg = settings()
 
+    def test_coco_note_only_for_coco_models(self):
+        records = [record(i) for i in range(30)]
+        samples = [sample(i, x=i / 30) for i in range(30)]
+        coco, _, _ = aggregate(records, samples, [], 30, 640, 360, self.cfg)
+        self.assertTrue(any("COCO may miss" in w for w in coco["quality"]["warnings"]))
+        self.cfg["model"] = {"path": "pickleball-v1.pt", "classes": {"player": 0, "ball": 1}}
+        trained, _, _ = aggregate(records, samples, [], 30, 640, 360, self.cfg)
+        self.assertFalse(any("COCO" in w for w in trained["quality"]["warnings"]))
+        self.assertIn("Ball track IDs change after prolonged loss.", trained["quality"]["warnings"])
+
     def test_known_speed_and_no_gap_speed(self):
         samples = [sample(i, x=i / 30) for i in range(30)]
-        speeds, durations = speed_series(samples, self.cfg)
+        speeds, _ = speed_series(samples, self.cfg)
         self.assertTrue(all(abs(s - 3.6) < 1e-8 for s in speeds[1:]))
         samples[10] = None
         speeds, _ = speed_series(samples, self.cfg)
@@ -38,7 +48,7 @@ class StatsTests(unittest.TestCase):
         samples += [None] * 90
         samples += [sample(i + 170, y=5 + i / 10) for i in range(40)]
         records = [record(i) for i in range(len(samples))]
-        result, rallies, _ = aggregate(records, samples, [], 30, 640, 360, self.cfg)
+        result, _, _ = aggregate(records, samples, [], 30, 640, 360, self.cfg)
         self.assertEqual(result["rally_count"], 2)
         self.assertEqual(result["shots_per_rally"], [2, 1])
         self.assertEqual(result["longest_rally"], 2)

@@ -224,6 +224,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("clear-recording", [drill["id"] for drill in report["drills"]])
         self.assertIn("zero counts", report["quality"]["warnings"][0])
 
+    def test_limited_coverage_keeps_counts_above_zero(self):
+        raw = fixture()
+        raw["quality"]["ball_detection_coverage"] = 0.15
+        report = build_report(raw)
+        self.assertEqual(report["quality"]["status"], "limited_evidence")
+        self.assertEqual(report["metrics"][0]["value"], raw["rally_count"])
+        self.assertGreater(report["metrics"][0]["value"], 0)
+        self.assertEqual(report["metrics"][1]["value"], raw["shot_count"])
+        self.assertIn("Grouped by ball loss", report["metrics"][0]["detail"])
+
     def test_no_evidence_masks_even_stale_counts_and_speed(self):
         raw = fixture()
         raw["quality"]["ball_detection_coverage"] = 0
@@ -252,7 +262,12 @@ class ReportTests(unittest.TestCase):
         # Candidate landings remain reviewable even when no exchange is supported.
         report = build_report(raw)
         self.assertEqual(report["quality"]["status"], "limited_evidence")
-        self.assertEqual([metric["value"] for metric in report["metrics"][:2]], [0, 0])
+        # A zero from too little of the ball is no count at all: "—", saying why.
+        self.assertEqual([metric["value"] for metric in report["metrics"][:2]], [None, None])
+        self.assertEqual(
+            [metric["detail"] for metric in report["metrics"][:2]],
+            ["Too little ball tracking to count"] * 2,
+        )
         self.assertIn("no supported exchange to highlight", report["summary"])
         self.assertIn("zero estimates do not mean no play occurred", report["summary"])
         self.assertNotIn("repeatable rally", report["headline"])
@@ -294,6 +309,54 @@ class ReportTests(unittest.TestCase):
                 report = build_report(normalized)
                 self.assertIsNone(report["metrics"][3]["value"])
                 self.assertIn("unavailable", local_answer(report, "speed")["answer"])
+
+
+class ReportWordingTests(unittest.TestCase):
+    def one_rally(self):
+        raw = fixture()
+        rally = copy.deepcopy(raw["rallies"][0])
+        crossing = rally["crossing_times_s"][0]
+        rally.update(crossing_times_s=[crossing], shots=1)
+        raw.update(rallies=[rally], rally_count=1, shot_count=1, longest_rally=1)
+        raw["shots_per_rally"] = [1]
+        raw["crossing_events"] = [
+            event for event in raw["crossing_events"] if event["time_s"] == crossing
+        ]
+        raw["in_out_calls"] = raw["in_out_calls"][:1]
+        raw["bounce_candidate_count"] = 1
+        raw.pop("synthetic", None)
+        return raw
+
+    def test_counts_of_one_read_in_the_singular(self):
+        report = build_report(self.one_rally())
+        self.assertIn("1 estimated rally and 1 supported net crossing.", report["summary"])
+        self.assertIn("Rally 1 · 1 estimated crossing", [m["title"] for m in report["moments"]])
+        bodies = " ".join(insight["body"] for insight in report["insights"])
+        self.assertIn("1 estimated net crossing over", bodies)
+        self.assertIn("found 1 bounce candidate:", bodies)
+        placement = build_report(self.one_rally(), "placement")
+        self.assertIn("Review 1 candidate landing from", placement["summary"])
+
+    def test_targets_do_not_repeat_the_aim_for_label(self):
+        # The page and the text export print "Aim for: <target>".
+        for focus in ("consistency", "placement", "review"):
+            for drill in build_report(fixture(), focus)["drills"]:
+                self.assertFalse(drill["target"].lower().startswith("aim for"), drill["target"])
+
+
+class ModelNoteTests(unittest.TestCase):
+    def test_saved_coco_note_is_dropped_for_a_trained_model(self):
+        note = "Ball track IDs change after prolonged loss; COCO may miss pickleballs and paddles."
+        raw = fixture()
+        raw["quality"]["warnings"] = [note]
+        self.assertIn(note, build_report(copy.deepcopy(raw))["quality"]["warnings"])
+        raw["model"] = {"path": "pickleball-v1.pt", "classes": {"player": 0, "ball": 1}}
+        report = build_report(raw)
+        self.assertNotIn(note, report["quality"]["warnings"])
+        self.assertIn("Ball track IDs change after prolonged loss.", report["quality"]["warnings"])
+        # The page sends the validated stats (without the model) back for each report.
+        again = build_report(validate_stats(raw))
+        self.assertEqual(again["quality"]["warnings"], report["quality"]["warnings"])
 
 
 class LocalAnswerTests(unittest.TestCase):

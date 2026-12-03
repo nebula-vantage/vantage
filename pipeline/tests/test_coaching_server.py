@@ -18,11 +18,11 @@ class CoachingServerTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.runs = self.root / "runs"
-        self.run = self.runs / "weekend"
-        self.run.mkdir(parents=True)
+        self.run_dir = self.runs / "weekend"
+        self.run_dir.mkdir(parents=True)
         self.stats = json.loads((WEB_ROOT / "demo-stats.json").read_text())
-        (self.run / "stats.json").write_text(json.dumps(self.stats))
-        (self.run / "annotated.mp4").write_bytes(b"0123456789")
+        (self.run_dir / "stats.json").write_text(json.dumps(self.stats))
+        (self.run_dir / "annotated.mp4").write_bytes(b"0123456789")
         self.server = CoachingServer(("127.0.0.1", 0), self.runs)
         self.cookie = sign_in(self.server)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -92,12 +92,12 @@ class CoachingServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(session["video_url"], f"/media/{sid}/playback.mp4")
         with patch.object(
-            self.server.playback, "get", return_value=self.run / "annotated.mp4"
+            self.server.playback, "get", return_value=self.run_dir / "annotated.mp4"
         ) as playback:
             status, body, headers = self.request(
                 "GET", session["video_url"], headers={"Range": "bytes=2-5"}
             )
-            playback.assert_called_once_with((self.run / "annotated.mp4").resolve())
+            playback.assert_called_once_with((self.run_dir / "annotated.mp4").resolve())
         self.assertEqual((status, body), (206, b"2345"))
         self.assertEqual(headers["Content-Range"], "bytes 2-5/10")
         media_url = f"/media/{sid}/annotated.mp4"
@@ -119,8 +119,8 @@ class CoachingServerTests(unittest.TestCase):
         (outside / "stats.json").write_text(json.dumps(self.stats))
         (self.runs / "linked").symlink_to(outside, target_is_directory=True)
         (outside / "private.mp4").write_bytes(b"secret")
-        (self.run / "annotated.mp4").unlink()
-        (self.run / "annotated.mp4").symlink_to(outside / "private.mp4")
+        (self.run_dir / "annotated.mp4").unlink()
+        (self.run_dir / "annotated.mp4").symlink_to(outside / "private.mp4")
         _, listing, _ = self.request("GET", "/api/sessions")
         self.assertEqual(len(listing["sessions"]), 1)
         sid = listing["sessions"][0]["id"]
@@ -133,6 +133,15 @@ class CoachingServerTests(unittest.TestCase):
             "/app.js/../coaching_ai.py",
         ):
             self.assertEqual(self.request("GET", path)[0], 404)
+        # A mistyped page link opens the app (which explains it), still as a 404; files and API
+        # paths never fall back to it.
+        status, body, headers = self.request("GET", "/games/not-a-game")
+        self.assertEqual(status, 404)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn(b'src="/app.js"', body)
+        status, body, headers = self.request("GET", "/api/not-a-route")
+        self.assertEqual(status, 404)
+        self.assertIn("application/json", headers["Content-Type"])
 
     def test_rejects_cross_origin_and_dns_rebinding(self):
         for headers in (
@@ -152,7 +161,7 @@ class CoachingServerTests(unittest.TestCase):
 
     def test_validation_and_private_config(self):
         # Never run the real `codex login status` check from a test.
-        coach = {"engines": [], "default": None}
+        coach: dict[str, object] = {"engines": [], "default": None}
         with (
             patch.dict(
                 "os.environ",
@@ -165,12 +174,13 @@ class CoachingServerTests(unittest.TestCase):
         self.assertTrue(config["ai_available"])
         self.assertEqual(config["coach"], coach)
         self.assertNotIn("secret-key", json.dumps(config))
-        for payload in (
+        invalid_reports: list[dict[str, object]] = [
             {},
             {"stats": {}},
             {"stats": self.stats, "focus": []},
             {"stats": self.stats, "focus": "wins"},
-        ):
+        ]
+        for payload in invalid_reports:
             self.assertEqual(self.request("POST", "/api/report", payload)[0], 400)
         self.assertEqual(
             self.request(
@@ -211,6 +221,28 @@ class CoachingServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(script, (WEB_ROOT / "api.js").read_bytes())
         self.assertIn("text/javascript", script_headers["Content-Type"])
+        # The theme is chosen before the first paint: theme.js loads ahead of the stylesheet and
+        # without defer, from 'self' because the policy allows no inline script.
+        self.assertLess(
+            body.index(b'<script src="/theme.js"></script>'), body.index(b'href="/app.css"')
+        )
+        status, theme, theme_headers = self.request("GET", "/theme.js")
+        self.assertEqual(status, 200)
+        self.assertEqual(theme, (WEB_ROOT / "theme.js").read_bytes())
+        self.assertIn("text/javascript", theme_headers["Content-Type"])
+
+        # Add to Home Screen: an app icon and a manifest, public like the page itself.
+        status, manifest, manifest_headers = self.request("GET", "/manifest.webmanifest")
+        self.assertEqual(status, 200)
+        self.assertIn("application/manifest+json", manifest_headers["Content-Type"])
+        manifest = json.loads(manifest)
+        self.assertEqual(manifest["display"], "standalone")
+        for icon in ["/apple-touch-icon.png"] + [entry["src"] for entry in manifest["icons"]]:
+            status, image, image_headers = self.request("GET", icon)
+            self.assertEqual(status, 200)
+            self.assertEqual(image_headers["Content-Type"], "image/png")
+            self.assertTrue(image.startswith(b"\x89PNG"))
+        self.assertIn(b'rel="apple-touch-icon"', body)
         self.server.library.root = self.root / "missing"
         self.assertEqual(self.request("GET", "/api/sessions")[1], {"sessions": [], "errors": []})
 

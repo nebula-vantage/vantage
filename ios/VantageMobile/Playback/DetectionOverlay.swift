@@ -11,6 +11,8 @@ struct OverlayOptions: Equatable {
     var rawBalls = false
     /// Off by default because crowded scenes become unreadable.
     var playerLabels = false
+    /// The tracked ball's confidence, or "est." when interpolated: for judging the detector.
+    var ballLabels = true
 }
 
 /// Draws one analyzed frame over an aspect-fit video. Boxes are in oriented source pixels,
@@ -91,13 +93,14 @@ struct DetectionOverlay: View {
                     }
                     let ring = circle(center, radius)
                     context.stroke(ring, with: .color(Self.ballColor), lineWidth: 2)
-                    label(String(format: "%.2f", ball.confidence ?? 0), Self.ballColor,
-                          above: ring.boundingRect)
+                    if options.ballLabels {
+                        label(String(format: "%.2f", ball.confidence ?? 0), Self.ballColor, above: ring.boundingRect)
+                    }
                 case .interpolated:
                     let ring = circle(center, 8)
                     context.stroke(ring, with: .color(Self.estimatedColor),
                                    style: StrokeStyle(lineWidth: 2, dash: [3, 3]))
-                    label("est.", Self.estimatedColor, above: ring.boundingRect)
+                    if options.ballLabels { label("est.", Self.estimatedColor, above: ring.boundingRect) }
                 }
             }
         }

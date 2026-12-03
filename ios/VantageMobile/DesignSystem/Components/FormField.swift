@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 /// A sentence-case label, the field, and its error underneath, as on the web forms. The field
-/// carries the same label for VoiceOver (`TextField(label, text:, prompt:)`), so the visible one is
-/// hidden, and reads its error as a hint, as the web's `aria-describedby`. `accessory` sits at the
-/// end of the label row (Sign in's "Forgot password?"). `focus` and `value` are the form's
-/// `@FocusState` and this field's case in it, as given to the field's own `.focused(_:equals:)`:
-/// focused, the box draws the web's focus border and ring, and tapping anywhere in the box puts the
-/// keyboard in the field, not just on its line of text.
+/// carries the same label for VoiceOver (its own `.accessibilityLabel`: iOS doesn't read a text
+/// field's title when it has a prompt), so the visible one is hidden, and reads its error as a hint,
+/// as the web's `aria-describedby`. `accessory` sits at the end of the label row (Sign in's "Forgot
+/// password?"). `focus` and `value` are the form's `@FocusState` and this field's case in it, as
+/// given to the field's own `.focused(_:equals:)`: focused, the box draws the web's focus border and
+/// ring, and tapping anywhere in the box puts the keyboard in the field, not just on its line of text.
 struct FormField<Field: View, Accessory: View>: View {
     let label: String
     let error: String?
@@ -131,6 +131,7 @@ struct PasswordField<Focus: Hashable>: View {
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .focused(focus, equals: field)
+            .accessibilityLabel(label)
 
             Button(revealed ? "Hide" : "Show") {
                 let wasFocused = focus.wrappedValue == field
@@ -188,7 +189,8 @@ extension View {
     #endif
 
     /// The box around a text field: white with a hairline, as on the web. Focused, the border turns
-    /// ink with a soft teal ring just outside it; with an error, the border is the error colour.
+    /// ink with a soft teal ring just outside it; with an error, the border is the error colour, and
+    /// so is the ring when it's focused (a teal ring around a red border read as both at once).
     /// `onTap` gets the taps the field itself doesn't: above and below its line of text, and in the
     /// padding.
     func fieldBox(invalid: Bool = false, focused: Bool = false, onTap: (() -> Void)? = nil) -> some View {
@@ -212,7 +214,8 @@ extension View {
             .background {
                 if focused {
                     RoundedRectangle(cornerRadius: Theme.Radius.control + ringInset, style: .continuous)
-                        .strokeBorder(Theme.Colors.focusRing, lineWidth: Theme.Size.focusRing)
+                        .strokeBorder(invalid ? Theme.Colors.errorRing : Theme.Colors.focusRing,
+                                      lineWidth: Theme.Size.focusRing)
                         .padding(-ringInset)
                 }
             }

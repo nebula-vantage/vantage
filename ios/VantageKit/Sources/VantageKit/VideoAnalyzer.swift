@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import CoreML
 import Foundation
 
 public struct AnalysisResult: Sendable {
@@ -19,11 +20,11 @@ protocol FrameDetecting { func detect(_ image: CIImage) throws -> [Detection] }
 extension Detector: FrameDetecting {}
 
 public actor VideoAnalyzer {
-  private let makeDetector: @Sendable (URL, Bool) throws -> any FrameDetecting
+  private let makeDetector: @Sendable (URL, MLComputeUnits) throws -> any FrameDetecting
 
-  public init() { makeDetector = { try Detector(url: $0, backgroundSafe: $1) } }
+  public init() { makeDetector = { try Detector(url: $0, computeUnits: $1) } }
 
-  init(makeDetector: @escaping @Sendable (URL, Bool) throws -> any FrameDetecting) {
+  init(makeDetector: @escaping @Sendable (URL, MLComputeUnits) throws -> any FrameDetecting) {
     self.makeDetector = makeDetector
   }
 
@@ -37,15 +38,37 @@ public actor VideoAnalyzer {
     }
   }
 
+  private static func startReader(
+    asset: AVURLAsset, track: AVAssetTrack, duration: Double, resumeTime: Double?
+  ) async throws -> (AVAssetReader, AVAssetReaderTrackOutput, CGImagePropertyOrientation) {
+    let reader = try AVAssetReader(asset: asset)
+    let orientation = Self.orientation(for: try await track.load(.preferredTransform))
+    // Keep main's BGRA decoder output so the model sees the same pixel values.
+    let output = AVAssetReaderTrackOutput(
+      track: track, outputSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+    output.alwaysCopiesSampleData = false
+    guard reader.canAdd(output) else { throw AnalysisError.message("Unsupported video format.") }
+    reader.add(output)
+    if let resumeTime {
+      let start = CMTime(seconds: resumeTime, preferredTimescale: 600_000)
+      reader.timeRange = CMTimeRange(
+        start: start,
+        duration: CMTimeSubtract(CMTime(seconds: duration, preferredTimescale: 600_000), start))
+    }
+    guard reader.startReading() else { throw reader.error ?? AnalysisError.message("Cannot decode video.") }
+    return (reader, output, orientation)
+  }
+
   /// Complete JSONL is published only at EOF. With resume enabled, cancellation leaves a
   /// recoverable journal; committed frames are replayed through the tracker, not the model.
   /// Default fresh analyses keep the old cancellation contract (no partial output retained).
   public func analyze(
-    video: URL, model: URL, destination: URL,
-    resume: Bool = false, backgroundSafe: Bool = false,
+    video: URL, model: URL, destination: URL, playbackDestination: URL? = nil,
+    resume: Bool = false, computeUnits: MLComputeUnits = Detector.defaultComputeUnits,
     progress: @Sendable (Double) async -> Void
   ) async throws -> AnalysisResult {
-    let identity = try DetectionJournal.Identity.inspect(video: video, model: model)
+    let identity = try DetectionJournal.Identity.inspect(
+      video: video, model: model, analyzer: "playback-v1-(computeUnits.rawValue)")
     let journal = try DetectionJournal(destination: destination, identity: identity, resume: resume)
     var completed = false
     defer {
@@ -60,15 +83,14 @@ public actor VideoAnalyzer {
     guard duration.isFinite, duration > 0 else {
       throw AnalysisError.message("Invalid video duration.")
     }
-    var tracker: BallTracker?
+    var playback = PlaybackTrackBuilder(keepsFrames: playbackDestination != nil)
     var frames = 0
     var ballFrames = 0
     var trackedBallFrames = 0
     var totalMilliseconds = 0.0
     var size = CGSize.zero
     func accumulate(_ record: FrameDetections) {
-      if tracker == nil { tracker = BallTracker(width: record.width, height: record.height) }
-      let selected = (try? tracker!.select(record.balls, at: record.timeSeconds)) ?? nil
+      let selected = playback.add(record)
       frames += 1
       ballFrames += record.balls.isEmpty ? 0 : 1
       trackedBallFrames += selected == nil ? 0 : 1
@@ -86,46 +108,34 @@ public actor VideoAnalyzer {
         averageMilliseconds: frames > 0 ? totalMilliseconds / Double(frames) : 0,
         width: size.width, height: size.height, durationSeconds: duration)
     }
+    func savePlayback() throws {
+      if let playbackDestination, let timeline = playback.timeline() {
+        try Task.checkCancellation()
+        _ = try? PlaybackTrack.save(timeline, to: playbackDestination)
+      }
+    }
     if journal.reusedCompletedOutput {
       try Task.checkCancellation()
       guard frames > 0 else {
         throw AnalysisError.message(
           "The saved analysis contains no decoded frames. Restart analysis to retry.")
       }
+      try savePlayback()
       await progress(1)
       completed = true
       return result()
     }
-    let reader = try AVAssetReader(asset: asset)
+    let (reader, output, orientation) = try await Self.startReader(
+      asset: asset, track: track, duration: duration, resumeTime: journal.records.last?.timeSeconds)
     defer { reader.cancelReading() }
     do {
-      let detector = try makeDetector(model, backgroundSafe)
-      let orientation = Self.orientation(for: try await track.load(.preferredTransform))
-      let output = AVAssetReaderTrackOutput(
-        track: track,
-        outputSettings: [
-          kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
-        ])
-      output.alwaysCopiesSampleData = false
-      guard reader.canAdd(output) else { throw AnalysisError.message("Unsupported video format.") }
-      reader.add(output)
-      if let last = journal.records.last {
-        let start = CMTime(seconds: last.timeSeconds, preferredTimescale: 600_000)
-        reader.timeRange = CMTimeRange(
-          start: start,
-          duration: CMTimeSubtract(CMTime(seconds: duration, preferredTimescale: 600_000), start))
-      }
-      guard reader.startReading() else {
-        throw reader.error ?? AnalysisError.message("Cannot decode video.")
-      }
+      let detector = try makeDetector(model, computeUnits)
       var lastTime = journal.records.last?.timeSeconds ?? -Double.infinity
       while let sample = output.copyNextSampleBuffer() {
         try Task.checkCancellation()
         guard let buffer = CMSampleBufferGetImageBuffer(sample) else { continue }
         let time = CMSampleBufferGetPresentationTimeStamp(sample).seconds
-        guard time.isFinite, time >= 0 else {
-          throw AnalysisError.message("Invalid video timestamp.")
-        }
+        guard time.isFinite, time >= 0 else { throw AnalysisError.message("Invalid video timestamp.") }
         // A seek can decode the already-committed boundary frame. Never append it twice.
         guard time > lastTime else { continue }
         let record: FrameDetections = try autoreleasepool {
@@ -146,10 +156,9 @@ public actor VideoAnalyzer {
       guard reader.status == .completed else {
         throw reader.error ?? AnalysisError.message("Video decoding stopped.")
       }
-      guard frames > 0 else {
-        throw AnalysisError.message("The video contains no decodable frames.")
-      }
+      guard frames > 0 else { throw AnalysisError.message("The video contains no decodable frames.") }
       try journal.finish()
+      try savePlayback()
       await progress(1)
       completed = true
       return result()

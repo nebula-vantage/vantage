@@ -1,25 +1,43 @@
 // Runs the iPhone app's analysis pipeline (same Core ML model, preprocessing, and tracker)
 // on a Mac. Useful for fixtures, desktop/mobile comparisons, and debugging without a phone.
 //
-//   swift run -c release vantage-analyze <model.mlpackage> <video> <detections.jsonl>
+//   swift run -c release vantage-analyze [--compute-units <units>] <model.mlpackage> <video> <detections.jsonl>
+//
+// `--compute-units` (cpuAndNeuralEngine, all, cpuAndGPU or cpuOnly) picks where Core ML may run
+// the model, to compare them; the default is the iPhone's (`Detector.defaultComputeUnits`).
 import CoreML
 import Foundation
 import VantageKit
 
-let arguments = CommandLine.arguments
-guard arguments.count == 4 else {
-    FileHandle.standardError.write(Data("usage: vantage-analyze <model.mlpackage> <video> <detections.jsonl>\n".utf8))
+let usage = "usage: vantage-analyze [--compute-units cpuAndNeuralEngine|all|cpuAndGPU|cpuOnly] "
+    + "<model.mlpackage> <video> <detections.jsonl>\n"
+var arguments = Array(CommandLine.arguments.dropFirst())
+var computeUnits = Detector.defaultComputeUnits
+if let flag = arguments.firstIndex(of: "--compute-units") {
+    let units: [String: MLComputeUnits] = [
+        "cpuAndNeuralEngine": .cpuAndNeuralEngine, "all": .all, "cpuAndGPU": .cpuAndGPU, "cpuOnly": .cpuOnly,
+    ]
+    guard arguments.indices.contains(flag + 1), let chosen = units[arguments[flag + 1]] else {
+        FileHandle.standardError.write(Data(usage.utf8))
+        exit(2)
+    }
+    computeUnits = chosen
+    arguments.removeSubrange(flag...(flag + 1))
+}
+guard arguments.count == 3 else {
+    FileHandle.standardError.write(Data(usage.utf8))
     exit(2)
 }
-let package = URL(fileURLWithPath: arguments[1])
-let video = URL(fileURLWithPath: arguments[2])
-let output = URL(fileURLWithPath: arguments[3])
+let package = URL(fileURLWithPath: arguments[0])
+let video = URL(fileURLWithPath: arguments[1])
+let output = URL(fileURLWithPath: arguments[2])
 
 do {
     let compiled = try MLModel.compileModel(at: package)
     defer { try? FileManager.default.removeItem(at: compiled) }
     let reporter = ProgressReporter()
-    let result = try await VideoAnalyzer().analyze(video: video, model: compiled, destination: output) { value in
+    let result = try await VideoAnalyzer().analyze(video: video, model: compiled, destination: output,
+                                                   computeUnits: computeUnits) { value in
         await reporter.report(value)
     }
     let summary: [String: Any] = [

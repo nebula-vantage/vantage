@@ -33,7 +33,7 @@ struct PlayerView: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical)
-        .navigationTitle(run.sourceName)
+        .navigationTitle(run.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
         .sheet(isPresented: $showingShare) {
@@ -55,6 +55,7 @@ struct PlayerView: View {
     // MARK: Video + overlay
 
     private var video: some View {
+        // swiftlint:disable:next accessibility_trait_for_button - the Play/Pause button below is the accessible control
         OverlayVideo(player: controller.player, timeline: timeline, options: options,
                      aspectRatio: run.videoAspectRatio) { frame, index in
             hud(frame: frame, index: index)
@@ -105,6 +106,7 @@ struct PlayerView: View {
                     Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill").font(.title2)
                         .frame(width: 44)
                 }
+                .accessibilityLabel(controller.isPlaying ? "Pause" : "Play")
                 Button { controller.step(1) } label: { Image(systemName: "forward.frame.fill") }
                     .accessibilityLabel("Next frame")
                 Spacer()
@@ -214,7 +216,8 @@ struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
 
     final class LayerView: UIView {
-        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        // swiftlint:disable:next force_cast - layerClass makes UIKit create an AVPlayerLayer
         var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
     }
 

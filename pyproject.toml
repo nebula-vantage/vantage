@@ -33,7 +33,10 @@ coreml = [
     "numpy==2.3.5",
 ]
 dev = [
+    "coverage[toml]>=7.10,<8",
+    "mypy>=2.4,<3",
     "ruff>=0.14,<1",
+    "types-pyyaml>=6",
 ]
 
 [tool.uv]
@@ -52,4 +55,120 @@ line-length = 100
 extend-exclude = ["output", "artifacts", "reports", "input", "build"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "B"]
+select = [
+    "E4", "E7", "E9", "F", "I", "B",
+    "A",      # shadowed builtins
+    "ASYNC",  # blocking calls in async code
+    "BLE",    # blind `except Exception` that hides the error
+    "C4",     # comprehensions
+    "DTZ",    # naive datetimes
+    "EXE",    # shebangs
+    "FLY",    # static joins
+    "FURB",   # refurb modernizations
+    "G",      # logging format strings
+    "ISC",    # implicit string concatenation (missing commas)
+    "LOG",    # logging misuse
+    "PERF",   # performance anti-patterns
+    "PGH",    # blanket noqa and type: ignore
+    "PIE",    # unnecessary code
+    "PLE",    # pylint errors
+    "PLW",    # pylint warnings
+    "RET",    # inconsistent returns
+    "RUF",    # ruff-specific checks
+    "S",      # bandit security checks
+    "SIM",    # simplifications
+    "T10",    # leftover debugger calls
+    "TID",    # tidy imports
+    "UP",     # pyupgrade for Python 3.11
+]
+# Typographic characters used on purpose in coaching copy and its tests.
+allowed-confusables = ["×", "–"]
+
+[tool.ruff.lint.flake8-builtins]
+# Evaluation sources are registered with `license=`, like their Source.license field.
+ignorelist = ["license"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests: `assert` narrows Optional values for mypy, and the suites never run with -O.
+"**/test_*.py" = ["S101"]
+# Deliberate subprocess calls with a fixed argv list and no shell: ffmpeg (bundled by
+# imageio-ffmpeg), and the Claude Code and Codex CLIs.
+"pipeline/vantage/{coach_engines,coaching_video,game_names,video_input}.py" = ["S603"]
+"pipeline/tests/{test_game_names,test_live_overlay}.py" = ["S603"]
+"ml/eval_data.py" = ["S603"]
+# Tools that run git, ffmpeg and ffprobe from PATH.
+"ml/train.py" = ["S607"]
+
+[tool.mypy]
+python_version = "3.11"
+files = [
+    "pipeline/vantage",
+    "pipeline/tests",
+    "pipeline/diagnostics",
+    "ml",
+    "tools/coreml",
+    "fuzz",
+]
+check_untyped_defs = true
+strict_equality = true
+warn_unreachable = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unused_configs = true
+enable_error_code = [
+    "possibly-undefined",
+    "redundant-expr",
+    "truthy-bool",
+    "truthy-iterable",
+    "ignore-without-code",
+    "deprecated",
+    "exhaustive-match",
+    "redundant-self",
+    "unused-awaitable",
+    "unimported-reveal",
+]
+
+[[tool.mypy.overrides]]
+# Fully annotated modules stay that way. Add a module once all its functions are annotated.
+module = [
+    "vantage",
+    "vantage.__main__",
+    "vantage.accounts",
+    "vantage.ball_physics",
+    "vantage.ball_tracker",
+    "vantage.coaching_video",
+    "vantage.config",
+    "vantage.detector",
+    "vantage.game_names",
+    "vantage.records",
+    "vantage.video_input",
+]
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+# Installed without type hints: no py.typed marker and no stub package.
+module = ["coremltools", "coremltools.*", "imageio_ffmpeg", "imageio_ffmpeg.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Atheris is only installed in the fuzzing image (fuzz/README.md), not in the project.
+module = ["atheris"]
+ignore_missing_imports = true
+
+[tool.coverage.run]
+# scripts/test.sh runs each suite under coverage, then combines the data files.
+parallel = true
+branch = true
+# The coaching server answers on threads; analysis runs in a spawned worker process.
+concurrency = ["thread", "multiprocessing"]
+source = ["pipeline/vantage", "ml", "tools/coreml"]
+omit = ["ml/test_*.py", "tools/coreml/test_*.py"]
+
+[tool.coverage.report]
+# 78.34% of statements and branches when this floor was set, rounded down. Raise it as tests
+# are added; don't lower it to get a change through.
+fail_under = 78
+precision = 2
+show_missing = true
+skip_covered = true
+skip_empty = true

@@ -4,13 +4,21 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f6f8" />
+    <script src="/theme.js"></script>
     <title>Vantage</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Add to Home Screen: the app icon (the iPhone app's), and Vantage opens without browser bars. -->
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Vantage" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <link rel="stylesheet" href="/fonts.css" />
     <link rel="stylesheet" href="/app.css" />
     <script src="/api.js" defer></script>
     <script src="/replay.js" defer></script>
-    <script src="/app.js" defer></script>
+    <script src="/overlay.js" defer></script>
+    <script type="module" src="/app.js"></script>
   </head>
   <body class="is-booting">
     <a class="skip-link" href="#main">Skip to content</a>
@@ -80,7 +88,7 @@
         </button>
         <a id="account-chip" class="account-chip" href="/account" data-route>
           <span id="account-initials" class="avatar" aria-hidden="true"></span>
-          <span class="account-chip-text"><strong id="account-name"></strong><span>On this computer</span></span>
+          <span class="account-chip-text"><span class="sr-only">Account: </span><strong id="account-name"></strong><span>On this computer</span></span>
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
         </a>
       </div>
@@ -95,7 +103,18 @@
           <div class="page-title-line">
             <h1 id="page-title">Games</h1>
             <span id="demo-badge" class="badge badge-muted" hidden>SYNTHETIC</span>
+            <button id="rename-button" class="text-button rename-button" type="button" hidden>Rename</button>
           </div>
+          <form id="rename-form" class="rename-form" novalidate hidden>
+            <label class="sr-only" for="rename-input">Game name</label>
+            <input id="rename-input" type="text" maxlength="120" autocomplete="off" enterkeyhint="done" />
+            <div class="rename-actions">
+              <button class="button button-primary button-small" type="submit">Save</button>
+              <button id="rename-cancel" class="text-button" type="button">Cancel</button>
+            </div>
+            <p id="rename-error" class="field-error" role="alert" hidden></p>
+            <p class="rename-hint">Leave it empty to go back to the automatic name.</p>
+          </form>
           <p id="page-description">Your game. A clearer picture. A next step.</p>
         </div>
         <div id="export-control" class="export-control" hidden>
@@ -114,6 +133,7 @@
               <path d="M12 15V3m-4 4 4-4 4 4M7 10H4v11h16V10h-3" /></svg
             >Export report
           </button>
+          <button id="delete-button" class="text-button delete-button" type="button" hidden>Delete game</button>
         </div>
       </header>
       <div id="error-banner" class="error-banner" role="alert" hidden></div>
@@ -128,13 +148,22 @@
           <strong id="analysis-banner-title"></strong>
           <p id="analysis-banner-copy"></p>
         </div>
-        <button
-          id="analysis-banner-open"
-          class="button button-secondary"
-          type="button"
-        >
-          View progress
-        </button>
+        <div class="analysis-banner-actions">
+          <button
+            id="analysis-banner-open"
+            class="button button-secondary"
+            type="button"
+          >
+            View progress
+          </button>
+          <button
+            id="analysis-banner-dismiss"
+            class="banner-dismiss"
+            type="button"
+            aria-label="Dismiss analysis status"
+            hidden
+          >×</button>
+        </div>
       </section>
       <div id="loading" class="loading-state" role="status">
         <span class="loading-ring" aria-hidden="true"></span> <span id="loading-copy">Opening your games…</span>
@@ -145,12 +174,28 @@
           <span class="upload-tile-copy"><strong>Bring your game into focus.</strong><span>Upload a match video. Review the play. Find your next practice focus.</span></span>
           <span class="upload-tile-action">Analyze a video <span aria-hidden="true">↗</span></span>
         </button>
-        <div class="games-heading"><h2>Your games</h2><div class="games-heading-tools"><span id="games-count" class="small-label"></span><a id="sample-link" class="text-button" href="/games/sample" data-route>Sample game</a><button id="import-button" class="text-button" type="button">Import analysis</button><input id="stats-file" type="file" accept=".json,application/json" hidden /><button id="games-refresh" class="text-button" type="button">Refresh</button></div></div>
+        <section id="return-focus" class="return-focus surface" aria-label="Next session focus" hidden>
+          <div class="return-focus-copy">
+            <span class="small-label"><span class="accent-dot" aria-hidden="true"></span> UP NEXT FOR COURT</span>
+            <h2 id="return-focus-title"></h2>
+            <p id="return-focus-meta"></p>
+          </div>
+          <a id="return-focus-link" class="button button-secondary" href="/games" data-route>Open practice plan →</a>
+        </section>
+        <div class="games-heading"><h2>Your games</h2><div class="games-heading-tools"><span id="games-count" class="small-label"></span><a id="sample-link" class="text-button" href="/games/sample" data-route>Sample game</a><button id="import-button" class="text-button" type="button">Import analysis</button><input id="stats-file" type="file" accept=".json,application/json" hidden /></div></div>
         <div id="games-empty" class="games-empty" hidden>
           <div class="empty-court" aria-hidden="true"></div>
           <h3>Your next game starts here.</h3>
           <p>Uploaded games and their analysis stay together in this library.</p>
-          <p class="empty-sample">Just looking around? <a href="/games/sample" data-route>Explore the sample game</a>.</p>
+          <ul class="filming-tips" aria-label="Before you film">
+            <li><span>01</span><div><strong>Steady behind the baseline</strong><p>Fence mount or tripod at chest height or higher.</p></div></li>
+            <li><span>02</span><div><strong>All four outer corners in view</strong><p>Use 0.5× or 1× wide so the full court stays visible.</p></div></li>
+            <li><span>03</span><div><strong>Matches, drills, or club replays</strong><p>1080p at 60 fps — or any Save My Play / PodPlay clip.</p></div></li>
+          </ul>
+          <div class="empty-sample">
+            <span>No clip handy yet?</span>
+            <a class="button button-secondary button-small" href="/games/sample" data-route>Explore the sample game →</a>
+          </div>
         </div>
         <div id="games-list" class="games-grid"></div>
         <p class="library-note">Analyzed videos are saved on this computer. Imported statistics are temporary and last until this page is reloaded.</p>
@@ -217,12 +262,22 @@
           <h2 id="storage-title">Where your games live</h2>
           <p class="account-note"><span class="status-dot" aria-hidden="true"></span>Your account and games are saved on this computer. Videos are analyzed here; AI coaching sends still frames only when you ask for a review.</p>
         </section>
+        <section class="surface account-section" aria-labelledby="appearance-title">
+          <h2 id="appearance-title">Appearance</h2>
+          <div id="appearance" class="segmented appearance-choice" role="group" aria-labelledby="appearance-title">
+            <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+            <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+            <button type="button" data-theme-choice="dark" aria-pressed="false">Dark</button>
+          </div>
+          <p class="form-status appearance-note">System follows this computer's light or dark setting. Saved on this browser.</p>
+        </section>
         <div class="account-signout">
           <button id="sign-out-button" class="button button-secondary" type="button">Sign out</button>
         </div>
       </section>
       <div id="workspace" hidden>
         <nav id="game-tabs" class="game-tabs" aria-label="Game sections">
+          <span id="game-tabs-indicator" class="game-tabs-indicator" aria-hidden="true" hidden></span>
           <a id="overview-tab" href="/games" data-route>Overview</a>
           <a id="replay-tab" href="/games" data-route>3D replay</a>
           <a id="coaching-tab" href="/games" data-route>Coaching</a>
@@ -243,6 +298,7 @@
                   ><button type="button" data-replay-view="side" aria-pressed="false" title="Sideline view (4)">Sideline</button
                   ><button type="button" data-replay-view="you" aria-pressed="false" title="Follow your player (5)" disabled>Behind you</button>
                 </div>
+                <p class="replay-touch-hint" aria-hidden="true">Drag to turn · Pinch to zoom · Tap a player</p>
               </div>
               <div
                 id="replay-stage"
@@ -342,7 +398,7 @@
                     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="m9 5 11 7-11 7z" />
                     </svg></button
-                  ><span class="video-empty-copy">Add matching video</span>
+                  ><span id="video-empty-copy" class="video-empty-copy">Add matching video</span>
                 </div>
                 <div class="video-badges">
                   <span id="video-duration" class="video-duration"></span
@@ -350,13 +406,25 @@
                 </div>
               </div>
               <div id="video-container" class="video-container" hidden>
-                <video
-                  id="session-video"
-                  controls
-                  preload="metadata"
-                  playsinline
-                  aria-label="Session review video"
-                ></video>
+                <!-- The recording, with the detection overlay drawn over it live (overlay.js). Full
+                     screen takes the whole stage, so the overlay comes along. -->
+                <div id="video-stage" class="video-stage">
+                  <video
+                    id="session-video"
+                    controls
+                    controlslist="nofullscreen"
+                    preload="metadata"
+                    playsinline
+                    aria-label="Session review video"
+                  ></video>
+                  <canvas id="video-overlay" class="video-overlay" aria-hidden="true" hidden></canvas>
+                  <button id="video-fullscreen" class="video-fullscreen" type="button" aria-label="Full screen" title="Full screen" hidden>
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                      <path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
+                      <path class="exit" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
+                    </svg>
+                  </button>
+                </div>
                 <p id="video-status" class="video-status" role="status"></p>
               </div>
             </section>
@@ -385,14 +453,21 @@
                 <div class="ai-coach-fields">
                   <div class="ai-field">
                     <label for="ai-coach-player">Which player are you? <span>Optional</span></label>
+                    <div id="ai-coach-slots" class="ai-coach-slots" role="group" aria-label="Quick court position">
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Near left">Near left</button>
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Near right">Near right</button>
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Far left">Far left</button>
+                      <button type="button" class="ai-slot-chip" data-coach-slot="Far right">Far right</button>
+                    </div>
                     <input
                       id="ai-coach-player"
                       type="text"
                       maxlength="200"
                       autocomplete="off"
                       spellcheck="false"
-                      placeholder="e.g. near side, white shirt"
+                      placeholder="e.g. Near left, white shirt"
                     />
+                    <p id="ai-coach-player-sync" class="ai-coach-sync-note" hidden></p>
                   </div>
                   <div id="ai-coach-engine-field" class="ai-field" hidden>
                     <label for="ai-coach-engine-select">Coach</label>
@@ -497,7 +572,7 @@
                       id="court-map"
                       class="court-map"
                       viewBox="-1 -1 8.1 15.41"
-                      role="img"
+                      role="group"
                       aria-label="Estimated bounce candidates across both sides of the court"
                     >
                       <rect
@@ -506,26 +581,25 @@
                         width="8.1"
                         height="15.41"
                         rx=".45"
-                        fill="#cfd8df"
+                        class="court-map-surround"
                       />
                       <rect
                         x="0"
                         y="0"
                         width="6.1"
                         height="13.41"
-                        fill="#e7ecef"
-                        stroke="#fff"
+                        class="court-map-surface"
                         stroke-width=".09"
                       />
                       <path
                         d="M0 4.575H6.1M0 8.835H6.1M3.05 0V4.575M3.05 8.835V13.41"
                         fill="none"
-                        stroke="#fff"
+                        class="court-map-line"
                         stroke-width=".09"
                       />
                       <path
                         d="M0 6.705H6.1"
-                        stroke="#fff"
+                        class="court-map-line"
                         stroke-width=".09"
                         stroke-dasharray=".14 .09"
                       />
@@ -540,6 +614,13 @@
                       to check the contact and location before drawing
                       conclusions.
                     </p>
+                    <div
+                      id="court-filters"
+                      class="court-filters"
+                      role="group"
+                      aria-label="Filter bounce candidates"
+                    ></div>
+                    <div id="court-selected" class="court-selected" aria-live="polite"></div>
                     <div
                       class="court-legend"
                       aria-label="Landing marker legend"
@@ -790,7 +871,8 @@
             <path d="M12 15V3m-5 5 5-5 5 5M4 14v6h16v-6" />
           </svg>
           <h3>Bring your game into focus.</h3>
-          <p>Drop a video here, or choose a file.</p>
+          <p class="analysis-drop-hint">Drop a video here, or choose a file.</p>
+          <p class="analysis-touch-hint">Choose a video from your library.</p>
           <button
             id="analysis-choose-file"
             class="button button-primary"
@@ -805,15 +887,12 @@
             hidden
           />
           <p id="analysis-file-limits" class="analysis-file-limits">
-            MP4, MOV, M4V, WebM or AVI · up to 512 MB · 20 minutes
+            MP4, MOV, M4V, WebM or AVI · up to 4 GB · 20 minutes
           </p>
         </div>
         <div class="analysis-camera-notes">
           <span class="status-dot" aria-hidden="true"></span>
-          <p>
-            Keep the camera fixed and all four court corners visible. Your video
-            is processed on this computer.
-          </p>
+          <p>Keep the camera fixed and all four court corners visible.</p>
         </div>
       </section>
       <section
@@ -858,22 +937,48 @@
             </button>
           </div>
         </div>
-        <p class="calibration-order">
-          Near-left → near-right → far-right → far-left. “Near” is the end
-          closest to the camera.
-        </p>
-        <div class="calibration-frame">
+        <div class="calibration-guide" aria-label="Corner selection order">
+          <ol id="calibration-step-pills" class="calibration-step-pills">
+            <li data-corner-step="0"><span>1</span>Near-left</li>
+            <li data-corner-step="1"><span>2</span>Near-right</li>
+            <li data-corner-step="2"><span>3</span>Far-right</li>
+            <li data-corner-step="3"><span>4</span>Far-left</li>
+          </ol>
+          <svg class="calibration-mini-court" viewBox="0 0 132 74" aria-hidden="true">
+            <path d="M18 58 L40 14 H92 L114 58 Z" fill="#1e2c35" stroke="#536b78" stroke-width="1.5" />
+            <path d="M29 36 H103 M33 28 H99 M24 46 H108 M66 14 V28 M66 46 V58" fill="none" stroke="#425864" stroke-width="1.1" />
+            <g data-mini-corner="0"><circle cx="18" cy="58" r="6.5" /><text x="18" y="58">1</text></g>
+            <g data-mini-corner="1"><circle cx="114" cy="58" r="6.5" /><text x="114" y="58">2</text></g>
+            <g data-mini-corner="2"><circle cx="92" cy="14" r="6.5" /><text x="92" y="14">3</text></g>
+            <g data-mini-corner="3"><circle cx="40" cy="14" r="6.5" /><text x="40" y="14">4</text></g>
+            <text x="66" y="71" class="calibration-mini-cam">CAMERA END</text>
+          </svg>
+        </div>
+        <p id="calibration-warning" class="error-banner calibration-warning" role="alert" hidden></p>
+        <div id="calibration-frame" class="calibration-frame">
+          <div id="calibration-loading" class="calibration-loading">
+            <span class="loading-ring" aria-hidden="true"></span>
+            <span>Loading court frame…</span>
+          </div>
           <img
             id="analysis-preview"
-            alt="First video frame for selecting the four court corners"
+            alt="Video frame for selecting the four court corners"
           /><svg
             id="calibration-overlay"
             class="calibration-overlay"
             role="img"
             aria-label="Selected court corners"
           ></svg>
+          <div id="calibration-loupe" class="calibration-loupe" aria-hidden="true" hidden></div>
         </div>
-        <p id="calibration-video-meta" class="calibration-video-meta"></p>
+        <p class="calibration-edge-hint">A corner just out of view? Mark it in the dark border, where its two lines would meet.</p>
+        <div class="calibration-meta-row">
+          <p id="calibration-video-meta" class="calibration-video-meta"></p>
+          <div class="calibration-scrubber">
+            <label for="calibration-frame-time">Frame <span id="calibration-frame-label">0:00</span></label>
+            <input id="calibration-frame-time" type="range" min="0" max="10" step="0.5" value="0" aria-label="Choose a clearer frame if a corner is blocked" />
+          </div>
+        </div>
         <details class="calibration-coordinates">
           <summary>Enter or adjust corner coordinates</summary>
           <p>
@@ -963,22 +1068,27 @@
             </fieldset>
           </div>
         </details>
-        <label class="analysis-synthetic-label"
-          ><input id="analysis-synthetic" type="checkbox" /> This is a
-          synthetic/demo video</label
-        >
-        <p class="analysis-synthetic-note">
-          Use this for animations or simulated footage so results stay clearly
-          labeled.
-        </p>
-        <button
-          id="analysis-start"
-          class="button button-primary"
-          type="button"
-          disabled
-        >
-          Run analysis
-        </button>
+        <!-- A QA tool, shown in developer mode only (?developer=1, see app.js). -->
+        <div id="analysis-synthetic-field" hidden>
+          <label class="analysis-synthetic-label"
+            ><input id="analysis-synthetic" type="checkbox" /> This is a
+            synthetic/demo video</label
+          >
+          <p class="analysis-synthetic-note">
+            Use this for animations or simulated footage so results stay clearly
+            labeled.
+          </p>
+        </div>
+        <div class="calibration-actions">
+          <button
+            id="analysis-start"
+            class="button button-primary"
+            type="button"
+            disabled
+          >
+            Run analysis
+          </button>
+        </div>
       </section>
       <section id="analysis-result-panel" class="analysis-result-panel" hidden>
         <h3 id="analysis-result-title"></h3>
@@ -989,7 +1099,7 @@
           type="button"
           hidden
         >
-          View coaching results</button
+          View results</button
         ><button
           id="analysis-another"
           class="button button-secondary"
@@ -1008,6 +1118,9 @@
         </button>
       </footer>
     </dialog>
-    <div id="toast" class="toast" role="status" hidden></div>
+    <div id="toast" class="toast" hidden>
+      <p id="toast-message" role="status"></p>
+      <button id="toast-close" class="toast-close" type="button" aria-label="Dismiss">×</button>
+    </div>
   </body>
 </html>

@@ -10,10 +10,10 @@ import Foundation
 // calibration.json has the shape pipeline/vantage/court.py `save_calibration` writes.
 //
 // Per run folder (Documents/Runs/<id>/):
-//   calibration.json  written when the user marks court corners on a saved game
-//   stats.json        written by MatchStatsEngine from detections.jsonl + those corners
+//   calibration.json  written by the app when the user marks the court corners
+//   stats.json        written after analysis from detections.jsonl + calibration.json
 //
-// Engine entry point (MatchStatsEngine.swift), pure so stats can be recomputed from saved detections:
+// Engine entry point (VantageKit), pure so stats can be recomputed from saved detections:
 //   GameStats.compute(frames: [FrameDetections], calibration: CourtCalibration) throws -> GameStats
 //
 // Conventions (the pipeline's): times in seconds from the start of the video; points are [x, y]
@@ -56,7 +56,7 @@ private func encodePair(_ x: Double, _ y: Double, to encoder: Encoder) throws {
     try container.encode(y)
 }
 
-/// The four outer court corners the user marks on the first frame.
+/// The four outer court corners marked on one frame of a fixed-camera clip.
 public struct CourtCalibration: Codable, Sendable, Hashable {
     public static let fileName = "calibration.json"
     /// Size of the frame the corners were marked on.
@@ -65,8 +65,11 @@ public struct CourtCalibration: Codable, Sendable, Hashable {
     /// Near-left, near-right, far-right, far-left.
     public var corners: [PixelPoint]
 
-    public init(width: Int, height: Int, corners: [PixelPoint]) {
-        self.width = width; self.height = height; self.corners = corners
+    /// Where to reopen the editor. This is not a time range for the homography.
+    public var frameTime: Double?
+
+    public init(width: Int, height: Int, corners: [PixelPoint], frameTime: Double? = nil) {
+        self.width = width; self.height = height; self.corners = corners; self.frameTime = frameTime
     }
 
     public init(from decoder: Decoder) throws {
@@ -74,6 +77,7 @@ public struct CourtCalibration: Codable, Sendable, Hashable {
         width = try container.decode(Int.self, forKey: .width)
         height = try container.decode(Int.self, forKey: .height)
         corners = try container.decode([PixelPoint].self, forKey: .corners)
+        frameTime = try container.decodeIfPresent(Double.self, forKey: .frameTime)
         guard corners.count == 4 else {
             throw DecodingError.dataCorruptedError(forKey: .corners, in: container,
                                                    debugDescription: "Expected 4 corners, got \(corners.count).")

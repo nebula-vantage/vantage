@@ -31,11 +31,11 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable
 
 from labeling import save_labels
 
@@ -60,7 +60,7 @@ class Source:
     fetch: Callable  # fetch(root: Path) -> list of clip records from write_clip
 
 
-SOURCES = {}
+SOURCES: dict[str, Source] = {}
 
 
 def source(name, *, sport, view, license, url, download_size):
@@ -77,7 +77,11 @@ def source(name, *, sport, view, license, url, download_size):
 
 
 def open_url(url, *, headers=None, opener=None, timeout=120):
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+    if not url.startswith(("https://", "http://")):
+        raise ValueError(f"Not an HTTP(S) URL: {url}")
+    request = urllib.request.Request(  # noqa: S310 - scheme checked above
+        url, headers={"User-Agent": USER_AGENT, **(headers or {})}
+    )
     return (opener or urllib.request.build_opener()).open(request, timeout=timeout)
 
 
@@ -176,34 +180,35 @@ class RemoteFile(io.RawIOBase):
 
     def _fetch(self, start, length):
         end = min(start + length, self.size) - 1
-        for attempt in range(4):
+        for attempt in range(3):
             try:
-                with open_url(
-                    self.url,
-                    headers={"Range": f"bytes={start}-{end}"},
-                    opener=self.opener,
-                    timeout=300,
-                ) as response:
-                    # A 200 (whole file) or an HTML login page must never be read as archive bytes.
-                    if (
-                        response.status != 206
-                        or response.headers.get("Content-Range")
-                        != f"bytes {start}-{end}/{self.size}"
-                    ):
-                        raise OSError(
-                            f"{self.url}: asked for bytes {start}-{end}, got HTTP {response.status} "
-                            f"{response.headers.get('Content-Range')!r}"
-                        )
-                    # Read at most one extra byte to detect oversized responses
-                    # without buffering an unexpected whole archive.
-                    data = response.read(end - start + 2)
-                if len(data) != end - start + 1:
-                    raise OSError(f"{self.url}: range {start}-{end} returned {len(data)} bytes")
-                return data
+                return self._fetch_range(start, end)
             except TRANSIENT:
-                if attempt == 3:
-                    raise
                 time.sleep(5 * (attempt + 1))
+        return self._fetch_range(start, end)  # the fourth and last attempt raises its error
+
+    def _fetch_range(self, start, end):
+        with open_url(
+            self.url,
+            headers={"Range": f"bytes={start}-{end}"},
+            opener=self.opener,
+            timeout=300,
+        ) as response:
+            # A 200 (whole file) or an HTML login page must never be read as archive bytes.
+            if (
+                response.status != 206
+                or response.headers.get("Content-Range") != f"bytes {start}-{end}/{self.size}"
+            ):
+                raise OSError(
+                    f"{self.url}: asked for bytes {start}-{end}, got HTTP {response.status} "
+                    f"{response.headers.get('Content-Range')!r}"
+                )
+            # Read at most one extra byte to detect oversized responses
+            # without buffering an unexpected whole archive.
+            data = response.read(end - start + 2)
+        if len(data) != end - start + 1:
+            raise OSError(f"{self.url}: range {start}-{end} returned {len(data)} bytes")
+        return data
 
     def readinto(self, buffer):
         self._checkClosed()
@@ -336,7 +341,7 @@ def encode_frames(images, fps, output):
             str(staged),
         ]
         result = subprocess.run(
-            command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, check=False
         )
         if result.returncode:
             raise RuntimeError(f"ffmpeg failed for {output}: {result.stderr[-1500:].strip()}")
@@ -386,14 +391,14 @@ def write_clip(root, name, video, points, *, notes=""):
         )
     labels = {}
     for frame, value in sorted(points.items()):
-        value = value if isinstance(value, dict) else {"ball": value}
-        point = value["ball"]
+        fields = value if isinstance(value, dict) else {"ball": value}
+        point = fields["ball"]
         label = {
             "time_s": round(frame / fps, 6),
             "ball": None if point is None else ball_box(point[0], point[1], size),
             "origin": "external" if point is not None else "absent",
         }
-        label.update({k: v for k, v in value.items() if k != "ball" and v is not None})
+        label.update({k: v for k, v in fields.items() if k != "ball" and v is not None})
         labels[frame] = label
     path = Path(root) / "labels" / f"{name}.json"
     # absolute(), not resolve(): ml/external may be a symlink to a copy shared between checkouts.
@@ -425,7 +430,7 @@ def fetch_source(name):
         "view": spec.view,
         "license": spec.license,
         "url": spec.url,
-        "retrieved": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "retrieved": datetime.now(UTC).isoformat(timespec="seconds"),
         "clips": clips,
     }
     (root / "source.json").write_text(json.dumps(record, indent=1) + "\n")

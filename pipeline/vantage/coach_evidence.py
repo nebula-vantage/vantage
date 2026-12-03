@@ -19,7 +19,7 @@ import threading
 from bisect import bisect_left
 from collections import Counter
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple, TypeGuard
 
 import numpy as np
 
@@ -30,7 +30,11 @@ EVIDENCE_VERSION = 1
 COACH_DIR = ".coach"
 FRAMES_DIR = "frames"
 FRAME_NAME = re.compile(r"[a-z0-9-]{1,48}\.jpg")
-VIDEO_NAMES = ("source.mp4", "prepared.mp4", "annotated.mp4")  # clean videos first
+# The recording a run analyzed, as browsers play it (H.264 with its sound, from
+# video_input.prepare_video): an upload's, then the command line's. The app plays one under its
+# live overlay (coaching_server); the coach prefers them to annotated.mp4's burnt-in boxes.
+CLEAN_VIDEO_NAMES = ("source.mp4", "prepared.mp4")
+VIDEO_NAMES = (*CLEAN_VIDEO_NAMES, "annotated.mp4")  # clean videos first
 
 MAX_STATS_BYTES = 2 * 1024 * 1024
 MAX_EVIDENCE_BYTES = 4 * 1024 * 1024
@@ -108,8 +112,13 @@ def _run_lock(run_dir: Path):
         return _LOCKS.setdefault(str(run_dir), threading.RLock())
 
 
-def _finite(value):
-    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+def _finite(value: object) -> TypeGuard[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # An integer too large for a float, which JSON allows.
+        return False
 
 
 def _clock(seconds):
@@ -240,7 +249,7 @@ def _locate(players, homography, court):
     from vantage.court import project
 
     epsilon = CONFIG["court"]["projection_epsilon"]
-    sides = ([], [])
+    sides: tuple[list[_Player], list[_Player]] = ([], [])
     for item in players[:MAX_PLAYERS]:
         if not isinstance(item, dict):
             continue
@@ -280,11 +289,11 @@ def _read_samples(path, homography, court, duration, *, stride=1, first=0, last=
         if check is not None and count % 2000 == 0:
             check()
         prefix = _INDEX_PREFIX.match(line)
-        if prefix:
-            index = int(prefix[1])
-            if last is not None and index > last:
+        if prefix:  # skip unwanted frames before parsing their JSON
+            listed = int(prefix[1])
+            if last is not None and listed > last:
                 break  # tracks are written in frame order
-            if index < first or (index - first) % stride:
+            if listed < first or (listed - first) % stride:
                 continue
         try:
             record = json.loads(line)
@@ -489,7 +498,7 @@ def _even(count, wanted):
 def _select_moments(stats, samples, positioned, last_s, max_moments):
     rallies = stats.get("rallies", [])
     crossings = [event["time_s"] for event in stats.get("crossing_events", [])]
-    chosen = []
+    chosen: list[dict[str, Any]] = []
 
     def rally_at(t):
         return next((r["id"] for r in rallies if r["start_s"] <= t <= r["end_s"]), None)
@@ -547,7 +556,8 @@ def _select_moments(stats, samples, positioned, last_s, max_moments):
             if remaining and quota[identity] < len(times):
                 quota[identity] += 1
                 remaining -= 1
-    preferred, fallback = [], []
+    preferred: list[dict[str, Any]] = []
+    fallback: list[dict[str, Any]] = []
     for identity, times in shot_times.items():
         picked = set(_even(len(times), quota[identity]))
         for i, t in enumerate(times):
@@ -589,9 +599,9 @@ def _select_moments(stats, samples, positioned, last_s, max_moments):
             (run for run in runs if len(run["samples"]) >= 3),
             key=lambda run: (-len(run["samples"]), run["samples"][0].time_s),
         )
-        picked = 0
+        flagged = 0
         for run in runs:
-            if picked >= 3:
+            if flagged >= 3:
                 break
             middle = (run["samples"][0].time_s + run["samples"][-1].time_s) / 2
             for sample in sorted(run["samples"], key=lambda s: abs(s.time_s - middle)):
@@ -604,7 +614,7 @@ def _select_moments(stats, samples, positioned, last_s, max_moments):
                 ):
                     break
                 if offer(candidate):
-                    picked += 1
+                    flagged += 1
                     break
 
     bounces = sorted(
@@ -688,8 +698,8 @@ class _Video:
         index = round(self.frame_time(time_s) * self.fps)
         for candidate in range(index, max(-1, index - 4), -1):
             self.capture.set(self.cv2.CAP_PROP_POS_FRAMES, candidate)
-            ok, image = self.capture.read()
-            if ok and image is not None and image.ndim == 3:
+            ok, image = self.capture.read()  # (False, None) once frames run out
+            if ok and image.ndim == 3:
                 return image, candidate / self.fps
         return None
 
@@ -762,7 +772,7 @@ def _compose(video, times, base_crop, nearby, width, height):
     ]
     x1, y1, x2, y2 = _crop_box(base_crop, players, width, height)
     edge = SINGLE_EDGE if len(frames) == 1 else TILE_EDGE
-    tiles = []
+    tiles: list[np.ndarray] = []
     for image, actual in frames:
         sx, sy = image.shape[1] / width, image.shape[0] / height  # tolerate padded encodes
         tile = image[round(y1 * sy) : round(y2 * sy), round(x1 * sx) : round(x2 * sx)]
@@ -807,7 +817,9 @@ def _built_from(run_dir: Path):
             return None
         with path.open("rb") as stream:
             raw = stream.read(MAX_EVIDENCE_BYTES + 1)
-        evidence = json.loads(raw) if len(raw) <= MAX_EVIDENCE_BYTES else None
+        if len(raw) > MAX_EVIDENCE_BYTES:
+            return None
+        evidence = json.loads(raw)
         return (evidence["stats_sha256"], evidence["video"]["source"])
     except (OSError, ValueError, RecursionError, KeyError, TypeError):
         return None
@@ -851,8 +863,11 @@ def load_evidence(run_dir: Path) -> dict | None:
         return None
 
 
-def build_evidence(run_dir: Path, *, max_moments: int = 12, progress=None, cancelled=None) -> dict:
-    """Measure positions, pick key moments, and save their stills plus evidence.json."""
+def build_evidence(
+    run_dir: Path, *, max_moments: object = 12, progress=None, cancelled=None
+) -> dict:
+    """Measure positions, pick key moments, and save their stills plus evidence.json.
+    max_moments is checked here (an integer from 1 to MAX_MOMENTS)."""
     if (
         isinstance(max_moments, bool)
         or not isinstance(max_moments, int)
@@ -1037,8 +1052,9 @@ def ensure_evidence(run_dir, **kw) -> dict:
         return load_evidence(run_dir) or build_evidence(run_dir, **kw)
 
 
-def extract_moment_frames(run_dir: Path, evidence: dict, at_s: float) -> dict:
-    """A 2×2 sequence around any time for chat, cached as t-NNNNNN.jpg (tenths of a second)."""
+def extract_moment_frames(run_dir: Path, evidence: dict, at_s: object) -> dict:
+    """A 2×2 sequence around any time for chat, cached as t-NNNNNN.jpg (tenths of a second).
+    at_s comes from the chat request and is checked here."""
     run_dir = Path(run_dir).resolve()
     try:
         info = evidence["video"]

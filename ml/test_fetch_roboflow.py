@@ -55,11 +55,14 @@ class DatasetDownloadTests(unittest.TestCase):
                     raise OSError("connection lost")
                 return super().read(10)
 
-        with patch(
-            "fetch_roboflow.urllib.request.urlopen", return_value=InterruptedResponse(self.archive)
+        with (
+            patch(
+                "fetch_roboflow.urllib.request.urlopen",
+                return_value=InterruptedResponse(self.archive),
+            ),
+            self.assertRaisesRegex(OSError, "connection lost"),
         ):
-            with self.assertRaisesRegex(OSError, "connection lost"):
-                download_dataset("https://example.test/export", self.destination, self.entry)
+            download_dataset("https://example.test/export", self.destination, self.entry)
         self.assertEqual(list(self.root.iterdir()), [])
         with patch("fetch_roboflow.urllib.request.urlopen", return_value=io.BytesIO(self.archive)):
             download_dataset("https://example.test/export", self.destination, self.entry)
@@ -73,9 +76,9 @@ class DatasetDownloadTests(unittest.TestCase):
         with (
             patch("fetch_roboflow.urllib.request.urlopen", return_value=io.BytesIO(self.archive)),
             patch.object(zipfile.ZipFile, "extractall", failed_extract),
+            self.assertRaisesRegex(zipfile.BadZipFile, "bad CRC"),
         ):
-            with self.assertRaisesRegex(zipfile.BadZipFile, "bad CRC"):
-                download_dataset("https://example.test/export", self.destination, self.entry)
+            download_dataset("https://example.test/export", self.destination, self.entry)
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_unsafe_archive_members_are_rejected_before_publication(self):
@@ -87,20 +90,22 @@ class DatasetDownloadTests(unittest.TestCase):
         ):
             with self.subTest(name=name):
                 raw = archive_bytes({"valid.txt": b"valid", name: b"unsafe"})
-                with patch("fetch_roboflow.urllib.request.urlopen", return_value=io.BytesIO(raw)):
-                    with self.assertRaisesRegex(ValueError, "Unsafe archive"):
-                        download_dataset(
-                            "https://example.test/export", self.destination, self.entry
-                        )
+                with (
+                    patch("fetch_roboflow.urllib.request.urlopen", return_value=io.BytesIO(raw)),
+                    self.assertRaisesRegex(ValueError, "Unsafe archive"),
+                ):
+                    download_dataset("https://example.test/export", self.destination, self.entry)
                 self.assertEqual(list(self.root.iterdir()), [])
 
     def test_existing_dataset_is_preserved_without_downloading(self):
         self.destination.mkdir()
         marker = self.destination / "existing.txt"
         marker.write_bytes(b"keep")
-        with patch("fetch_roboflow.urllib.request.urlopen") as network:
-            with self.assertRaises(FileExistsError):
-                download_dataset("https://example.test/export", self.destination, self.entry)
+        with (
+            patch("fetch_roboflow.urllib.request.urlopen") as network,
+            self.assertRaises(FileExistsError),
+        ):
+            download_dataset("https://example.test/export", self.destination, self.entry)
         network.assert_not_called()
         self.assertEqual(marker.read_bytes(), b"keep")
 
@@ -111,7 +116,7 @@ class DatasetDownloadTests(unittest.TestCase):
             "/project/1",
             "workspace/project?key=value/1",
             "workspace/a\\b/1",
-            "workspace/project/١",
+            "workspace/project/\u0661",  # Arabic-Indic one: int() and str.isdigit() accept it
         ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_id(value)

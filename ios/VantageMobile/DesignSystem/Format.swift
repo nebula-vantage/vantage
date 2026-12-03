@@ -40,6 +40,14 @@ enum Format {
         return Duration.seconds(rounded).formatted(.time(pattern: rounded < 3_600 ? .minuteSecond : .hourMinuteSecond))
     }
 
+    /// Keep subsecond clips from looking like zero-length videos.
+    static func clipDuration(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return missing }
+        if seconds > 0 && seconds < 0.01 { return "<0.01 s" }
+        if seconds < 1 { return "\(seconds.formatted(.number.precision(.fractionLength(2)))) s" }
+        return duration(seconds)
+    }
+
     /// "Analyzed Nov 7, 2026", as on the web app's game cards.
     static func analyzedDate(_ date: Date) -> String {
         "Analyzed \(date.formatted(.dateTime.month(.abbreviated).day().year()))"

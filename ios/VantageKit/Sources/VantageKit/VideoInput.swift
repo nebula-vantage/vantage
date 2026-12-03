@@ -8,8 +8,7 @@ public enum VideoInput {
   public static func checkSpace(requiredBytes: Int64, availableBytes: Int64?) throws {
     guard requiredBytes > 0 else { throw AnalysisError.message("This video file is empty.") }
     if let availableBytes,
-      availableBytes < minimumFreeBytes || requiredBytes > availableBytes - minimumFreeBytes
-    {
+      availableBytes < minimumFreeBytes || requiredBytes > availableBytes - minimumFreeBytes {
       throw AnalysisError.message(
         "Not enough free storage. Free some space and try a shorter clip.")
     }
@@ -23,8 +22,7 @@ public enum VideoInput {
     }
     var coordinationError: NSError?
     var result: Result<URL, Error>?
-    NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) {
-      url in
+    NSFileCoordinator().coordinate(readingItemAt: source, options: [], error: &coordinationError) { url in
       result = Result { try temporaryCopy(of: url) }
     }
     if let coordinationError {

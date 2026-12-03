@@ -1,0 +1,27 @@
+# Reviewers GitHub requests automatically for each area, based on who has
+# worked on it. The last matching pattern wins, so specific paths come after
+# the default.
+
+# Default reviewers for changes across the project.
+* @petemango @faseehirfan
+
+# Desktop analysis and video input.
+/pipeline/ @petemango @zhoujacob
+
+# iPhone app, VantageKit and the Core ML tooling it depends on.
+/ios/ @petemango @faseehirfan @Muneeb-F
+/tools/coreml/ @petemango @faseehirfan
+
+# Detector training and evaluation data.
+/ml/ @Muneeb-F @petemango
+
+# Rollout dashboard.
+/dashboard/ @petemango
+
+# CI, repository automation and community files.
+/.github/ @petemango @faseehirfan
+/scripts/ @petemango @faseehirfan
+
+# Licensing covers everyone's contributions, so the whole team reviews it.
+/LICENSE @petemango @faseehirfan @Muneeb-F @rejieli @zhoujacob
+/NOTICE.md @petemango @faseehirfan @Muneeb-F @rejieli @zhoujacob

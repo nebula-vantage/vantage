@@ -2,6 +2,7 @@
 
 import json
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 import cv2
@@ -19,13 +20,35 @@ def project(point, homography, epsilon=None):
     return (float(p[0] / p[2]), float(p[1] / p[2]))
 
 
+def stands_near_court(box, homography, config: dict) -> bool:
+    """Whether a person's feet (the bottom middle of their box) are on the court or near enough
+    to be playing: within the replay's player margins past a sideline or behind a baseline.
+    Spectators, line judges and people on the next court stand further out."""
+    x1, _, x2, y2 = box
+    ground = project(((x1 + x2) / 2, y2), homography, config["court"]["projection_epsilon"])
+    if ground is None:
+        return False
+    x, y = ground
+    side, end = config["replay"]["player_side_margin_m"], config["replay"]["player_end_margin_m"]
+    return (
+        -side <= x <= config["court"]["width_m"] + side
+        and -end <= y <= config["court"]["length_m"] + end
+    )
+
+
 def compute_homography(corners, width: int, height: int, config: dict):
     points = np.asarray(corners, dtype=np.float32)
     cfg = config["court"]
     if points.shape != (4, 2) or not np.isfinite(points).all():
         raise ValueError("Select exactly four finite court corners.")
-    if np.any(points < 0) or np.any(points[:, 0] >= width) or np.any(points[:, 1] >= height):
-        raise ValueError("Court corners must be inside the video frame.")
+    # Corners may sit a little outside the frame, where a steep mount cuts one off.
+    margin = cfg["corner_margin_fraction"] * min(width, height)
+    if (
+        np.any(points < -margin)
+        or np.any(points[:, 0] >= width + margin)
+        or np.any(points[:, 1] >= height + margin)
+    ):
+        raise ValueError("Court corners must be inside the video frame or just outside it.")
     if (
         not cv2.isContourConvex(points)
         or abs(cv2.contourArea(points)) < width * height * cfg["min_area_fraction"]
@@ -33,8 +56,9 @@ def compute_homography(corners, width: int, height: int, config: dict):
         raise ValueError(
             "Corners must form a non-crossing court with a visible area. Press R and retry."
         )
-    destination = np.float32(
-        [[0, 0], [cfg["width_m"], 0], [cfg["width_m"], cfg["length_m"]], [0, cfg["length_m"]]]
+    destination = np.array(
+        [[0, 0], [cfg["width_m"], 0], [cfg["width_m"], cfg["length_m"]], [0, cfg["length_m"]]],
+        dtype=np.float32,
     )
     h = cv2.getPerspectiveTransform(points, destination)
     if not np.isfinite(h).all() or np.linalg.matrix_rank(h) != 3:
@@ -91,7 +115,7 @@ def calibrate(frame, output_dir: Path, config: dict, recalibrate: bool = False):
     scale = min(1.0, cfg["preview_width"] / width, cfg["preview_height"] / height)
     preview = cv2.resize(frame, (max(1, round(width * scale)), max(1, round(height * scale))))
     sx, sy = preview.shape[1] / width, preview.shape[0] / height
-    corners = []
+    corners: list[list[float]] = []
     names = ["near-left", "near-right", "far-right", "far-left"]
     window = "Court calibration: click corners; R reset; Enter confirm; Esc cancel"
 
@@ -124,7 +148,7 @@ def calibrate(frame, output_dir: Path, config: dict, recalibrate: bool = False):
             if len(corners) == 4:
                 cv2.polylines(
                     canvas,
-                    [np.int32([[x * sx, y * sy] for x, y in corners])],
+                    [np.array([[x * sx, y * sy] for x, y in corners], dtype=np.int32)],
                     True,
                     visual["ball_color"],
                     visual["line_width"],
@@ -161,7 +185,5 @@ def calibrate(frame, output_dir: Path, config: dict, recalibrate: bool = False):
             "opencv-python (not opencv-python-headless)."
         ) from exc
     finally:
-        try:
+        with suppress(cv2.error):
             cv2.destroyWindow(window)
-        except cv2.error:
-            pass

@@ -161,7 +161,7 @@ struct GameShareView: View {
         Text(message).font(.callout).foregroundStyle(.secondary)
       }
       Text(
-        stats?.measured == nil
+        shareMetrics.estimates.isEmpty
           ? "This clip has no supported match estimates yet. The image shows duration and tracking instead."
           : "The card labels rally counts and net crossings as estimates. It does not include your clip name, account or a photo."
       )
@@ -278,8 +278,7 @@ private enum ShareFiles {
     let cutoff = Date.now.addingTimeInterval(-86_400)
     for folder
       in (try? FileManager.default.contentsOfDirectory(
-        at: root, includingPropertiesForKeys: Array(keys))) ?? []
-    {
+        at: root, includingPropertiesForKeys: Array(keys))) ?? [] {
       guard UUID(uuidString: folder.lastPathComponent) != nil,
         let values = try? folder.resourceValues(forKeys: keys), values.isDirectory == true,
         values.isSymbolicLink == false, let date = values.contentModificationDate, date < cutoff

@@ -1,6 +1,9 @@
 """All tunable choices live here; distances are metres and times are seconds."""
 
-CONFIG = {
+from typing import Any
+
+# Sections are read by key throughout the pipeline, and stats.json stores a copy.
+CONFIG: dict[str, Any] = {
     # Replace this whole entry on one line to use custom weights and class IDs.
     "model": {"path": "yolo26n.pt", "classes": {"player": 0, "ball": 32, "paddle": 38}},
     "detection": {
@@ -11,6 +14,12 @@ CONFIG = {
         "iou": 0.70,  # Detector suppression overlap threshold.
         "image_size": 1280,  # Larger input helps with a small, distant ball.
         "device": "cpu",  # Portable default; set to 'mps' or '0' for acceleration.
+        # On a GPU (MPS or CUDA), run the detector in half precision: about 1.5x faster on Apple
+        # silicon with the same detections, as the iPhone's Core ML model already runs. CPU stays FP32.
+        "half_precision": True,
+        # Frames per detector call on a GPU: fewer, larger calls keep it busy (about 1.4x faster on
+        # Apple silicon at 8). Tracking still runs frame by frame. CPU detects one frame at a time.
+        "batch_size": 8,
         "max_detections": 100,  # Cap predictions per frame.
         "max_motion_diagonals_s": 2.0,  # Reject impossible image-plane ball jumps.
         "motion_slack_diagonals": 0.015,  # Permit detector jitter.
@@ -49,6 +58,9 @@ CONFIG = {
         "preview_width": 1280,  # Maximum calibration window width.
         "preview_height": 800,  # Maximum calibration window height.
         "min_area_fraction": 0.005,  # Reject near-degenerate calibration polygons.
+        # A corner may lie this share of the frame's shorter side outside the frame: a fence or
+        # corner mount often cuts one off just past the edge (web/app.js CORNER_MARGIN_FRACTION).
+        "corner_margin_fraction": 0.12,
         "line_tolerance_m": 0.10,  # Flag line calls within this boundary distance.
         "projection_epsilon": 1e-9,  # Reject points at the homography horizon.
         "boundary_epsilon_m": 1e-5,  # Floating-point tolerance on inclusive lines.
@@ -162,6 +174,11 @@ CONFIG = {
         "line_height": 25,  # Text row spacing in reference pixels.
         "panel_alpha": 0.75,  # Background opacity.
         "trail_min_alpha": 0.15,  # Oldest trail point brightness.
+        "stats_panel": True,  # Rally, shot, speed and coverage panel, top left.
+        "track_labels": True,  # "Player 3" and "Ball 1" tracker IDs above the boxes.
+        # Write annotated.mp4, the video re-encoded with this overlay drawn in. The desktop/web
+        # app's analyses leave it out: the app draws the overlay live over the recording.
+        "annotated_video": True,
     },
     "runtime": {
         "progress_every_s": 5.0,  # Wall-clock progress reporting interval.
@@ -170,3 +187,16 @@ CONFIG = {
         "schema_version": 2,  # Adds tracking provenance, evidence, and event exports.
     },
 }
+
+
+# COCO's "sports ball" class. The command line's default weights are generic COCO ones, which
+# often miss pickleballs and paddles; web uploads use the trained pickleball model (ball=1).
+COCO_BALL_CLASS = 32
+
+
+def is_coco_model(model: object) -> bool:
+    """Whether a run's model (its config or stats "model" entry) is a COCO model. Unknown, as
+    in older exports without one, counts as COCO: the command line's default."""
+    classes = model.get("classes") if isinstance(model, dict) else None
+    ball = classes.get("ball") if isinstance(classes, dict) else None
+    return ball is None or ball == COCO_BALL_CLASS

@@ -1,5 +1,5 @@
 // Run from the repository root: swift ios/scripts/generate_app_icon.swift
-// The Vantage mark from site/index.html, on the app's dark brand background.
+// The Vantage mark from the landing page's index.html (nebula-vantage/website), on the app's dark brand background.
 // Keep the square opaque; iOS applies its own corner mask.
 import CoreGraphics
 import Foundation

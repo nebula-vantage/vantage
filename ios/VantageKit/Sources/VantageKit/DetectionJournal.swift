@@ -21,7 +21,7 @@ public final class DetectionJournal {
       self.modelDigest = modelDigest
     }
 
-    public static func inspect(video: URL, model: URL) throws -> Identity {
+    public static func inspect(video: URL, model: URL, analyzer: String = "") throws -> Identity {
       let attrs = try FileManager.default.attributesOfItem(atPath: video.path)
       guard let size = attrs[.size] as? NSNumber, let date = attrs[.modificationDate] as? Date
       else {
@@ -48,6 +48,7 @@ public final class DetectionJournal {
       }
       guard !files.isEmpty else { throw AnalysisError.message("The analysis model is empty.") }
       var hash = SHA256()
+      hash.update(data: Data(analyzer.utf8))
       for file in files {
         hash.update(data: Data(file.path.replacingOccurrences(of: model.path, with: "").utf8))
         let handle = try FileHandle(forReadingFrom: file)

@@ -1,0 +1,69 @@
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    # The Core ML export was validated against the exact versions in pyproject.toml.
+    versioning-strategy: "lockfile-only"
+    groups:
+      python:
+        patterns: ["*"]
+    # Every ecosystem waits a week after a release, so a bad or compromised one can be pulled first.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci(deps)"
+
+  # The hook revisions in .pre-commit-config.yaml (local hooks are skipped).
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      pre-commit:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci(deps)"
+
+  - package-ecosystem: "docker"
+    # The rollout dashboard's image, and the image ClusterFuzzLite builds the fuzzers in.
+    directories: ["/dashboard", "/.clusterfuzzlite"]
+    schedule:
+      interval: "monthly"
+    # Wait a week before taking a new base image, so a bad or compromised release can be pulled.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      javascript:
+        patterns: ["*"]
+    ignore:
+      # Types for the Node that runs the dashboard and CI (24); they move with it.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    # Wait a week after a release, like the other ecosystems, so a bad or compromised one can be pulled.
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "chore(deps)"

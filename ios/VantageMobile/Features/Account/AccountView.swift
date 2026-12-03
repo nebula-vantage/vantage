@@ -44,6 +44,8 @@ struct AccountView: View {
     @State private var focusBeforeChange: Field?
     @State private var signOutError: String?
     @State private var deletingAccount = false
+    /// Account's Share anonymous usage switch (UsageReporter).
+    @State private var shareUsage: Bool
     @FocusState private var focus: Field?
     @State private var reveal: Anchor?
 
@@ -52,6 +54,7 @@ struct AccountView: View {
         self.signOut = signOut
         _name = State(initialValue: accounts.profile?.name ?? "")
         _email = State(initialValue: accounts.profile?.email ?? "")
+        _shareUsage = State(initialValue: UsageReporter.shared.isEnabled)
     }
 
     /// Compares the values as they'd be stored (trimmed, the email lowercased), as the web does, so
@@ -76,6 +79,7 @@ struct AccountView: View {
                     .padding(.vertical, Theme.Spacing.l)
                 }
                 .scrollDismissesKeyboard(.interactively)
+                .onAppear { UsageReporter.shared.track("account_opened") }
                 #if DEBUG
                 .debugScrollAnchor("account")
                 #endif
@@ -101,7 +105,7 @@ struct AccountView: View {
         .confirmationDialog("Delete this local account?", isPresented: $deletingAccount, titleVisibility: .visible) {
             Button("Delete local account", role: .destructive) { deleteLocalAccount() }
         } message: {
-            Text("Your profile and local sign-in will be removed. Saved videos and analysis stay on this iPhone; delete games separately from the library if you also want to remove them.")
+            Text("Your profile and sign-in will be removed. Your videos and analysis will stay on this iPhone.")
         }
         .onChange(of: name) { errors[.name] = nil; profileError = nil }
         .onChange(of: email) { errors[.email] = nil; profileError = nil }
@@ -156,6 +160,7 @@ struct AccountView: View {
             sectionTitle("Profile")
             FormField("Name", error: errors[.name], focus: $focus, equals: .name) {
                 TextField("Name", text: $name, prompt: .prompt("Your name"))
+                    .accessibilityLabel("Name")
                     .textContentType(.name)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
@@ -166,6 +171,7 @@ struct AccountView: View {
             .id(Anchor.field(.name))
             FormField("Email", error: errors[.email], focus: $focus, equals: .email) {
                 TextField("Email", text: $email, prompt: .prompt("you@example.com"))
+                    .accessibilityLabel("Email")
                     .textContentType(.emailAddress)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
@@ -226,6 +232,24 @@ struct AccountView: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             sectionTitle("Where your games live")
             StatusNote("Your account and games are saved on this iPhone. Videos are analyzed on the device.")
+            if UsageReporter.shared.isConfigured {
+                Toggle(isOn: $shareUsage) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text("Share anonymous usage")
+                            .font(Theme.Fonts.body)
+                            .foregroundStyle(Theme.Colors.ink)
+                        Text("""
+                            Tells the Vantage team when the app is opened and what was done in it, such as analyzing \
+                            a game. Never your name, email, videos or games.
+                            """)
+                            .font(Theme.Fonts.footnote)
+                            .foregroundStyle(Theme.Colors.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.top, Theme.Spacing.s)
+                .onChange(of: shareUsage) { _, on in UsageReporter.shared.isEnabled = on }
+            }
         }
         .card()
     }

@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import cv2
@@ -30,6 +31,33 @@ class FakeDetector:
         )
 
 
+class CrowdDetector(FakeDetector):
+    """A player on a small court in mid-frame, plus a spectator off to the side."""
+
+    def process(self, frame, index, time_s):
+        return FrameRecord(
+            index,
+            time_s,
+            players=[
+                Detection((150, 100, 170, 140), 0.9, 7, 0),
+                Detection((10, 110, 30, 150), 0.9, 9, 0),
+            ],
+        )
+
+
+class BatchingDetector(FakeDetector):
+    """FakeDetector's frames, delivered through process_batch, noting each batch's size."""
+
+    sizes: ClassVar[list[int]] = []
+
+    def process_batch(self, frames, indices, times):
+        BatchingDetector.sizes.append(len(frames))
+        return [
+            self.process(frame, index, time_s)
+            for frame, index, time_s in zip(frames, indices, times, strict=True)
+        ]
+
+
 class EmptyDetector(FakeDetector):
     def process(self, frame, index, time_s):
         return FrameRecord(index, time_s)
@@ -44,7 +72,7 @@ class PipelineTests(unittest.TestCase):
         self.output = self.root / "output"
         self.cfg = settings()
         self.cfg["runtime"]["progress_every_s"] = float("inf")
-        writer = cv2.VideoWriter(str(self.input), cv2.VideoWriter_fourcc(*"mp4v"), 30, (320, 240))
+        writer = cv2.VideoWriter(str(self.input), cv2.VideoWriter.fourcc(*"mp4v"), 30, (320, 240))
         self.assertTrue(writer.isOpened())
         for _ in range(60):
             writer.write(np.full((240, 320, 3), 40, dtype=np.uint8))
@@ -76,6 +104,62 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(any(event["type"] == "bounce_candidate" for event in events))
         self.assertIsNotNone(cv2.imread(str(self.output / "landing_heatmap.png")))
         self.assertEqual(result["landing_heatmap"]["included_candidates"], 1)
+
+    def test_people_off_the_court_are_not_recorded_as_players(self):
+        corners = [[120, 160], [200, 160], [190, 100], [130, 100]]
+        h = compute_homography(corners, 320, 240, self.cfg)
+        save_calibration(self.output, h, corners, 320, 240)
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=CrowdDetector)
+        rows = [
+            json.loads(line) for line in (self.output / "tracks.jsonl").read_text().splitlines()
+        ]
+        self.assertEqual(len(rows), 60)
+        self.assertEqual({p["track_id"] for row in rows for p in row["players"]}, {7})
+
+    def test_a_gpu_detects_frames_in_batches_with_the_same_records(self):
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=FakeDetector)
+        one_at_a_time = (self.output / "tracks.jsonl").read_text()
+        self.cfg["detection"].update(device="mps", batch_size=8)
+        BatchingDetector.sizes = []
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=BatchingDetector)
+        self.assertEqual(BatchingDetector.sizes, [8] * 7 + [4])  # 60 frames
+        self.assertEqual((self.output / "tracks.jsonl").read_text(), one_at_a_time)
+        # On the CPU, and for detectors without process_batch, frames go one at a time.
+        self.cfg["detection"]["device"] = "cpu"
+        BatchingDetector.sizes = []
+        run_pipeline(self.input, self.output, config=self.cfg, detector_factory=BatchingDetector)
+        self.assertEqual(BatchingDetector.sizes, [1] * 60)
+
+    def test_a_batch_without_any_box_is_detected_again_frame_by_frame(self):
+        # An Apple GPU can return no boxes at all for a large half-precision batch.
+        from types import SimpleNamespace
+
+        from vantage.detector import Detector
+
+        class ScriptedDetector(Detector):
+            """A Detector whose model gives each frame boxes_for(batch size, position in it)."""
+
+            def __init__(self, boxes_for):  # No model to load: only _detect runs.
+                self.boxes_for = boxes_for
+                self.calls: list[int] = []
+
+            def _predict(self, frames):
+                self.calls.append(len(frames))
+                return [
+                    SimpleNamespace(boxes=self.boxes_for(len(frames), i))
+                    for i in range(len(frames))
+                ]
+
+        failing = ScriptedDetector(lambda size, _: [] if size > 1 else ["box"])
+        self.assertEqual([r.boxes for r in failing._detect([1, 2, 3])], [["box"]] * 3)
+        self.assertEqual(failing.calls, [3, 1, 1, 1])
+        # A batch with a box anywhere is kept as it is, and so is a single empty frame.
+        partial = ScriptedDetector(lambda size, position: ["box"] if position == 0 else [])
+        partial._detect([1, 2, 3])
+        self.assertEqual(partial.calls, [3])
+        empty = ScriptedDetector(lambda size, position: [])
+        empty._detect([1])
+        self.assertEqual(empty.calls, [1])
 
     def test_mov_input_is_converted_once_and_reused(self):
         mov = self.root / "phone.mov"
@@ -212,9 +296,11 @@ class PipelineTests(unittest.TestCase):
                 "landing_heatmap.png",
             )
         }
-        with patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")):
-            with self.assertRaisesRegex(RuntimeError, "encoder failure"):
-                run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
+        with (
+            patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")),
+            self.assertRaisesRegex(RuntimeError, "encoder failure"),
+        ):
+            run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
         self.assertEqual(previous, {name: (self.output / name).read_bytes() for name in previous})
 
     def test_heatmap_failure_preserves_completed_outputs(self):
@@ -229,11 +315,13 @@ class PipelineTests(unittest.TestCase):
                 "landing_heatmap.png",
             )
         }
-        with patch(
-            "vantage.heatmap.render_landing_heatmap", side_effect=RuntimeError("PNG failure")
+        with (
+            patch(
+                "vantage.heatmap.render_landing_heatmap", side_effect=RuntimeError("PNG failure")
+            ),
+            self.assertRaisesRegex(RuntimeError, "PNG failure"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "PNG failure"):
-                run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
+            run_pipeline(self.input, self.output, config=self.cfg, reanalyze=True)
         self.assertEqual(previous, {name: (self.output / name).read_bytes() for name in previous})
 
     def test_no_ball_end_to_end(self):
@@ -245,11 +333,11 @@ class PipelineTests(unittest.TestCase):
 
     def test_failed_run_keeps_previous_outputs(self):
         (self.output / "stats.json").write_text("previous")
-        with patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")):
-            with self.assertRaisesRegex(RuntimeError, "encoder failure"):
-                run_pipeline(
-                    self.input, self.output, config=self.cfg, detector_factory=EmptyDetector
-                )
+        with (
+            patch("vantage.visualize.render_video", side_effect=RuntimeError("encoder failure")),
+            self.assertRaisesRegex(RuntimeError, "encoder failure"),
+        ):
+            run_pipeline(self.input, self.output, config=self.cfg, detector_factory=EmptyDetector)
         self.assertEqual((self.output / "stats.json").read_text(), "previous")
         self.assertFalse(list(self.output.glob(".processing-*")))
 

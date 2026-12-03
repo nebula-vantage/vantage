@@ -1,0 +1,3 @@
+#include "Signing.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = com.vantage.detectorprototype$(VANTAGE_BUNDLE_ID_SUFFIX).uitests

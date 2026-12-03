@@ -16,6 +16,9 @@ struct GameRow: View {
     /// one is too small for the cover.
     let video: URL
 
+    /// The web's `stats.low_coverage_fraction`: below it, ball evidence is limited.
+    static let limitedEvidence = 0.3
+
     @State private var image: UIImage?
     /// The cover's width once laid out, in points; the picture is decoded at the cover's size.
     @State private var coverWidth: CGFloat = 0
@@ -27,12 +30,26 @@ struct GameRow: View {
         CGSize(width: coverWidth * displayScale, height: Theme.Size.gameCover * displayScale)
     }
 
-    /// What was measured ("12 rallies · 87 shots · 62% ball tracked"), or nil when nothing was.
+    /// Under the 30% line or with no ball track, the dot warns instead of reassuring.
+    private var lowEvidence: Bool {
+        if stats?.quality.status == .insufficientEvidence || stats?.quality.status == .limitedEvidence { return true }
+        return run.ballTrackedFraction(with: stats).map { $0 < Self.limitedEvidence } ?? false
+    }
+
     private var summary: String? {
         let parts = [
-            (stats?.measured?.rallyCount).map { Format.count($0, "rally", "rallies") },
-            (stats?.measured?.shotCount).map { Format.count($0, "shot", "shots") },
-            run.ballTrackedFraction(with: stats).map { "\(Format.percent($0)) ball tracked" },
+            stats.map {
+                Format.count($0.rallyCount, "rally", "rallies") + " · "
+                    + Format.count($0.shotCount, "crossing", "crossings") + " detected"
+            },
+            run.ballTrackedFraction(with: stats).map { fraction in
+                if stats?.quality.status == .insufficientEvidence {
+                    return "No ball track"
+                }
+                return fraction < Self.limitedEvidence
+                    ? "\(Format.percent(fraction)) ball tracked · limited evidence"
+                    : "\(Format.percent(fraction)) ball tracked"
+            },
         ].compactMap(\.self)
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -46,11 +63,11 @@ struct GameRow: View {
                         .font(Theme.Fonts.callout)
                         .foregroundStyle(Theme.Colors.inkSecondary)
                     // Two lines, except at accessibility sizes, where that's only a word or two.
-                    Text(run.sourceName)
+                    Text(run.title)
                         .font(Theme.Fonts.title)
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 }
-                if let summary { StatusNote(summary) }
+                if let summary { StatusNote(summary, warning: lowEvidence) }
                 footer
             }
             .padding(Theme.Spacing.l)
@@ -78,10 +95,14 @@ struct GameRow: View {
             }
             .clipped()
             .overlay(alignment: .topLeading) {
+                // On the same dark badge as the length: a shadow alone washed out over bright
+                // frames (white walls, scoreboards).
                 Text("Pickleball")
                     .monoLabel(Theme.Colors.headingOnDark)
-                    .shadowOverPhoto()
-                    .padding(Theme.Spacing.l)
+                    .padding(.horizontal, Theme.Spacing.s)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(Theme.Colors.scrim, in: .rect(cornerRadius: Theme.Radius.badge))
+                    .padding(Theme.Spacing.m)
             }
             .overlay(alignment: .bottomTrailing) {
                 Text(Format.duration(run.durationSeconds))

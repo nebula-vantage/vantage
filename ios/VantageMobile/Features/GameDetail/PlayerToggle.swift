@@ -21,7 +21,10 @@ struct PlayerToggle: View {
             : AnyLayout(HStackLayout(spacing: Theme.Spacing.xs))
         layout {
             ForEach(PlayerSide.allCases) { side in
-                Button { selection = side } label: { segment(side) }
+                Button {
+                    if selection != side { UsageReporter.shared.track("player_switched", props: ["side": "\(side)"]) }
+                    selection = side
+                } label: { segment(side) }
                     .buttonStyle(.plain)
             }
         }
@@ -46,7 +49,7 @@ struct PlayerToggle: View {
         .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch)
         .background {
             if selected {
-                RoundedRectangle(cornerRadius: Theme.Radius.segment, style: .continuous).fill(Theme.Colors.surface)
+                RoundedRectangle(cornerRadius: Theme.Radius.segment, style: .continuous).fill(Theme.Colors.segmentSelected)
             }
         }
         .contentShape(.rect)

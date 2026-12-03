@@ -16,7 +16,7 @@ struct ShareMetrics {
     duration = Format.duration(run.durationSeconds)
     tracked = Format.percent(
       run.ballTrackedFraction(with: stats).flatMap { (0...1).contains($0) ? $0 : nil })
-    if let stats = stats?.measured {
+    if let stats, stats.quality.status != .insufficientEvidence, stats.quality.observedFrames > 0 {
       estimates = [
         (Format.count(stats.rallyCount), "Est. rallies"),
         (Format.count(stats.shotCount), "Est. net crossings"),
