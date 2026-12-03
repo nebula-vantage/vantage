@@ -7,22 +7,31 @@
     <title>Vantage rollout</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main class="page">
+    <div class="page">
       <header class="top">
-        <div class="brand"><span class="wordmark">vantage<b>.</b></span><h1>Rollout</h1></div>
-        <div class="controls">
-          <div class="segmented" id="weeks" role="group" aria-label="How many weeks"></div>
+        <a class="brand" href="/">Vantage <em>rollout</em></a>
+        <div class="tools">
+          <span class="updated" id="updated"></span>
           <form method="post" action="/logout"><button class="link-button" type="submit">Sign out</button></form>
         </div>
       </header>
-      <p class="updated" id="updated"></p>
-      <nav class="tabs" id="tabs" role="tablist" aria-label="Views"></nav>
-      <div id="content"></div>
-    </main>
+      <main>
+        <div class="hero">
+          <p class="eyebrow">TestFlight &amp; App Store</p>
+          <h1 id="title">The rollout, <em>week by week</em></h1>
+          <p class="deck" id="summary"></p>
+        </div>
+        <div class="view-controls">
+          <nav class="tabs" id="tabs" role="tablist" aria-label="Views"></nav>
+          <div class="segmented" id="weeks" role="group" aria-label="How many weeks"></div>
+        </div>
+        <div id="content" role="tabpanel" tabindex="0"></div>
+      </main>
+    </div>
     <script type="module" src="/app.js"></script>
   </body>
 </html>
