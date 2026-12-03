@@ -22,16 +22,14 @@ struct VantageMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
-            // Signed out shows Create account (no account yet) or Sign in; signed in shows Games.
+            // A local profile is optional. Existing accounts can still sign out.
             Group {
                 switch accounts.status {
                 case .unavailable:
                     OpeningView()
-                case .noAccount:
-                    CreateAccountView(accounts: accounts)
                 case .signedOut:
                     SignInView(accounts: accounts, store: store, importer: importer)
-                case .signedIn:
+                case .noAccount, .signedIn:
                     GamesListView(store: store, importer: importer, accounts: accounts)
                 }
             }

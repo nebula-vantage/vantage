@@ -42,9 +42,7 @@ ACCOUNT_MESSAGES = (
     accounts.CURRENT_PASSWORD_ERROR,
 )
 SCREEN_COPY = (
-    "Create your account",
     "Sign in to Vantage",
-    "Your games, replays and coaching, in one place.",
     "Forgot password?",
     "Where your games live",
     "Bring your game into focus.",
@@ -150,6 +148,10 @@ class DesignParityTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertShipped(text, web, "the web app")
                 self.assertShipped(text, ios, "the iPhone app")
+
+    def test_optional_local_account_copy(self):
+        self.assertShipped("Create your account", web_sources(), "the web app")
+        self.assertShipped("Create a local account", swift_sources(), "the iPhone app")
 
     def test_platform_stats_copy(self):
         for platform, source in (("web", web_sources()), ("ios", swift_sources())):

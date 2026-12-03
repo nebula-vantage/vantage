@@ -20,8 +20,14 @@ struct GamesListView: View {
 
     @State private var path: [GameRoute] = []
     @State private var picking = false
+    @State private var choosingSource = false
+    @State private var pickingFile = false
+    @State private var showingHelp = false
+    @State private var creatingAccount = false
+    @State private var createAfterDismissal = false
     @State private var picked: PhotosPickerItem?
     @State private var deleting: AnalysisRun?
+    @State private var discarding: AnalysisJob?
     @State private var renaming: AnalysisRun?
     @State private var newName = ""
     @State private var showingAccount = false
@@ -39,6 +45,8 @@ struct GamesListView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     header
                     captureActions
+                    Button("Help & privacy", systemImage: "info.circle") { showingHelp = true }
+                        .font(Theme.Fonts.footnote)
                     games
                 }
                 .padding(.horizontal, Theme.Spacing.l)
@@ -56,16 +64,30 @@ struct GamesListView: View {
                     GameDetailView(run: run, store: store)
                 case .sample:
                     // It ends on the upload tile, the next step after looking around.
-                    GameDetailView(run: nil, store: store, analyzeVideo: { picking = true },
+                    GameDetailView(run: nil, store: store, analyzeVideo: { choosingSource = true },
                                    importing: importer.isRunning)
                 case .debugPlayback(let run):
                     PlayerView(run: run, videoURL: store.videoURL(for: run),
-                               detectionsURL: store.detectionsURL(for: run))
+                               detectionsURL: store.detectionsURL(for: run), stats: store.stats(for: run))
                 }
             }
             // `.current` hands over the video as stored, skipping a slow transcode.
             .photosPicker(isPresented: $picking, selection: $picked, matching: .videos,
                           preferredItemEncoding: .current)
+            .confirmationDialog("Choose a video", isPresented: $choosingSource, titleVisibility: .visible) {
+                Button("Photo Library") { picking = true }
+                Button("Files") { pickingFile = true }
+            }
+            .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.movie, .video]) { result in
+                switch result {
+                case .success(let url):
+                    importer.startFile(url)
+                    path.removeAll()
+                case .failure:
+                    importer.notice = "This video couldn't be opened from Files."
+                }
+            }
+            .sheet(isPresented: $showingHelp) { BetaGuideView() }
             .onChange(of: picking) { _, open in
                 if open { UsageReporter.shared.track("import_opened") }
             }
@@ -81,6 +103,11 @@ struct GamesListView: View {
                 Button("Delete", role: .destructive) { Task { await store.delete(run) } }
             } message: { _ in
                 Text("The video and its analysis are removed from this iPhone.")
+            }
+            .confirmationDialog("Discard unfinished analysis?", isPresented: isDiscarding, presenting: discarding) { job in
+                Button("Discard saved video", role: .destructive) { store.discard(job.id) }
+            } message: { _ in
+                Text("This removes Vantage’s copy of the clip. Keep another copy if it is important.")
             }
             .alert("Rename game", isPresented: isRenaming, presenting: renaming) { run in
                 TextField("Game name", text: $newName)
@@ -109,7 +136,8 @@ struct GamesListView: View {
                 .interactiveDismissDisabled()
             }
             .onChange(of: importer.pending?.video) { _, video in
-                guard let video, let id = importer.pending?.id else { return }
+                guard let video, let id = importer.pending?.id,
+                      RunStore.loadCourt(in: store.folder(for: id)) == nil else { return }
                 courtRequest = CourtRequest(id: id, video: video)
             }
             .onChange(of: importer.pending?.id) { _, id in
@@ -118,11 +146,24 @@ struct GamesListView: View {
                     courtRequest = nil
                 }
             }
-            .sheet(isPresented: $showingAccount, onDismiss: signOutIfAsked) {
-                AccountView(accounts: accounts) {
-                    signingOut = true
-                    showingAccount = false
+            .sheet(isPresented: $showingAccount, onDismiss: accountSheetDismissed) {
+                if accounts.status == .signedIn {
+                    AccountView(accounts: accounts) {
+                        signingOut = true
+                        showingAccount = false
+                    }
+                } else {
+                    GuestAccountView {
+                        createAfterDismissal = true
+                        showingAccount = false
+                    }
                 }
+            }
+            .fullScreenCover(isPresented: $creatingAccount) {
+                CreateAccountView(accounts: accounts, close: { creatingAccount = false })
+            }
+            .onChange(of: accounts.status) { _, status in
+                if status == .signedIn { creatingAccount = false }
             }
         }
         #if DEBUG
@@ -139,8 +180,12 @@ struct GamesListView: View {
         #endif
     }
 
-    /// The session already ended on disk when Sign out was tapped; now Sign in replaces Games.
-    private func signOutIfAsked() {
+    private func accountSheetDismissed() {
+        if createAfterDismissal {
+            createAfterDismissal = false
+            creatingAccount = accounts.status == .noAccount
+        }
+        // The session already ended on disk when Sign out was tapped.
         guard signingOut else { return }
         signingOut = false
         accounts.signOut()
@@ -148,6 +193,10 @@ struct GamesListView: View {
 
     private var isDeleting: Binding<Bool> {
         Binding { deleting != nil } set: { if !$0 { deleting = nil } }
+    }
+
+    private var isDiscarding: Binding<Bool> {
+        Binding { discarding != nil } set: { if !$0 { discarding = nil } }
     }
 
     private var isRenaming: Binding<Bool> {
@@ -195,7 +244,7 @@ struct GamesListView: View {
                     .frame(maxWidth: .infinity, minHeight: Theme.Size.primaryButton, alignment: .leading)
             }
             .buttonStyle(.card)
-            UploadTile { picking = true }
+            UploadTile { choosingSource = true }
         }
         .disabled(importer.isRunning)
     }
@@ -235,9 +284,17 @@ struct GamesListView: View {
                 NoticeCard(message: notice) { store.notice = nil }
             }
             if let pending = importer.pending {
-                PendingGameRow(pending: pending) { importer.cancel() }
+                PendingGameRow(pending: pending, pause: importer.pause, cancel: importer.cancel)
             }
-            if store.runs.isEmpty && importer.pending == nil {
+            ForEach(store.unfinished) { job in
+                if importer.pending?.id != job.id {
+                    UnfinishedGameRow(job: job, resume: { importer.resume(job) },
+                                      restart: { importer.resume(job, restart: true) },
+                                      discard: { discarding = job })
+                        .disabled(importer.isRunning)
+                }
+            }
+            if store.runs.isEmpty && importer.pending == nil && store.unfinished.isEmpty {
                 EmptyGames()
             }
             ForEach(store.runs) { run in
@@ -333,6 +390,7 @@ private struct EmptyGames: View {
 /// The video currently being analyzed. Not tappable: there's nothing to open until it finishes.
 private struct PendingGameRow: View {
     let pending: RunImporter.Pending
+    let pause: () -> Void
     let cancel: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -359,6 +417,7 @@ private struct PendingGameRow: View {
                     .contentShape(.rect)
                     .buttonStyle(.plain)
             }
+            if pending.video != nil { Button("Pause and keep video", action: pause) }
         }
         .foregroundStyle(Theme.Colors.ink)
         .card()

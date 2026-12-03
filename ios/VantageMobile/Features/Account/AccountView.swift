@@ -43,6 +43,7 @@ struct AccountView: View {
     /// Where the keyboard was when Change password started; it goes back there afterwards.
     @State private var focusBeforeChange: Field?
     @State private var signOutError: String?
+    @State private var deletingAccount = false
     /// Account's Share anonymous usage switch (UsageReporter).
     @State private var shareUsage: Bool
     @FocusState private var focus: Field?
@@ -101,6 +102,11 @@ struct AccountView: View {
         }
         // A password change can't be left halfway: Done, Sign out and swiping down wait for it.
         .interactiveDismissDisabled(changingPassword)
+        .confirmationDialog("Delete this local account?", isPresented: $deletingAccount, titleVisibility: .visible) {
+            Button("Delete local account", role: .destructive) { deleteLocalAccount() }
+        } message: {
+            Text("Your profile and sign-in will be removed. Your videos and analysis will stay on this iPhone.")
+        }
         .onChange(of: name) { errors[.name] = nil; profileError = nil }
         .onChange(of: email) { errors[.email] = nil; profileError = nil }
         .onChange(of: currentPassword) { errors[.currentPassword] = nil; passwordError = nil }
@@ -253,9 +259,23 @@ struct AccountView: View {
             Button("Sign out", action: endSession)
                 .buttonStyle(.secondary)
                 .disabled(changingPassword)
+            Button("Delete local account", role: .destructive) { deletingAccount = true }
+                .disabled(changingPassword)
             if let signOutError { FormMessage(signOutError) }
         }
         .id(Anchor.signOut)
+    }
+
+    private func deleteLocalAccount() {
+        guard !changingPassword else { return }
+        do {
+            try accounts.resetAccount()
+            dismiss()
+        } catch {
+            signOutError = error.localizedDescription
+            reveal = .signOut
+            FormFeedback.announce(signOutError)
+        }
     }
 
     private func sectionTitle(_ title: String) -> some View {

@@ -24,6 +24,8 @@ node_modules/
 *.mov
 *.MOV
 *.avi
+# Generated black frames and a synthetic tone; no recorded footage.
+!/ios/VantageKit/Tests/VantageKitTests/Fixtures/share-rotated-audio.mov
 
 # Desktop pipeline working folders (paths are relative to where you run it).
 input/
