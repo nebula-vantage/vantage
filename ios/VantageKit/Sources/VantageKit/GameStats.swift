@@ -10,10 +10,10 @@ import Foundation
 // calibration.json has the shape pipeline/vantage/court.py `save_calibration` writes.
 //
 // Per run folder (Documents/Runs/<id>/):
-//   calibration.json  written by the app when the user marks the court corners, before analysis
-//   stats.json        written after analysis from detections.jsonl + calibration.json
+//   calibration.json  written when the user marks court corners on a saved game
+//   stats.json        written by MatchStatsEngine from detections.jsonl + those corners
 //
-// Engine entry point (VantageKit), pure so stats can be recomputed from saved detections:
+// Engine entry point (MatchStatsEngine.swift), pure so stats can be recomputed from saved detections:
 //   GameStats.compute(frames: [FrameDetections], calibration: CourtCalibration) throws -> GameStats
 //
 // Conventions (the pipeline's): times in seconds from the start of the video; points are [x, y]

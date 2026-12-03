@@ -8,17 +8,20 @@ struct PlayerView: View {
     let run: AnalysisRun
     let videoURL: URL
     let detectionsURL: URL
+    var stats: GameStats?
 
     @State private var controller: PlaybackController
     @State private var timeline: DetectionTimeline?
     @State private var loadError: String?
     @State private var options = OverlayOptions()
     @State private var scrubTime: Double?
+    @State private var showingShare = false
 
-    init(run: AnalysisRun, videoURL: URL, detectionsURL: URL) {
+    init(run: AnalysisRun, videoURL: URL, detectionsURL: URL, stats: GameStats? = nil) {
         self.run = run
         self.videoURL = videoURL
         self.detectionsURL = detectionsURL
+        self.stats = stats
         _controller = State(initialValue: PlaybackController(url: videoURL))
     }
 
@@ -33,6 +36,10 @@ struct PlayerView: View {
         .navigationTitle(run.sourceName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
+        .sheet(isPresented: $showingShare) {
+            GameShareView(run: run, stats: stats, video: videoURL, detections: detectionsURL,
+                          initialOptions: exportOptions)
+        }
         .task {
             await loadTimeline()
             #if DEBUG
@@ -151,11 +158,23 @@ struct PlayerView: View {
                 Toggle("Raw ball candidates", isOn: $options.rawBalls)
                 Toggle("Paddles", isOn: $options.paddles)
                 Toggle("Player confidence", isOn: $options.playerLabels)
+                Divider()
+                ShareLink(item: detectionsURL) { Label("Export detections", systemImage: "doc") }
             } label: { Image(systemName: "square.on.square.dashed") }
                 .accessibilityLabel("Overlay options")
-            ShareLink(item: detectionsURL) { Image(systemName: "square.and.arrow.up") }
-                .accessibilityLabel("Export detections")
+            Button("Share game", systemImage: "square.and.arrow.up") {
+                controller.player.pause()
+                showingShare = true
+            }
         }
+    }
+
+    private var exportOptions: AnnotatedVideoExport.Options {
+        var export = AnnotatedVideoExport.Options()
+        export.players = options.players
+        export.paddles = options.paddles
+        export.ball = options.ball
+        return export
     }
 
     // MARK: Helpers

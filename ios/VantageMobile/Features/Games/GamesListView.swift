@@ -5,6 +5,7 @@ import VantageKit
 /// Screens pushed from the games list.
 enum GameRoute: Hashable {
     case detail(AnalysisRun)
+    case review(AnalysisRun)
     case debugPlayback(AnalysisRun)
 }
 
@@ -17,9 +18,17 @@ struct GamesListView: View {
 
     @State private var path: [GameRoute] = []
     @State private var picking = false
+    @State private var choosingImportSource = false
+    @State private var pickingFile = false
+    @State private var showingBetaGuide = false
     @State private var picked: PhotosPickerItem?
     @State private var deleting: AnalysisRun?
     @State private var showingAccount = false
+    @State private var creatingLocalAccount = false
+    @State private var createAccountAfterDismiss = false
+    @State private var showingRecorder = false
+    @State private var discardingAnalysis = false
+    @State private var restartingAnalysis = false
     /// Sign out ends the session on disk from the Account sheet, then waits for the sheet to close
     /// before the app returns to Sign in.
     @State private var signingOut = false
@@ -31,6 +40,9 @@ struct GamesListView: View {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                     header
                     uploadTile
+                    recordTile
+                    Button("Help & privacy", systemImage: "info.circle") { showingBetaGuide = true }
+                        .font(Theme.Fonts.callout)
                     games
                 }
                 .padding(.horizontal, Theme.Spacing.l)
@@ -46,14 +58,25 @@ struct GamesListView: View {
                 switch route {
                 case .detail(let run):
                     GameDetailView(run: run, store: store)
-                case .debugPlayback(let run):
+                case .review(let run), .debugPlayback(let run):
                     PlayerView(run: run, videoURL: store.videoURL(for: run),
-                               detectionsURL: store.detectionsURL(for: run))
+                               detectionsURL: store.detectionsURL(for: run), stats: store.stats(for: run))
                 }
             }
             // `.current` hands over the video as stored, skipping a slow transcode.
             .photosPicker(isPresented: $picking, selection: $picked, matching: .videos,
                           preferredItemEncoding: .current)
+            .confirmationDialog("Choose a video", isPresented: $choosingImportSource, titleVisibility: .visible) {
+                Button("Photo Library") { picking = true }
+                Button("Files") { pickingFile = true }
+            } message: { Text("Analysis stays on this iPhone. Your original video is kept.") }
+            .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.movie, .video]) { result in
+                switch result {
+                case .success(let url): importer.startFile(url)
+                case .failure(let error): importer.notice = "Could not open this video: \(error.localizedDescription)"
+                }
+            }
+            .sheet(isPresented: $showingBetaGuide) { BetaGuideView() }
             .onChange(of: picked) { _, item in
                 guard let item else { return }
                 importer.start(item)
@@ -65,11 +88,48 @@ struct GamesListView: View {
             } message: { _ in
                 Text("The video and its analysis are removed from this iPhone.")
             }
-            .sheet(isPresented: $showingAccount, onDismiss: signOutIfAsked) {
-                AccountView(accounts: accounts) {
-                    signingOut = true
-                    showingAccount = false
+            .confirmationDialog("Discard this analysis and its saved video?", isPresented: $discardingAnalysis,
+                                titleVisibility: .visible) {
+                Button("Discard saved video & analysis", role: .destructive) { importer.discard() }
+            }
+            .confirmationDialog("Restart analysis from the beginning? Your video will be kept.",
+                                isPresented: $restartingAnalysis, titleVisibility: .visible) {
+                Button("Restart analysis") { importer.restart() }
+            }
+            .fullScreenCover(isPresented: $showingRecorder) {
+                LiveCaptureView(importer: importer)
+            }
+            .sheet(isPresented: $showingAccount, onDismiss: accountSheetDismissed) {
+                if accounts.status == .signedIn {
+                    AccountView(accounts: accounts) {
+                        signingOut = true
+                        showingAccount = false
+                    }
+                } else {
+                    NavigationStack {
+                        List {
+                            Section("On this iPhone") {
+                                Text("You can record, analyse and share games without an account.")
+                                Button("Create optional local account") {
+                                    createAccountAfterDismiss = true
+                                    showingAccount = false
+                                }
+                            }
+                        }
+                        .navigationTitle("Account")
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { showingAccount = false }
+                            }
+                        }
+                    }
                 }
+            }
+            .fullScreenCover(isPresented: $creatingLocalAccount) {
+                CreateAccountView(accounts: accounts, close: { creatingLocalAccount = false })
+            }
+            .onChange(of: accounts.status) { _, status in
+                if status == .signedIn { creatingLocalAccount = false }
             }
         }
         #if DEBUG
@@ -79,6 +139,11 @@ struct GamesListView: View {
         // per launch, so signing out and back in doesn't either.
         .task {
             if LaunchHooks.take("-openAccount") { showingAccount = true }
+            if LaunchHooks.take("-openRecorder") { showingRecorder = true }
+            if LaunchHooks.take("-openBetaGuide") { showingBetaGuide = true }
+            if let source = LaunchHooks.takeValue(after: "-importVideo") {
+                importer.startFile(URL(fileURLWithPath: source))
+            }
             guard let run = store.runs.first else { return }
             if LaunchHooks.take("-openLatestGame") { path = [.detail(run)] }
             if LaunchHooks.take("-openLatestRun") { path = [.debugPlayback(run)] }
@@ -86,8 +151,12 @@ struct GamesListView: View {
         #endif
     }
 
-    /// The session already ended on disk when Sign out was tapped; now Sign in replaces Games.
-    private func signOutIfAsked() {
+    private func accountSheetDismissed() {
+        if createAccountAfterDismiss {
+            createAccountAfterDismiss = false
+            creatingLocalAccount = accounts.status == .noAccount
+        }
+        // The session already ended on disk when Sign out was tapped.
         guard signingOut else { return }
         signingOut = false
         accounts.signOut()
@@ -104,7 +173,7 @@ struct GamesListView: View {
                 Spacer()
                 Button { showingAccount = true } label: {
                     // Trailing in its touch area, so it lines up with the cards below.
-                    InitialsAvatar(initials: accounts.profile?.initials ?? "?")
+                    InitialsAvatar(initials: accounts.profile?.initials ?? "○")
                         .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch, alignment: .trailing)
                         .contentShape(.rect)
                 }
@@ -134,7 +203,7 @@ struct GamesListView: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.l))
             : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Spacing.l))
-        return Button { picking = true } label: {
+        return Button { choosingImportSource = true } label: {
             layout {
                 // A fixed square, as on the web, so the arrow stops growing before it outgrows it.
                 Image(systemName: "arrow.up")
@@ -149,7 +218,7 @@ struct GamesListView: View {
                         Text("Bring your game into focus.")
                             .font(Theme.Fonts.tileTitle)
                             .tracking(Theme.Fonts.tileTitleTracking)
-                        Text("Upload a match video. Review the play. Find your next practice focus.")
+                        Text("Choose a clip from Photos or Files. Review tracking overlays and capture feedback on this iPhone.")
                             .font(Theme.Fonts.footnote)
                             .foregroundStyle(Theme.Colors.inkSecondary)
                     }
@@ -164,7 +233,25 @@ struct GamesListView: View {
             .multilineTextAlignment(.leading)
         }
         .buttonStyle(.card)
-        .disabled(importer.isRunning)
+        .disabled(!importer.canStart)
+    }
+
+    private var recordTile: some View {
+        Button { showingRecorder = true } label: {
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "video.badge.waveform").font(Theme.Fonts.title)
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Record & get live feedback").font(Theme.Fonts.headline)
+                    Text("Record a match with sampled live detections, then analyze the full video.")
+                        .font(Theme.Fonts.callout).foregroundStyle(Theme.Colors.inkSecondary)
+                }
+                Spacer()
+                Image(systemName: "arrow.up.right")
+            }
+            .multilineTextAlignment(.leading)
+        }
+        .buttonStyle(.card)
+        .disabled(!importer.canStart)
     }
 
     /// Lazy, so a game card (and its cover) is only built as it scrolls into view.
@@ -185,7 +272,9 @@ struct GamesListView: View {
                 NoticeCard(message: notice) { store.notice = nil }
             }
             if let pending = importer.pending {
-                PendingGameRow(pending: pending) { importer.cancel() }
+                PendingGameRow(pending: pending, isRunning: importer.isRunning,
+                    pause: { importer.pause() }, resume: { importer.resume() },
+                    restart: { restartingAnalysis = true }, discard: { discardingAnalysis = true })
             }
             if store.runs.isEmpty && importer.pending == nil {
                 EmptyGames()
@@ -244,26 +333,38 @@ private struct EmptyGames: View {
 /// The video currently being analyzed. Not tappable: there's nothing to open until it finishes.
 private struct PendingGameRow: View {
     let pending: RunImporter.Pending
-    let cancel: () -> Void
+    let isRunning: Bool
+    let pause: () -> Void
+    let resume: () -> Void
+    let restart: () -> Void
+    let discard: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Text("Pickleball · Analyzing").monoLabel()
+                Text(isRunning ? "Pickleball · Analyzing" : "Pickleball · Saved analysis").monoLabel()
                 Text(pending.sourceName ?? "Video from Photos").font(Theme.Fonts.title).lineLimit(2)
             }
             AnalysisProgressView(fraction: pending.progress)
             HStack(alignment: .center, spacing: Theme.Spacing.m) {
-                Text("Keep Vantage open; analysis pauses in the background.")
+                Text(pending.status)
                     .font(Theme.Fonts.callout)
                     .foregroundStyle(Theme.Colors.inkTertiary)
                 Spacer()
-                Button("Cancel", action: cancel)
+                Button(isRunning ? "Pause" : "Resume", action: isRunning ? pause : resume)
+                    .disabled(!isRunning && !pending.canResume)
                     .font(Theme.Fonts.headline)
                     .foregroundStyle(Theme.Colors.accent)
                     .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
                     .contentShape(.rect)
                     .buttonStyle(.plain)
+            }
+            if !isRunning {
+                if pending.canResume {
+                    Button("Restart analysis from the beginning", action: restart).font(Theme.Fonts.callout)
+                }
+                Button("Discard saved video & analysis", role: .destructive, action: discard)
+                    .font(Theme.Fonts.callout)
             }
         }
         .foregroundStyle(Theme.Colors.ink)

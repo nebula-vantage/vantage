@@ -7,6 +7,8 @@ struct GameDetailView: View {
     let run: AnalysisRun
     let store: RunStore
 
+    @State private var showingCalibration = false
+    @State private var sharing: GameShareView.Tab?
     @State private var side = PlayerSide.you
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -15,8 +17,12 @@ struct GameDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 header
+                trackingFeedback
+                Button("Share game", systemImage: "square.and.arrow.up") { sharing = .video }
+                    .buttonStyle(.borderedProminent)
                 GameVideoCard(run: run, videoURL: store.videoURL(for: run), detectionsURL: store.detectionsURL(for: run),
                               trackedFraction: run.ballTrackedFraction(with: stats))
+                calibrationSection(stats)
                 playerSection
                 matchSection(stats)
                 bouncesSection(stats)
@@ -29,7 +35,23 @@ struct GameDetailView: View {
         .navigationTitle(run.sourceName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
+        .sheet(isPresented: $showingCalibration) { CourtCalibrationView(run: run, store: store) }
+        .sheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
+            GameShareView(run: run, stats: store.stats(for: run), video: store.videoURL(for: run),
+                          detections: store.detectionsURL(for: run), initialTab: sharing ?? .video)
+        }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: GameRoute.review(run)) {
+                    Label("Review tracking", systemImage: "play.rectangle")
+                }
+            }
+        }
         #if DEBUG
+        .task {
+            if LaunchHooks.take("-openShareStats") { sharing = .stats }
+            if LaunchHooks.take("-openShareVideo") { sharing = .video }
+        }
         .toolbar {
             // Developer tool: debug builds only.
             ToolbarItem(placement: .topBarTrailing) {
@@ -52,6 +74,31 @@ struct GameDetailView: View {
         }
     }
 
+    private var trackingFeedback: some View {
+        let feedback = AnalysisFeedback(frames: run.frames, trackedFrames: run.trackedBallFrames ?? -1)
+        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text("Clip feedback").monoLabel()
+            Text(feedback.headline).font(Theme.Fonts.headline)
+            Text(feedback.advice).font(Theme.Fonts.callout).foregroundStyle(Theme.Colors.inkSecondary)
+            Text("Tracking coverage includes pauses between rallies. It is not detection accuracy or a measure of playing ability. Vantage does not count paddle contacts or provide per-player coaching.")
+                .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkTertiary)
+            NavigationLink("Review video & overlays", value: GameRoute.review(run))
+                .font(Theme.Fonts.callout)
+        }.card()
+    }
+
+    private func calibrationSection(_ stats: GameStats?) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            Text(stats == nil ? "Add match stats" : "Estimated match stats").font(Theme.Fonts.callout)
+            Text(stats == nil
+                 ? "Mark the four court corners to calculate stats on this iPhone. Saved detections are reused; the video won't be reprocessed."
+                 : "Recalculate from saved detections if you need to adjust the court corners.")
+                .font(Theme.Fonts.callout).foregroundStyle(Theme.Colors.inkSecondary)
+            Button(stats == nil ? "Mark court & calculate stats" : "Adjust court & recalculate") { showingCalibration = true }
+                .buttonStyle(.bordered).tint(Theme.Colors.accent)
+        }
+    }
+
     /// Per-player stats need player identification, which the analyzer doesn't do yet, so both
     /// sides read "—" for now.
     private var playerSection: some View {
@@ -71,7 +118,12 @@ struct GameDetailView: View {
     private func matchSection(_ stats: GameStats?) -> some View {
         let measured = stats?.measured
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Match · both players").monoLabel()
+            HStack {
+                Text("Match · estimated").monoLabel()
+                Spacer()
+                Button("Share stats", systemImage: "photo") { sharing = .stats }
+                    .font(Theme.Fonts.callout)
+            }
             grid([
                 StatTile(label: "Rallies", value: Format.count(measured?.rallyCount)),
                 StatTile(label: "Avg rally", value: Format.decimal(measured?.averageShotsPerRally), unit: "shots"),
@@ -88,10 +140,10 @@ struct GameDetailView: View {
         let measured = stats?.measured
         let bounces: [Bounce] = stats?.inOutCalls ?? []
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Bounces").monoLabel()
+            Text("Estimated bounce candidates").monoLabel()
             grid([
-                StatTile(label: "In", value: Format.count(measured?.inCount)),
-                StatTile(label: "Out", value: Format.count(measured?.outCount)),
+                StatTile(label: "In", value: Format.count(bounces.isEmpty ? nil : measured?.inCount)),
+                StatTile(label: "Out", value: Format.count(bounces.isEmpty ? nil : measured?.outCount)),
             ], columns: 2)
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 CourtDiagram(court: .pickleball) { geometry in
@@ -119,7 +171,7 @@ struct GameDetailView: View {
     @ViewBuilder
     private func notes(_ stats: GameStats?) -> some View {
         let lines: [String] = stats?.quality.warnings
-            ?? ["Rally, speed and bounce stats aren't computed on iPhone yet."]
+            ?? ["Mark the court to calculate estimated rally, speed and bounce stats on this iPhone."]
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             ForEach(lines, id: \.self) { line in
                 Text(line)

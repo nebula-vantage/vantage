@@ -46,21 +46,31 @@ differs.
 ## Structure
 
 ```
-Signed out   Create account  (first launch, no account yet)
-             Sign in         (an account exists, but you're signed out)
-Signed in    Games           Home: upload a video, open a game
+Web          Create account on first use
+iPhone       Games on first use, with optional Account → Create optional local account
+Signed out   Sign in if an account exists
+Games        Home: upload a video, open a game
              └ Game          Overview · 3D replay · Coaching (iPhone: Overview only for now)
              Account         Profile, password, where your games are saved, sign out
 ```
 
 - **Upload video** is the one primary action. On the web it's the sidebar button and the Games
   upload tile. On iPhone it's the Games upload tile.
+- **iPhone recording and analysis:** **Record & get live feedback** saves a full video with sampled live detections, then analyses the saved video. Live samples are not match stats. Leaving the app stops the camera. Pause/Resume and checkpoints keep inputs intact when iOS suspends analysis. Imports from Photos or Files preserve originals. Clip feedback explains tracking coverage, and **Help & privacy** describes limits and links to support. Restart keeps the video; Discard asks before deleting it.
+- **iPhone account deletion:** Account offers a confirmed **Delete local account** action using the existing local reset operation. It removes the profile/sign-in; its confirmation explicitly retains the separately managed device video library. Delete games separately to remove their videos and analysis. The web's local account-reset flow is unchanged.
 - **Account** opens from your initials: the sidebar account chip on the web, and the avatar
   button in the Games header on iPhone.
 - **Game header:** eyebrow `PICKLEBALL · ANALYZED <date>` (`PICKLEBALL · IMPORTED` for a browser
   import, `PICKLEBALL · SYNTHETIC FOOTAGE` for the sample, whose title already says "Sample
   game"), then the game's name as the page title. The web adds the Overview · 3D replay ·
   Coaching tabs beneath it.
+- **iPhone match statistics:** Game Overview offers "Mark court & calculate stats" until
+  statistics exist, then "Adjust court & recalculate". The sheet shows the oriented video frame;
+  tap the near-left, near-right, far-right, far-left outer court corners. Calculation reuses saved
+  detections entirely on-device, including for older games. Match shots/rallies, projected speed,
+  and bounce candidates are explicitly estimated. Per-player tiles remain unavailable. IN/OUT
+  counts remain unavailable when no bounce candidates are supported. The web keeps its existing
+  pre-analysis calibration flow; the iPhone calibrates after import so detection need not repeat.
 - Developer tools such as debug playback appear in debug builds only.
 
 ## Accounts
@@ -103,7 +113,7 @@ the whole form ("That email and password don't match.") sit in a tinted banner a
 fields. The primary button spans the form's width. **Forgot password?** sits at the right of
 the Password label row.
 
-**Create account.** Shown when there's no account yet.
+**Create account.** On the web this is the first-use screen. On iPhone, Games works without a profile; the optional account form describes local storage and does not advertise coaching.
 
 | Part | Text |
 | --- | --- |

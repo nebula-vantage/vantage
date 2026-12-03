@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>$(PRODUCT_BUNDLE_IDENTIFIER).analysis</string>
+        <string>$(PRODUCT_BUNDLE_IDENTIFIER).continued.*</string>
+    </array>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>processing</string>
+    </array>
+    <key>NSCameraUsageDescription</key>
+    <string>Record your match and try experimental live ball and player detection on this iPhone.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Save a Vantage match recap image to Photos when you tap Save image.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Include court sound in your recorded clips for playback. Recording still works if microphone access is off.</string>
+</dict>
+</plist>

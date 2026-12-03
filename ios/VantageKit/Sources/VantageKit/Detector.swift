@@ -7,16 +7,19 @@ import Foundation
 /// RGB input, 114 padding, centered rounded resize, no extra NMS for YOLO26.
 public final class Detector {
     private let request: VNCoreMLRequest
-    private let context = CIContext()
+    private let context: CIContext
     private let size: Int
     /// Model class index -> canonical DetectionClass ID, from the model's `names` metadata.
     public let classMap: [Int: Int]
     /// Minimum ball confidence for this model (`vantage_ball_confidence` metadata, default 0.10).
     public let ballConfidence: Double
 
-    public init(url: URL) throws {
+    /// Background processing deliberately avoids GPU-backed Core Image and Core ML work.
+    /// This needs no background-GPU entitlement; it is slower than foreground inference.
+    public init(url: URL, backgroundSafe: Bool = false) throws {
         let configuration = MLModelConfiguration()
-        configuration.computeUnits = .cpuAndNeuralEngine
+        configuration.computeUnits = backgroundSafe ? .cpuOnly : .cpuAndNeuralEngine
+        context = CIContext(options: backgroundSafe ? [.useSoftwareRenderer: true] : [:])
         let model = try MLModel(contentsOf: url, configuration: configuration)
         guard let constraint = model.modelDescription.inputDescriptionsByName["image"]?.imageConstraint,
               constraint.pixelsWide == constraint.pixelsHigh else {

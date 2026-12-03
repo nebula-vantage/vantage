@@ -41,9 +41,7 @@ ACCOUNT_MESSAGES = (
     accounts.CURRENT_PASSWORD_ERROR,
 )
 SCREEN_COPY = (
-    "Create your account",
     "Sign in to Vantage",
-    "Your games, replays and coaching, in one place.",
     "Forgot password?",
     "Where your games live",
     "Bring your game into focus.",
@@ -110,6 +108,18 @@ class DesignParityTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertShipped(text, web, "the web app")
                 self.assertShipped(text, ios, "the iPhone app")
+
+    def test_account_creation_copy_reflects_platform_capabilities(self):
+        # Web offers coaching. iPhone offers a local account only and opens Games without it.
+        self.assertShipped("Create your account", web_sources(), "the web app")
+        self.assertShipped(
+            "Your games, replays and coaching, in one place.", web_sources(), "the web app"
+        )
+        ios = swift_sources()
+        self.assertShipped("Create a local account", ios, "the iPhone app")
+        self.assertShipped(
+            "This profile stays on your iPhone. It does not sync your games.", ios, "the iPhone app"
+        )
 
 
 if __name__ == "__main__":

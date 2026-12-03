@@ -1,9 +1,10 @@
 import SwiftUI
 import VantageKit
 
-/// First launch, or after a reset: create the one account on this iPhone.
+/// Optionally create an account for this iPhone. The Games library works without one.
 struct CreateAccountView: View {
     let accounts: AccountStore
+    var close: (() -> Void)?
 
     private enum Field: Hashable, CaseIterable { case name, email, password }
     /// What to scroll into view: a field with its error, or the banner above the fields.
@@ -53,8 +54,12 @@ struct CreateAccountView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            FormHeader(eyebrow: "Get started", title: "Create your account",
-                       message: "Your games, replays and coaching, in one place.")
+            if let close {
+                Button("Back to Games", systemImage: "chevron.left", action: close)
+                    .disabled(busy)
+            }
+            FormHeader(eyebrow: "Optional", title: "Create a local account",
+                       message: "This profile stays on your iPhone. It does not sync your games.")
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 if let formError { FormErrorBanner(formError).id(Anchor.banner) }
                 FormField("Name", error: errors[.name], focus: $focus, equals: .name) {

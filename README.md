@@ -26,8 +26,11 @@ Player and ball tracking with the stats overlay (about 20 seconds), from the
   Positions and ball heights are estimated from the single camera ([how](pipeline/COACHING.md#3d-replay)).
 - **Desktop pipeline:** player and ball tracking, court calibration, estimated shot/rally
   stats, bounce calls, and a landing heatmap from one fixed-camera video.
-- **iPhone app:** runs the detector and ball tracker on-device on imported videos, with
-  playback overlays. The Swift tracker matches the Python one frame for frame.
+- **iPhone app:** record or import a video, analyse it on-device, and replay tracking overlays.
+  Mark the court for estimated rallies, net crossings, projected speed and bounce candidates.
+  Share an annotated video or a stats image. No account is required to get started, and
+  per-player identities and stats are not available. The Swift tracker and match stats have
+  desktop parity fixtures.
 - **Detector:** the fine-tuned `pickleball-v1` model tracks the ball in 61.6% of
   visible-ball frames at 96.2% precision on a held-out clip (confidence threshold tuned on
   that clip), up from 39.6% with the generic model ([details](ml/README.md)).

@@ -7,7 +7,7 @@ import UIKit
 import VantageKit
 
 /// Persists analysis runs under `Documents/Runs/<id>/`. A folder only counts as a run
-/// once `run.json` is written, so interrupted analyses are cleaned up on launch.
+/// once `run.json` is written. Durable analysis-job markers preserve interrupted inputs.
 @MainActor @Observable
 final class RunStore {
     private(set) var runs: [AnalysisRun] = []
@@ -26,8 +26,8 @@ final class RunStore {
         reload()
     }
 
-    /// Lists the runs on disk and removes interrupted ones, so not during an import, whose folder has
-    /// no `run.json` until it finishes.
+    /// Lists completed runs. Incomplete folders with durable job markers are retained for recovery;
+    /// only abandoned legacy imports without an intent/completion marker are cleaned up.
     func reload() {
         notice = nil
         hadUnreadableRuns = false
@@ -63,8 +63,26 @@ final class RunStore {
                 }
                 loaded.append(run)
             } catch CocoaError.fileReadNoSuchFile where !hasCompletionMarker {
-                // Only a missing completion marker identifies an interrupted analysis.
-                // A corrupt or temporarily unreadable marker must never erase a game.
+                // A checkpointed job is not an abandoned folder. An unreadable intent marker
+                // must also preserve the source (e.g. before first unlock after reboot).
+                do {
+                    _ = try FileManager.default.attributesOfItem(
+                        atPath: folder.appending(path: AnalysisJob.fileName).path)
+                    continue
+                } catch CocoaError.fileReadNoSuchFile {
+                    // Older builds had no durable marker. Keep a saved source video and
+                    // migrate it to a manually resumable job rather than deleting it.
+                    do {
+                        if try recoverLegacyInput(in: folder, id: folderID) { continue }
+                    } catch {
+                        hadUnreadableRuns = true
+                        notice = "An interrupted import could not be recovered automatically. Its files have been kept."
+                        continue
+                    }
+                } catch {
+                    hadUnreadableRuns = true
+                    continue
+                }
                 do {
                     try FileManager.default.removeItem(at: folder)
                 } catch {
@@ -82,6 +100,26 @@ final class RunStore {
         for run in loaded { statsByRun[run.id] = loadStats(for: run.id) }
     }
 
+    private func recoverLegacyInput(in folder: URL, id: UUID) throws -> Bool {
+        let files = try FileManager.default.contentsOfDirectory(at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        let videos = try files.filter { url in
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            return values.isRegularFile == true && values.isSymbolicLink != true
+                && url.lastPathComponent.hasPrefix("video.")
+                && ["mov", "mp4", "m4v"].contains(url.pathExtension.lowercased())
+        }
+        guard videos.count <= 1 else { throw AnalysisError.message("Multiple legacy input videos.") }
+        guard let video = videos.first else { return false }
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                             ofItemAtPath: video.path)
+        var recovered = AnalysisJob(id: id, sourceName: "Recovered video", videoFileName: video.lastPathComponent,
+                                    state: .paused, message: "Recovered an interrupted import. Resume will reanalyze the saved video.")
+        recovered.autoResume = false
+        try recovered.save(in: folder)
+        return true
+    }
+
     nonisolated func folder(for id: UUID) -> URL {
         root.appending(path: id.uuidString, directoryHint: .isDirectory)
     }
@@ -96,9 +134,28 @@ final class RunStore {
     /// Stats the engine wrote after analysis; nil until it has (or if the file is unreadable).
     func stats(for run: AnalysisRun) -> GameStats? { statsByRun[run.id] }
 
+    /// Reuses saved raw detections: calibration changes never rerun the neural network.
+    /// Compute off the UI actor; retain previous results if computing or saving fails.
+    func computeStats(for run: AnalysisRun, calibration: CourtCalibration) async throws {
+        let url = detectionsURL(for: run)
+        let stats = try await Task.detached(priority: .userInitiated) {
+            try GameStats.compute(frames: DetectionTimeline.load(url), calibration: calibration)
+        }.value
+        let folder = folder(for: run.id)
+        guard runs.contains(where: { $0.id == run.id }) else {
+            throw AnalysisError.message("This game was deleted before its stats could be saved.")
+        }
+        // stats.json is the completion marker. The UI changes only after a successful write.
+        try GameStats.encoder.encode(calibration).write(to: folder.appending(path: CourtCalibration.fileName), options: .atomic)
+        try GameStats.encoder.encode(stats).write(to: folder.appending(path: GameStats.fileName), options: .atomic)
+        statsByRun[run.id] = stats
+    }
+
     func add(_ run: AnalysisRun) throws {
         let data = try Self.encoder.encode(run)
-        try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
+        try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName),
+                       options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        runs.removeAll { $0.id == run.id }
         runs.insert(run, at: 0)
         statsByRun[run.id] = loadStats(for: run.id)
     }
@@ -156,6 +213,10 @@ final class RunStore {
         let ext = source.pathExtension.isEmpty ? "mov" : source.pathExtension.lowercased()
         let destination = folder.appending(path: "video.\(ext)")
         try FileManager.default.moveItem(at: source, to: destination)
+        // A moved Photos file can retain complete protection; allow analysis after locking,
+        // but never before the first unlock following a reboot.
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                             ofItemAtPath: destination.path)
         return destination
     }
 
