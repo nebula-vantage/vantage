@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 _PATH = Path(__file__).parents[1] / "diagnostics" / "eval_rallies.py"
 _SPEC = importlib.util.spec_from_file_location("eval_rallies", _PATH)
@@ -46,6 +47,24 @@ class ScoreTest(unittest.TestCase):
 
     def test_touching_intervals_do_not_overlap(self):
         self.assertEqual(eval_rallies.overlap((0.0, 5.0), (5.0, 9.0)), 0.0)
+
+
+class RunTrackingTest(unittest.TestCase):
+    def test_takes_tracking_from_the_run_and_analysis_from_config(self):
+        config: dict[str, Any] = {
+            "detection": {"device": "cpu"},
+            "model": {"path": "yolo26n.pt"},
+            "stats": {"rally_gap_s": 3.0},
+        }
+        tracking: dict[str, Any] = {"detection": {"device": "mps"}, "model_sha256": "abc"}
+        merged = eval_rallies.with_run_tracking(config, tracking)
+        self.assertEqual(merged["detection"], {"device": "mps"})
+        self.assertEqual(merged["model"], {"path": "yolo26n.pt"})
+        self.assertEqual(merged["stats"], {"rally_gap_s": 3.0})
+        self.assertNotIn("model_sha256", merged)
+        merged["detection"]["device"] = "0"
+        self.assertEqual(tracking["detection"]["device"], "mps")
+        self.assertEqual(config["detection"]["device"], "cpu")
 
 
 class LoadLabelsTest(unittest.TestCase):

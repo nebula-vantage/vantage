@@ -2,11 +2,14 @@
 
 Run the pipeline once on a clip, then edit the rally settings in CONFIG and rerun this.
 It rebuilds the trajectory, bounces and rallies from tracks.jsonl and the saved
-calibration, without inference or rendering, so each run takes seconds.
+calibration, without inference or rendering, so each run takes seconds. Tracking settings
+(model, detection, trackers) come from the run, so changing them in CONFIG, such as the
+detector's device, doesn't stop a run from being scored.
 """
 
 import argparse
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +22,32 @@ from vantage.tracking_cache import load_cached_tracks
 Interval = tuple[float, float]
 
 
+TRACKING_KEYS = ("model", "detection", "tracker", "ball_tracker")
+
+
+def with_run_tracking(config: dict, tracking: dict) -> dict:
+    """The config with the tracking sections the run was made with.
+
+    The tracks are already fixed, so settings like the detector's device can't change the
+    score; only the analysis settings (trajectory, bounces, rallies) come from config.
+    """
+    merged = deepcopy(config)
+    for key in TRACKING_KEYS:
+        if key in tracking:
+            merged[key] = deepcopy(tracking[key])
+    return merged
+
+
 def replay(run_dir: Path, config: dict) -> dict[str, Any]:
-    """Recompute stats.json's statistics for a completed run with the given config."""
+    """Recompute stats.json's statistics for a completed run with the given analysis config."""
     saved = json.loads((run_dir / "stats.json").read_text())
     video = saved["video"]
     width, height, fps = video["width"], video["height"], video["fps"]
-    records = load_cached_tracks(run_dir, saved["source"], config, fps, width, height)
+    config = with_run_tracking(config, saved["tracking"])
+    # The tracks' checksum is still verified against the run's stats.json.
+    records = load_cached_tracks(
+        run_dir, saved["source"], config, fps, width, height, tracking=saved["tracking"]
+    )
     homography = load_calibration(run_dir, width, height, config)
     if homography is None:
         raise ValueError(f"No valid calibration in {run_dir}; run the pipeline on this clip first.")
