@@ -71,3 +71,8 @@ The report shows:
 
 Tune on some clips and report results on others, so the numbers aren't measured on the
 same footage the thresholds were fitted to.
+
+`--onsets` also reports paddle-hit sounds (`vantage/rallies/audio.py`, settings in
+`CONFIG["audio"]`): how many fall in each labeled rally, and how densely they fall in labeled
+play versus downtime. It reads the audio of the video the run analyzed (`prepared.mp4` for
+phone recordings, which keeps the sound).
