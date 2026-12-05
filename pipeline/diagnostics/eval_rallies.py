@@ -16,6 +16,7 @@ from typing import Any
 from vantage.ball_physics import build_trajectory, detect_bounces
 from vantage.config import CONFIG
 from vantage.court import load_calibration
+from vantage.rallies.audio import video_hit_onsets
 from vantage.stats import aggregate
 from vantage.tracking_cache import load_cached_tracks
 
@@ -113,6 +114,36 @@ def score(
     }
 
 
+def onset_report(onsets: list[float], labels: list[Interval], duration_s: float) -> dict[str, Any]:
+    """How densely hit onsets fall inside labeled rallies versus downtime."""
+    play_s = sum(end - start for start, end in labels)
+    downtime_s = duration_s - play_s
+    in_play = sum(any(start <= t <= end for start, end in labels) for t in onsets)
+    return {
+        "onsets": len(onsets),
+        "play_rate_s": in_play / play_s if play_s else 0.0,
+        "downtime_rate_s": (len(onsets) - in_play) / downtime_s if downtime_s else 0.0,
+        "per_rally": [sum(start <= t <= end for t in onsets) for start, end in labels],
+    }
+
+
+def print_onsets(run_dir: Path, labels: list[Interval], duration_s: float) -> None:
+    # The video the run analyzed: prepared.mp4 for phone recordings, which keeps the sound.
+    video = Path(json.loads((run_dir / "stats.json").read_text())["input"])
+    onsets = video_hit_onsets(video, CONFIG)
+    if onsets is None:
+        print(f"Audio hit onsets: {video} has no audio track")
+        return
+    report = onset_report(onsets, labels, duration_s)
+    print(
+        f"Audio hit onsets: {report['onsets']} "
+        f"({report['play_rate_s']:.2f}/s in labeled play, "
+        f"{report['downtime_rate_s']:.2f}/s in downtime)"
+    )
+    for (start, end), count in zip(labels, report["per_rally"], strict=True):
+        print(f"  labeled   {start:7.1f}-{end:7.1f} s  {count} onsets")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path, help="The pipeline's --output-dir for the clip")
@@ -123,11 +154,17 @@ def main() -> None:
         default=0.9,
         help="Share of a labeled rally that must be predicted to count it as kept",
     )
+    parser.add_argument(
+        "--onsets",
+        action="store_true",
+        help="Also report paddle-hit sounds (CONFIG['audio']) in labeled play versus downtime",
+    )
     args = parser.parse_args()
     stats = replay(args.run_dir, CONFIG)
     duration = stats["video"]["duration_s"]
     predicted = [(r["start_s"], r["end_s"]) for r in stats["rallies"]]
-    report = score(predicted, load_labels(args.labels, duration), duration, args.keep_fraction)
+    labels = load_labels(args.labels, duration)
+    report = score(predicted, labels, duration, args.keep_fraction)
     labeled = report["labeled_rallies"]
     print(f"Rallies found:  {report['rallies_found']}/{labeled}")
     print(f"Rallies kept (>= {args.keep_fraction:.0%}): {report['rallies_kept']}/{labeled}")
@@ -144,6 +181,8 @@ def main() -> None:
         )
     for start, end in predicted:
         print(f"  predicted {start:7.1f}-{end:7.1f} s")
+    if args.onsets:
+        print_onsets(args.run_dir, labels, duration)
 
 
 if __name__ == "__main__":
