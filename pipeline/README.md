@@ -202,6 +202,7 @@ name the requested weights and explain how to prepare an offline run.
 | `vantage/visualize.py` | Overlays, fading trails, video writing and decode verification |
 | `vantage/live_overlay.py` | The same overlay as drawing data for the web app, which draws it live over the video |
 | `vantage/heatmap.py` | Court diagram, event density, landing dots, and verified PNG export |
+| `vantage/rallies/` | Experimental rally detection from paddle-hit sounds (not yet used by `stats.json`) |
 
 ## Tests
 

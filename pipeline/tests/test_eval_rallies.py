@@ -67,6 +67,23 @@ class RunTrackingTest(unittest.TestCase):
         self.assertEqual(config["detection"]["device"], "cpu")
 
 
+class OnsetReportTest(unittest.TestCase):
+    def test_rates_in_play_and_downtime(self):
+        labels = [(10.0, 20.0), (30.0, 40.0)]
+        onsets = [11.0, 12.0, 15.0, 20.0, 25.0, 31.0]
+        report = eval_rallies.onset_report(onsets, labels, 60.0)
+        self.assertEqual(report["onsets"], 6)
+        self.assertEqual(report["per_rally"], [4, 1])
+        self.assertAlmostEqual(report["play_rate_s"], 5 / 20)
+        self.assertAlmostEqual(report["downtime_rate_s"], 1 / 40)
+
+    def test_no_labels_or_no_downtime_has_zero_rates(self):
+        self.assertEqual(eval_rallies.onset_report([1.0], [], 10.0)["play_rate_s"], 0.0)
+        self.assertEqual(
+            eval_rallies.onset_report([1.0], [(0.0, 10.0)], 10.0)["downtime_rate_s"], 0.0
+        )
+
+
 class LoadLabelsTest(unittest.TestCase):
     def write(self, rallies):
         directory = tempfile.TemporaryDirectory()
