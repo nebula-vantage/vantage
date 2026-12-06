@@ -7,10 +7,11 @@ import UIKit
 import VantageKit
 
 /// Persists analysis runs under `Documents/Runs/<id>/`. A folder only counts as a run
-/// once `run.json` is written, so interrupted analyses are cleaned up on launch.
+/// once `run.json` is written. A job marker keeps an unfinished video available for recovery.
 @MainActor @Observable
 final class RunStore {
     private(set) var runs: [AnalysisRun] = []
+    private(set) var unfinished: [AnalysisJob] = []
     var notice: String?
     /// The last `reload()` found games it couldn't read, as before the first unlock after a
     /// restart, when iOS can launch the app; reloading once they're readable lists them.
@@ -53,6 +54,7 @@ final class RunStore {
             return
         }
         var loaded: [AnalysisRun] = []
+        var recoverable: [AnalysisJob] = []
         var removedInterrupted = false
         for folder in folders {
             guard let folderID = UUID(uuidString: folder.lastPathComponent),
@@ -74,8 +76,17 @@ final class RunStore {
                 }
                 loaded.append(run)
             } catch CocoaError.fileReadNoSuchFile where !hasCompletionMarker {
-                // Only a missing completion marker identifies an interrupted analysis.
-                // A corrupt or temporarily unreadable marker must never erase a game.
+                // Keep a job even if its marker is unreadable; the original may only live here.
+                let jobURL = folder.appending(path: AnalysisJob.fileName)
+                if FileManager.default.fileExists(atPath: jobURL.path) {
+                    if let job = try? AnalysisJob.load(in: folder) {
+                        recoverable.append(job)
+                    } else {
+                        notice = "An unfinished analysis could not be read. Its video was kept."
+                        hadUnreadableRuns = true
+                    }
+                    continue
+                }
                 do {
                     try FileManager.default.removeItem(at: folder)
                     removedInterrupted = true
@@ -94,6 +105,7 @@ final class RunStore {
             notice = "An analysis was interrupted when Vantage closed. Analyze the video again."
         }
         runs = loaded.sorted { $0.createdAt > $1.createdAt }
+        unfinished = recoverable.sorted { $0.createdAt > $1.createdAt }
         statsByRun = [:]
         courtByRun = [:]
         positionsByRun = [:]
@@ -213,6 +225,8 @@ final class RunStore {
         let data = try Self.encoder.encode(run)
         try data.write(to: folder(for: run.id).appending(path: AnalysisRun.metadataFileName), options: .atomic)
         runs.insert(run, at: 0)
+        unfinished.removeAll { $0.id == run.id }
+        try? FileManager.default.removeItem(at: folder(for: run.id).appending(path: AnalysisJob.fileName))
         statsByRun[run.id] = loadStats(for: run.id)
         courtByRun[run.id] = Self.loadCourt(in: folder(for: run.id))
         positionsByRun[run.id] = Self.loadPositions(in: folder(for: run.id))
@@ -343,9 +357,23 @@ final class RunStore {
         }
     }
 
+    /// Called when a committed input could not finish. Keep its staged copy and derived work.
+    func exposeUnfinished(_ job: AnalysisJob) {
+        unfinished.removeAll { $0.id == job.id }
+        unfinished.insert(job, at: 0)
+    }
+
     /// Removes a run folder that never completed.
     func discard(_ id: UUID) {
-        try? FileManager.default.removeItem(at: folder(for: id))
+        guard !runs.contains(where: { $0.id == id }) else { return }
+        do {
+            try FileManager.default.removeItem(at: folder(for: id))
+        } catch CocoaError.fileNoSuchFile {
+        } catch {
+            notice = "The unfinished analysis could not be deleted. Try again."
+            return
+        }
+        unfinished.removeAll { $0.id == id }
     }
 
     /// Installs the video in the run folder. Keep the original camera take until analysis succeeds.

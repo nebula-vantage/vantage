@@ -16,6 +16,7 @@ struct GameMenu: ViewModifier {
     @State private var renaming = false
     @State private var deleting = false
     @State private var newName = ""
+    @State private var sharing = false
 
     /// The share sheet's header: the game's name and its cover, as on Games.
     private func preview(for run: AnalysisRun) -> SharePreview<Image, Never> {
@@ -36,8 +37,9 @@ struct GameMenu: ViewModifier {
                                 Button(store.court(for: run) == nil ? "Mark the court" : "Adjust the court",
                                        systemImage: "skew") { markCourt() }
                             }
+                            Button("Share game", systemImage: "square.and.arrow.up") { sharing = true }
                             ShareLink(item: store.videoURL(for: run), preview: preview(for: run)) {
-                                Label("Share video", systemImage: "square.and.arrow.up")
+                                Label("Share original video", systemImage: "film")
                             }
                             Button("Rename", systemImage: "pencil") {
                                 newName = store.latest(run).title
@@ -57,6 +59,12 @@ struct GameMenu: ViewModifier {
                             Text("The video and its analysis are removed from this iPhone.")
                         }
                     }
+                }
+            }
+            .sheet(isPresented: $sharing) {
+                if let run {
+                    GameShareView(run: run, stats: store.stats(for: run), video: store.videoURL(for: run),
+                                  detections: store.detectionsURL(for: run))
                 }
             }
             .alert("Rename game", isPresented: $renaming) {

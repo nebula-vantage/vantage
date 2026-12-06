@@ -202,6 +202,7 @@ name the requested weights and explain how to prepare an offline run.
 | `vantage/visualize.py` | Overlays, fading trails, video writing and decode verification |
 | `vantage/live_overlay.py` | The same overlay as drawing data for the web app, which draws it live over the video |
 | `vantage/heatmap.py` | Court diagram, event density, landing dots, and verified PNG export |
+| `vantage/rallies/` | Experimental rally detection from paddle-hit sounds (not yet used by `stats.json`) |
 
 ## Tests
 
@@ -232,6 +233,9 @@ accuracy; visual or labeled evaluation is needed to assess false positives.
 
 See [motion-tracker results and validation](diagnostics/ball-motion-findings.md) for
 the existing recording’s before/after comparison.
+
+See [rally evaluation](diagnostics/README.md#rally-evaluation) to score rallies against
+hand labels in `ml/labels/rallies/`.
 
 See [two-camera line calling](diagnostics/two-camera-line-calling.md) for a simulated
 feasibility study of in/out calls from one versus two synchronized cameras, including

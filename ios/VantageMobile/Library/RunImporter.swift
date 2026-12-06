@@ -37,6 +37,7 @@ final class RunImporter {
 
     private let store: RunStore
     private var job: Task<Void, Never>?
+    private var pauseRequested = false
     @ObservationIgnored private var foregroundObserver: NSObjectProtocol?
 
     var isRunning: Bool { job != nil }
@@ -63,17 +64,24 @@ final class RunImporter {
 
     func cancel() { job?.cancel() }
 
+    func pause() {
+        guard pending?.video != nil, let job else { return }
+        pauseRequested = true
+        job.cancel()
+    }
+
     /// Cancels the running import, if any, and waits until it has stopped and its folder is gone,
     /// so deleting every game can't be followed by one more arriving. Says nothing about it after.
     func stop() async {
         guard let job else { return }
+        pauseRequested = false
         job.cancel()
         await job.value
         notice = nil
     }
 
     func start(_ item: PhotosPickerItem) {
-        start(recording: nil) {
+        start(recording: nil, importSource: "photos") {
             // Videos only in iCloud download here, which can take a while.
             guard let picked = try await item.loadTransferable(type: PickedVideo.self) else {
                 throw AnalysisError.message("This video can't be read from Photos.")
@@ -82,13 +90,25 @@ final class RunImporter {
         }
     }
 
-    @discardableResult
-    func start(_ take: CameraTake) -> Bool {
-        start(recording: take) { take.url }
+    func startFile(_ url: URL) {
+        start(recording: nil, importSource: "files") {
+            try await Task.detached {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try VideoInput.coordinatedTemporaryCopy(of: url)
+            }.value
+        }
     }
 
     @discardableResult
-    private func start(recording: CameraTake?, sourceURL: @escaping () async throws -> URL) -> Bool {
+    func start(_ take: CameraTake) -> Bool {
+        start(recording: take, importSource: nil) { take.url }
+    }
+
+    @discardableResult
+    private func start(
+        recording: CameraTake?, importSource: String?, sourceURL: @escaping () async throws -> URL
+    ) -> Bool {
         guard job == nil else { return false }
         guard let model = Bundle.main.url(forResource: "VantageDetector", withExtension: "mlmodelc") else {
             notice = "Missing model. Add the exported VantageDetector.mlpackage to the app target."
@@ -96,19 +116,15 @@ final class RunImporter {
         }
         let id = UUID()
         let folder = store.folder(for: id)
-        let detections = folder.appending(path: AnalysisRun.detectionsFileName)
         notice = nil
         pending = Pending(id: id, sourceName: recording?.url.lastPathComponent, recordedAt: recording?.startedAt, progress: nil)
-        if recording == nil {
-            UsageReporter.shared.track("game_import_started", props: ["source": "photos"])
+        if let importSource {
+            UsageReporter.shared.track("game_import_started", props: ["source": importSource])
         }
         UIApplication.shared.isIdleTimerDisabled = true
         job = Task {
-            defer {
-                job = nil
-                pending = nil
-                UIApplication.shared.isIdleTimerDisabled = false
-            }
+            defer { finishJob() }
+            var staged: AnalysisJob?
             do {
                 let source = try await sourceURL()
                 if recording != nil {
@@ -128,61 +144,133 @@ final class RunImporter {
                     try RunStore.stageVideo(from: source, into: folder, keepOriginal: recording != nil)
                 }.value
                 try Task.checkCancellation()
-                await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
-                pending?.video = video
-                pending?.progress = 0
-                pending?.analysisStartedAt = .now
-                pending?.progressAtStart = 0
-                let analysisStarted = Date.now
-                // The analysis also saves what the game's video draws (playback.bin) from its own
-                // tracking, so opening the game neither decodes every detection nor tracks the ball.
-                let result = try await VideoAnalyzer().analyze(
-                    video: video, model: model, destination: detections,
-                    playbackDestination: folder.appending(path: PlaybackTrack.fileName)
-                ) { value in
-                    await MainActor.run { self.pending?.progress = value }
-                }
-                #if DEBUG
-                // UI check hook: `-holdAfterAnalysis` keeps the import at 100% for four seconds,
-                // ignoring Cancel as slow work there would, so Cancel at 100% can be checked.
-                if LaunchHooks.take("-holdAfterAnalysis") { try? await Task.sleep(for: .seconds(4)) }
-                #endif
-                try Task.checkCancellation()
-                let run = AnalysisRun(
-                    id: id, createdAt: .now, sourceName: source.lastPathComponent,
-                    videoFileName: video.lastPathComponent, frames: result.frames, ballFrames: result.ballFrames,
-                    trackedBallFrames: result.trackedBallFrames,
-                    averageMilliseconds: result.averageMilliseconds, width: result.width, height: result.height,
-                    durationSeconds: result.durationSeconds, recordedAt: recordedAt)
-                // Corners marked during the analysis: measure the game before it appears, so it
-                // opens with its stats. Marked later, `RunStore.saveCourt` measures it then. Off the
-                // main actor, and cancelled with the import, which then stops waiting for it.
-                if let court = RunStore.loadCourt(in: folder) {
-                    let measuring = Task.detached(priority: .userInitiated) {
-                        try RunStore.writeStats(in: folder, court: court)
-                    }
-                    _ = try? await withTaskCancellationHandler { try await measuring.value } onCancel: { measuring.cancel() }
-                }
-                // Cancelled at 100%, while the game was being measured or saved: it doesn't appear.
-                try Task.checkCancellation()
-                try store.add(run)
+                var document = AnalysisJob(id: id, sourceName: source.lastPathComponent, videoFileName: video.lastPathComponent)
+                document.recordedAt = recordedAt
+                try document.save(in: folder)
+                staged = document
+                try await analyze(document, video: video, folder: folder, model: model)
                 if let recording { try? FileManager.default.removeItem(at: recording.url) }
-                UsageReporter.shared.track(
-                    "analysis_completed", duration: Date.now.timeIntervalSince(analysisStarted),
-                    props: ["video_seconds": String(Int(result.durationSeconds.rounded())),
-                            "court_marked": store.court(for: run) == nil ? "no" : "yes"])
-                if store.court(for: run) != nil, store.stats(for: run) == nil { await store.measure(run.id) }
             } catch is CancellationError {
-                store.discard(id)
-                notice = "Analysis cancelled." + Self.recoveryMessage(for: recording)
-                UsageReporter.shared.track("analysis_cancelled")
+                if pauseRequested, let staged {
+                    keepUnfinished(staged, paused: true, message: "Analysis paused. Your video was kept.")
+                } else {
+                    store.discard(id)
+                    notice = "Analysis cancelled." + Self.recoveryMessage(for: recording)
+                    UsageReporter.shared.track("analysis_cancelled")
+                }
             } catch {
-                store.discard(id)
-                notice = Self.message(for: error) + Self.recoveryMessage(for: recording)
+                if let staged { keepUnfinished(staged, paused: false, message: Self.message(for: error)) }
+                else {
+                    store.discard(id)
+                    notice = Self.message(for: error) + Self.recoveryMessage(for: recording)
+                }
                 UsageReporter.shared.track("analysis_failed", props: ["reason": Self.failureKind(error)])
             }
         }
         return true
+    }
+
+    private func analyze(_ document: AnalysisJob, video: URL, folder: URL, model: URL) async throws {
+        await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
+        pending?.video = video
+        pending?.progress = 0
+        pending?.analysisStartedAt = .now
+        pending?.progressAtStart = 0
+        let analysisStarted = Date.now
+        // The analysis also saves what the game's video draws (playback.bin) from its own
+        // tracking, so opening the game neither decodes every detection nor tracks the ball.
+        let result = try await VideoAnalyzer().analyze(
+            video: video, model: model, destination: folder.appending(path: AnalysisRun.detectionsFileName),
+            playbackDestination: folder.appending(path: PlaybackTrack.fileName), resume: true
+        ) { value in
+            await MainActor.run { self.pending?.progress = value }
+        }
+        #if DEBUG
+        // UI check hook: `-holdAfterAnalysis` keeps the import at 100% for four seconds,
+        // ignoring Cancel as slow work there would, so Cancel at 100% can be checked.
+        if LaunchHooks.take("-holdAfterAnalysis") { try? await Task.sleep(for: .seconds(4)) }
+        #endif
+        try Task.checkCancellation()
+        let run = AnalysisRun(
+            id: document.id, createdAt: document.createdAt, sourceName: document.sourceName,
+            videoFileName: video.lastPathComponent, frames: result.frames, ballFrames: result.ballFrames,
+            trackedBallFrames: result.trackedBallFrames,
+            averageMilliseconds: result.averageMilliseconds, width: result.width, height: result.height,
+            durationSeconds: result.durationSeconds, recordedAt: document.recordedAt)
+        // Corners marked during the analysis: measure the game before it appears, so it
+        // opens with its stats. Marked later, `RunStore.saveCourt` measures it then. Off the
+        // main actor, and cancelled with the import, which then stops waiting for it.
+        if let court = RunStore.loadCourt(in: folder) {
+            let measuring = Task.detached(priority: .userInitiated) {
+                try RunStore.writeStats(in: folder, court: court)
+            }
+            _ = try? await withTaskCancellationHandler { try await measuring.value } onCancel: { measuring.cancel() }
+        }
+        // Cancelled at 100%, while the game was being measured or saved: it doesn't appear.
+        try Task.checkCancellation()
+        try store.add(run)
+        UsageReporter.shared.track(
+            "analysis_completed", duration: Date.now.timeIntervalSince(analysisStarted),
+            props: ["video_seconds": String(Int(result.durationSeconds.rounded())),
+                    "court_marked": store.court(for: run) == nil ? "no" : "yes"])
+        if store.court(for: run) != nil, store.stats(for: run) == nil { await store.measure(run.id) }
+    }
+
+    private func keepUnfinished(_ document: AnalysisJob, paused: Bool, message: String) {
+        var saved = document
+        saved.state = paused ? .paused : .failed
+        saved.progress = pending?.progress
+        saved.message = message
+        try? saved.save(in: store.folder(for: document.id))
+        store.exposeUnfinished(saved)
+        notice = message
+    }
+
+    func resume(_ document: AnalysisJob, restart: Bool = false) {
+        guard job == nil, store.unfinished.contains(where: { $0.id == document.id }),
+              let model = Bundle.main.url(forResource: "VantageDetector", withExtension: "mlmodelc") else { return }
+        let folder = store.folder(for: document.id)
+        let video = folder.appending(path: document.videoFileName)
+        guard let values = try? video.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true else {
+            notice = "The saved video could not be opened. Its files were kept."
+            return
+        }
+        if restart {
+            let detections = folder.appending(path: AnalysisRun.detectionsFileName)
+            do {
+                for artifact in [detections, detections.appendingPathExtension("checkpoint.json"),
+                                 detections.appendingPathExtension("partial"),
+                                 folder.appending(path: PlaybackTrack.fileName)] {
+                    do { try FileManager.default.removeItem(at: artifact) } catch CocoaError.fileNoSuchFile {}
+                }
+            } catch {
+                notice = "Could not reset analysis. Your video was kept."
+                return
+            }
+        }
+        notice = nil
+        pending = Pending(id: document.id, sourceName: document.sourceName, recordedAt: document.recordedAt,
+                          progress: document.progress)
+        UIApplication.shared.isIdleTimerDisabled = true
+        job = Task {
+            defer { finishJob() }
+            do {
+                try await analyze(document, video: video, folder: folder, model: model)
+            } catch is CancellationError {
+                if pauseRequested { keepUnfinished(document, paused: true, message: "Analysis paused. Your video was kept.") }
+                else { store.discard(document.id) }
+            } catch {
+                keepUnfinished(document, paused: false, message: Self.message(for: error))
+            }
+        }
+    }
+
+    private func finishJob() {
+        job = nil
+        pending = nil
+        pauseRequested = false
+        UIApplication.shared.isIdleTimerDisabled = false
     }
 
     private static func recoveryMessage(for recording: CameraTake?) -> String {

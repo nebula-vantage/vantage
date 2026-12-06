@@ -10,6 +10,8 @@
 	<string>Use the rear camera to record your pickleball match.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Include court sound in your match recordings.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save a Vantage stats image to your photo library when you choose Save image.</string>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

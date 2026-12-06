@@ -92,6 +92,21 @@ is the shared spec. Current features:
 The overlay reads the player's current time every display frame and looks up the
 analyzed frame by source timestamp, so boxes stay aligned when scrubbing or stepping.
 
+### Import, recovery and sharing
+
+Games opens without an account. Create an optional local account from Account if
+you want a profile. Record with the existing camera flow or import from Photos
+or Files. Imports preserve the original. Once the video is staged, work is
+checkpointed: use **Pause and keep video** or **Resume analysis** after an
+interruption, or **Restart analysis** to keep the input and discard derived
+detections. Keep Vantage open during processing; this flow does not request
+extended background execution.
+
+Open a completed game and use **More → Share game** for an annotated MP4 with
+optional sound or a stats image. Estimated rallies and net crossings are not
+official scores. See **Help & privacy** for support links and
+[the public release checklist](../docs/app-store-release.md) for upload status.
+
 ### Ball tracking
 
 `VantageKit/Sources/VantageKit/BallTracker.swift` is a port of the desktop

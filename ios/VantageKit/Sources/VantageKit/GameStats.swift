@@ -10,7 +10,7 @@ import Foundation
 // calibration.json has the shape pipeline/vantage/court.py `save_calibration` writes.
 //
 // Per run folder (Documents/Runs/<id>/):
-//   calibration.json  written by the app when the user marks the court corners, before analysis
+//   calibration.json  written by the app when the user marks the court corners
 //   stats.json        written after analysis from detections.jsonl + calibration.json
 //
 // Engine entry point (VantageKit), pure so stats can be recomputed from saved detections:

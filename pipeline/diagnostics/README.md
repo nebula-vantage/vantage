@@ -38,3 +38,41 @@ A Monte Carlo study, not a video diagnostic: it simulates pickleball bounces nea
 lines and compares today's bounce estimate with one- and two-camera contact fits. Results
 go to `output/two-camera-feasibility/summary.json`; `--tables` reprints them. See
 [two-camera line calling](two-camera-line-calling.md) for the findings.
+
+## Rally evaluation
+
+`eval_rallies.py` scores the pipeline's rallies against hand-labeled rallies. Run the
+pipeline once per clip, then change the rally settings in `CONFIG` and rerun the
+evaluation. It replays the cached `tracks.jsonl` and saved calibration without inference
+or rendering, so each run takes seconds:
+
+```sh
+uv run vantage --input input/clip.mov --output-dir output/clip --no-annotated-video
+uv run python pipeline/diagnostics/eval_rallies.py output/clip ml/labels/rallies/clip.json
+```
+
+Label each clip in `ml/labels/rallies/<clip>.json`. Times are seconds in the run's
+`prepared.mp4` (the source itself for an MP4 that needed no preparation). A rally starts
+at serve contact and ends when the ball is dead:
+
+```json
+{"video": "clip.mov", "rallies": [[4.2, 15.8], [31.0, 38.5]]}
+```
+
+The report shows:
+
+- **Rallies found**: labeled rallies that overlap at least one predicted rally.
+- **Rallies kept**: labeled rallies at least 90% covered by predicted rallies
+  (`--keep-fraction` changes this).
+- **Play lost**: labeled play outside every predicted rally.
+- **Downtime kept**: predicted rally time outside every labeled rally.
+- **Predicted rallies with no labeled rally**, and how many predicted rallies each labeled
+  rally was split into.
+
+Tune on some clips and report results on others, so the numbers aren't measured on the
+same footage the thresholds were fitted to.
+
+`--onsets` also reports paddle-hit sounds (`vantage/rallies/audio.py`, settings in
+`CONFIG["audio"]`): how many fall in each labeled rally, and how densely they fall in labeled
+play versus downtime. It reads the audio of the video the run analyzed (`prepared.mp4` for
+phone recordings, which keeps the sound).

@@ -169,18 +169,22 @@ button.row-title:hover { text-decoration: underline; text-decoration-thickness: 
 .toolbar input, .login input { min-width: 0; border: 1px solid var(--hairline); border-radius: 8px; background: var(--card); padding: 8px 12px; font-size: 14px; }
 .toolbar input { flex: 1 1 190px; }
 .toolbar input::placeholder { color: var(--ink-3); }
+.toolbar input:hover, .login input:hover { border-color: var(--ink-2); }
+.login input:focus-visible { border-color: var(--ink); outline: 3px solid color-mix(in srgb, var(--accent) 30%, transparent); outline-offset: 1px; }
 select.inline, .toolbar select { max-width: 100%; cursor: pointer; }
 .empty { text-align: center; padding: 44px 18px; }
 .empty h2 { margin-bottom: 6px; }
 .empty p { max-width: 48ch; margin: auto; color: var(--ink-2); }
 
-.login { max-width: 360px; margin: clamp(48px, 11vh, 120px) auto 0; }
+.login { max-width: 380px; margin: clamp(48px, 11vh, 120px) auto 0; padding: 26px 26px 28px; background: var(--card); border: 1px solid var(--hairline); border-radius: 10px; }
+@media (max-width: 440px) { .login { margin-inline: 14px; padding: 20px 18px 22px; } }
 .login .hero { padding: 0 0 14px; border-bottom: 1px solid var(--ink); }
 .login h1 { margin: 0; font-size: clamp(48px, 6vw, 64px); }
 .login form { display: grid; gap: 8px; margin-top: 20px; }
 .login label { color: var(--ink-2); font-size: 13px; font-weight: 600; }
 .login input { padding: 10px 12px; font-size: 16px; }
 .login button { justify-self: start; padding: 8px 22px; background: var(--ink); color: var(--paper); border-radius: 999px; margin-top: 6px; font-size: 14px; font-weight: 600; }
+.login button:hover { background: color-mix(in oklab, var(--ink) 85%, var(--paper)); }
 .login .error { color: var(--accent); font-size: 14px; }
 
 @media (max-width: 680px) {

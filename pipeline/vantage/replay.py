@@ -738,7 +738,10 @@ def build_replay(directory: Path, config: dict = CONFIG) -> dict:
         raise ReplayUnavailable(
             "This game has no saved tracking data. Analyze its video again to build a replay."
         ) from exc
-    except (OSError, KeyError, TypeError, json.JSONDecodeError) as exc:
+    except ReplayUnavailable:
+        raise  # A ValueError too, with its own message.
+    # JSONDecodeError is a ValueError; int(inf) and float(10**400) raise OverflowError.
+    except (OSError, KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ReplayUnavailable("This game's analysis files couldn't be read.") from exc
     try:
         camera = camera_model(corners, width, height, config)
@@ -759,18 +762,20 @@ def build_replay(directory: Path, config: dict = CONFIG) -> dict:
         players, slots = _players(rows, camera, fps, config)
         pieces, ball_used = _ball(rows, camera, fps, config, bounces)
         hits = _hits(events, rows, players, slots)
-    except (KeyError, TypeError, ValueError, IndexError) as exc:
-        # numpy's LinAlgError is a ValueError too.
+        duration = float(video["duration_s"])
+        crossings = [
+            {"type": "net_crossing", "time_s": float(c["time_s"])}
+            for c in stats.get("crossing_events") or []
+        ]
+        shared = _shared(stats, config)
+    except (AttributeError, KeyError, TypeError, ValueError, IndexError, OverflowError) as exc:
+        # numpy's LinAlgError is a ValueError too. A stats.json of the wrong shape (edited, or
+        # from an old version) ends here rather than failing the request.
         raise ReplayUnavailable("This game's tracking data couldn't be reconstructed.") from exc
-    duration = float(video["duration_s"])
     covered = {
         quality: sum(p["t1"] - p["t0"] for p in pieces if p["quality"] == quality)
         for quality in ("fitted", "approximate", "bridged")
     }
-    crossings = [
-        {"type": "net_crossing", "time_s": float(c["time_s"])}
-        for c in stats.get("crossing_events") or []
-    ]
     warnings = [
         (
             "Ball height is estimated by fitting gravity-only flight to one camera's view; "
@@ -790,7 +795,7 @@ def build_replay(directory: Path, config: dict = CONFIG) -> dict:
     if not pieces:
         warnings.append("No ball flight could be reconstructed from this video's ball tracking.")
     return {
-        **_shared(stats, config),
+        **shared,
         "synthetic": bool(stats.get("synthetic", False)),
         "camera": camera_view(camera),
         "players": players,
