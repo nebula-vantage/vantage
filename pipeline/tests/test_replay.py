@@ -161,6 +161,24 @@ class ReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ReplayUnavailable, "calibration doesn't match"):
             build_replay(self.run_dir)
 
+    def test_a_stats_file_of_the_wrong_shape_is_refused_not_fatal(self):
+        # An edited stats.json, or one from an old version, gets the replay's own message
+        # (a 422) instead of an exception that drops the request.
+        for change in (
+            {"crossing_events": True},
+            {"crossing_events": "x"},
+            {"rallies": 7},
+            {"video": {"width": 1920, "height": 1080, "fps": 30.0, "duration_s": []}},
+            {"video": {"width": float("inf"), "height": 1080, "fps": 30.0}},
+        ):
+            with self.subTest(change=change):
+                write_run(self.run_dir, fps=30.0, frames=10, players=doubles)
+                stats = json.loads((self.run_dir / "stats.json").read_text())
+                stats.update(change)
+                (self.run_dir / "stats.json").write_text(json.dumps(stats))
+                with self.assertRaises(ReplayUnavailable):
+                    build_replay(self.run_dir)
+
     def test_a_run_without_ball_tracking_still_replays_the_players(self):
         write_run(self.run_dir, fps=30.0, frames=30, players=doubles)
         replay = build_replay(self.run_dir)
