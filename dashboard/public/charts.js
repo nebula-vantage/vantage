@@ -45,7 +45,7 @@ export function columns(box, options) {
 }
 
 /** @param {ChartBox} box @param {ColumnOptions} options */
-function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat = String, yMax, valueLabels, height = 220 }) {
+function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat = String, yMax, valueLabels, height = 184 }) {
   box._width = box.clientWidth;
   const width = Math.max(box.clientWidth, 240);
   const n = labels.length;
@@ -75,8 +75,9 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
   const plotH = height - pad.t - pad.b;
   /** @param {number} v */
   const y = (v) => pad.t + ((top - v) / (top - bottom)) * plotH;
-  const slot = plotW / n;
-  const barW = Math.max(4, Math.min(44, slot * (stacked || series.length === 1 ? 0.62 : 0.8) / (stacked ? 1 : series.length)));
+  const slot = plotW / Math.max(1, n);
+  const groupWidth = Math.min(72, slot - Math.min(8, slot * 0.22));
+  const barW = groupWidth / (stacked ? 1 : series.length);
   /** @type {string[]} */
   const parts = [];
   for (const t of scale) {
@@ -102,17 +103,20 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
         y0 = y(Math.max(v, 0));
         y1 = y(Math.min(v, 0));
       }
-      parts.push(`<rect x="${x}" y="${y0}" width="${barW - (stacked ? 0 : 2)}" height="${Math.max(1, y1 - y0)}" rx="3" fill="${s.color}"/>`);
+      parts.push(`<rect x="${x}" y="${y0}" width="${barW}" height="${Math.max(1, y1 - y0)}" fill="${s.color}"/>`);
       if (valueLabels && !stacked) parts.push(`<text class="value-label" x="${x + barW / 2}" y="${y0 - 5}" text-anchor="middle">${esc(valueLabels(v))}</text>`);
     });
     if ((i % every === 0 && n - 1 - i >= every) || i === n - 1) {
-      parts.push(`<text class="axis" x="${cx}" y="${height - 6}" text-anchor="middle">${esc(labels[i])}</text>`);
+      // Keep the edge dates inside the plot on narrow screens and long time windows.
+      const halfLabel = labels[i].length * 3.25;
+      const labelX = Math.max(pad.l + halfLabel, Math.min(cx, width - pad.r - halfLabel));
+      parts.push(`<text class="axis" x="${labelX}" y="${height - 6}" text-anchor="middle">${esc(labels[i])}</text>`);
     }
     parts.push(`<rect class="hit" data-i="${i}" x="${pad.l + slot * i}" y="${pad.t}" width="${slot}" height="${plotH}"/>`);
   }
   if (line) {
     const points = line.values.map((v, i) => `${pad.l + slot * (i + 0.5)},${y(v ?? 0)}`).join(" ");
-    parts.push(`<polyline points="${points}" fill="none" stroke="${line.color}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>`);
+    parts.push(`<polyline points="${points}" fill="none" stroke="${line.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" pointer-events="none"/>`);
   }
   box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" height="${height}" role="img">${parts.join("")}</svg>`;
   const svg = /** @type {SVGSVGElement} */ (box.firstElementChild);
@@ -149,12 +153,16 @@ function drawColumns(box, { labels, tips, series, stacked = false, line, yFormat
 export const legend = (items) =>
   `<div class="legend">${items.map((s) => `<span style="--c:${s.color}">${esc(s.name)}</span>`).join("")}</div>`;
 
-/** A tiny trend line, as an inline SVG string. @param {number[]} values */
-export function sparkline(values, color = "var(--accent)", w = 72, h = 22) {
+/** Weekly activity in miniature, with a small baseline mark for quiet weeks. @param {number[]} values */
+export function sparkline(values, color = "var(--new)", w = 76, h = 24) {
   const max = Math.max(1, ...values);
-  const step = values.length > 1 ? w / (values.length - 1) : w;
-  const pts = values.map((v, i) => `${(i * step).toFixed(1)},${(h - 2 - (v / max) * (h - 4)).toFixed(1)}`).join(" ");
-  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+  const slot = w / Math.max(1, values.length);
+  const gap = Math.min(2, slot * 0.25);
+  const marks = values.map((v, i) => {
+    const height = v ? Math.max(1, v / max * h) : 1;
+    return `<rect x="${i * slot + gap / 2}" y="${h - height}" width="${slot - gap}" height="${height}" fill="${v ? color : "var(--hairline)"}"/>`;
+  });
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${marks.join("")}</svg>`;
 }
 
 /**

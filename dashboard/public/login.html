@@ -4,21 +4,27 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>Sign in: Vantage rollout</title>
+    <title>Sign in to Vantage rollout</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400..700&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
-    <main class="login">
-      <div class="brand"><span class="wordmark">vantage<b>.</b></span><h1>Rollout</h1></div>
-      <form method="post" action="/login">
-        <input type="password" name="password" placeholder="Team password" aria-label="Team password" autocomplete="current-password" required autofocus />
-        <p class="error" id="error" hidden></p>
-        <button type="submit">Sign in</button>
-      </form>
-    </main>
+    <div class="page">
+      <header class="top"><span class="brand">Vantage <em>rollout</em></span></header>
+      <main class="login">
+        <div class="hero">
+          <h1>Team <em>sign-in</em></h1>
+        </div>
+        <form method="post" action="/login">
+          <label for="password">Team password</label>
+          <input id="password" type="password" name="password" autocomplete="current-password" required autofocus />
+          <p class="error" id="error" role="alert" hidden></p>
+          <button type="submit">Sign in</button>
+        </form>
+      </main>
+    </div>
     <script>
       const query = new URLSearchParams(location.search);
       const error = document.getElementById("error");

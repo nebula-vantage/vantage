@@ -1,18 +1,36 @@
 // The dashboard page: loads the numbers for the chosen number of weeks, draws the chosen tab, and
 // refreshes every minute while it's open.
-import { ago } from "./format.js";
+import { ago, count, plural } from "./format.js";
 import { features, overview, rollout, users } from "./views.js";
 
 /** @import { Data, UI, View } from "./views.js" */
 
 /** @type {Record<string, View>} */
 const VIEWS = { overview, features, rollout, users };
-const TABS = [["overview", "Overview"], ["features", "Features"], ["rollout", "Rollout"], ["users", "Users"]];
+/** @type {{ id: string, label: string, title: string, summary: (data: Data) => string }[]} */
+const TABS = [
+  {
+    id: "overview", label: "Overview", title: "The rollout, <em>week by week</em>",
+    summary: ({ kpis }) => `${plural(kpis.wau, "person", "people")} used Vantage in the last 7 days, compared with ${count(kpis.wauBefore)} in the previous 7.`,
+  },
+  {
+    id: "features", label: "Features", title: "What people <em>use</em>",
+    summary: ({ features }) => `People used ${plural(features.filter((f) => f.people > 0).length, "feature")} in the last 7 days.`,
+  },
+  {
+    id: "rollout", label: "Rollout", title: "From install <em>to analysis</em>",
+    summary: ({ kpis }) => `Players have finished a game analysis on ${count(kpis.activated)} of ${plural(kpis.installs, "phone")}.`,
+  },
+  {
+    id: "users", label: "Users", title: "Phones in <em>the rollout</em>",
+    summary: ({ kpis }) => `${plural(kpis.installs, "anonymous install")}, most recently active first.`,
+  },
+];
 const WINDOWS = [["8", "8 weeks"], ["12", "12 weeks"], ["26", "26 weeks"]];
 /** @type {UI} */
 const ui = {
   // Only one of the four tabs: an address such as #constructor or #__proto__ opens the overview.
-  tab: TABS.find(([tab]) => tab === location.hash.slice(1))?.[0] ?? "overview",
+  tab: TABS.find((tab) => tab.id === location.hash.slice(1))?.id ?? "overview",
   weeks: WINDOWS.find(([w]) => w === localStorage.getItem("weeks"))?.[0] ?? "8",
   active: "weeks",
   retention: "exact",
@@ -30,19 +48,32 @@ const $ = (selector) => /** @type {HTMLElement} */ (document.querySelector(selec
 /** What the page's choices are kept as, by the name a control gives (data-toggle, data-select). */
 const choices = /** @type {Record<string, string | null>} */ (ui);
 
+$("#weeks").innerHTML = WINDOWS.map(
+  ([v, label]) => `<button type="button" data-weeks="${v}">${label}</button>`,
+).join("");
+$("#tabs").innerHTML = TABS.map(
+  ({ id, label }) => `<button type="button" role="tab" id="tab-${id}" data-tab="${id}" aria-controls="content">${label}</button>`,
+).join("");
+
 function render() {
-  $("#weeks").innerHTML = WINDOWS.map(
-    ([v, label]) => `<button type="button" data-weeks="${v}" aria-pressed="${v === ui.weeks}">${label}</button>`,
-  ).join("");
-  $("#tabs").innerHTML = TABS.map(
-    ([v, label]) => `<button type="button" role="tab" data-tab="${v}" aria-selected="${v === ui.tab}">${label}</button>`,
-  ).join("");
+  const tab = TABS.find((t) => t.id === ui.tab) ?? TABS[0];
+  $("#title").innerHTML = tab.title;
+  $("#summary").textContent = data?.kpis.installs ? tab.summary(data) : "";
+  for (const button of $("#weeks").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.weeks === ui.weeks));
+  }
+  for (const button of $("#tabs").querySelectorAll("button")) {
+    const selected = button.dataset.tab === ui.tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+  }
   $("#updated").textContent = failed
     ? "Couldn't reach the server. Retrying every minute."
     : data
       ? data.lastEventAt ? `Last event ${ago(data.lastEventAt)}` : "No events yet"
       : "";
   const content = $("#content");
+  content.setAttribute("aria-labelledby", `tab-${tab.id}`);
   if (!data) {
     content.innerHTML = `<section class="card empty"><p>Loading…</p></section>`;
   } else if (data.kpis.installs === 0) {
@@ -86,6 +117,22 @@ document.addEventListener("click", (event) => {
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
+});
+$("#tabs").addEventListener("keydown", (event) => {
+  const buttons = Array.from($("#tabs").querySelectorAll("button"));
+  const index = buttons.findIndex((button) => button === event.target);
+  if (index < 0) return;
+  const next = {
+    ArrowRight: (index + 1) % buttons.length,
+    ArrowLeft: (index + buttons.length - 1) % buttons.length,
+    Home: 0,
+    End: buttons.length - 1,
+  };
+  if (!Object.hasOwn(next, event.key)) return;
+  event.preventDefault();
+  const button = buttons[next[/** @type {keyof typeof next} */ (event.key)]];
+  button.focus();
+  button.click();
 });
 document.addEventListener("change", (event) => {
   const field = /** @type {HTMLSelectElement} */ (event.target);
