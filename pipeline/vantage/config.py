@@ -104,6 +104,14 @@ CONFIG: dict[str, Any] = {
         "hit_paddle_margin_diagonals": 0.015,  # Distance from ball centre to paddle box.
         "hit_cooldown_s": 0.25,  # Avoid repeated contact candidates for one turn.
     },
+    "audio": {
+        "sample_rate": 16000,  # Decoded mono rate; covers the pop's 1-6 kHz band.
+        "hop_s": 0.005,  # A paddle pop rises within a few milliseconds.
+        "band_low_hz": 1000,  # Below this is wind, footsteps and voices.
+        "band_high_hz": 6000,
+        "rise_db": 11.0,  # Band-energy jump within one hop that counts as a hit.
+        "min_interval_s": 0.2,  # Echoes and double peaks of one hit count once.
+    },
     "heatmap": {
         "margin_m": 2.0,  # Keep nearby out-of-bounds landings visible.
         "sigma_m": 0.40,  # Gaussian smoothing radius (standard deviation in metres).
