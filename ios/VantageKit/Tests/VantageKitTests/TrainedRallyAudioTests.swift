@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import XCTest
 
@@ -38,6 +39,75 @@ final class TrainedRallyAudioTests: XCTestCase {
     let missing = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
     let missingColumns = try await TrainedRallyAudio.columns(url: missing, cellCount: 10)
     XCTAssertNil(missingColumns)
+  }
+
+  func testSilentTrackIsNoUsableAudio() async throws {
+    let silent = try Self.audioFile(seconds: 2) { _ in 0 }
+    defer { try? FileManager.default.removeItem(at: silent) }
+    let silentColumns = try await TrainedRallyAudio.columns(url: silent, cellCount: 20)
+    XCTAssertNil(silentColumns)
+    // Quiet but real sound (noise peaking near −40 dBFS) is still read.
+    var state: UInt32 = 7
+    let quiet = try Self.audioFile(seconds: 2) { _ in
+      state = state &* 1_664_525 &+ 1_013_904_223
+      return Float(Int(state >> 16) - 32_768) / 32_768 * 0.01
+    }
+    defer { try? FileManager.default.removeItem(at: quiet) }
+    let quietColumns = try await TrainedRallyAudio.columns(url: quiet, cellCount: 20)
+    XCTAssertNotNil(quietColumns)
+  }
+
+  /// Recent iPhones store a disabled spatial-audio track beside the one that plays, in no set order.
+  /// The audio read is the enabled track's: in this fixture a 1 kHz tone, after a silent disabled one.
+  func testReadsTheTrackThatPlays() async throws {
+    let video = try XCTUnwrap(Bundle.module.url(
+      forResource: "disabled-first-audio", withExtension: "mov", subdirectory: "Fixtures"))
+    let tracks = try await AVURLAsset(url: video).loadTracks(withMediaType: .audio)
+    XCTAssertEqual(tracks.count, 2)
+    let firstEnabled = try await XCTUnwrap(tracks.first).load(.isEnabled)
+    XCTAssertFalse(firstEnabled)
+    let columns = try await TrainedRallyAudio.columns(url: video, cellCount: 10)
+    XCTAssertNotNil(columns)
+  }
+
+  /// A game filmed with its sound muted keeps the net-crossing rallies a video without sound gets,
+  /// rather than none from the trained model scoring silence.
+  func testSilentTrackKeepsNetCrossingRallies() async throws {
+    let fixture = try XCTUnwrap(StatsEngineParityTests.fixtures().first { !$0.expected.stats.rallies.isEmpty })
+    let silent = try Self.audioFile(seconds: Double(fixture.frames.count) / fixture.fps) { _ in 0 }
+    defer { try? FileManager.default.removeItem(at: silent) }
+    let withoutSound = try GameStats.compute(frames: fixture.frameDetections, calibration: fixture.calibration)
+    let muted = try await GameStats.compute(frames: fixture.frameDetections, calibration: fixture.calibration,
+                                            video: silent, rallyModel: Self.rallyModel())
+    XCTAssertFalse(withoutSound.rallies.isEmpty)
+    XCTAssertEqual(muted.rallies, withoutSound.rallies)
+  }
+
+  /// A mono 16 kHz, 16-bit WAV file `seconds` long, each sample from `sample(index)`.
+  private static func audioFile(seconds: Double, sample: (Int) -> Float) throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+    let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1))
+    let count = AVAudioFrameCount(seconds * 16_000)
+    let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: count))
+    buffer.frameLength = count
+    let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+    for index in 0..<Int(count) { channel[index] = sample(index) }
+    let file = try AVAudioFile(forWriting: url, settings: [
+      AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000, AVNumberOfChannelsKey: 1,
+      AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+    ])
+    try file.write(from: buffer)
+    return url
+  }
+
+  /// The model the app ships (VantageMobile/trained-rally-model.json).
+  private static func rallyModel() throws -> Data {
+    try Data(contentsOf: URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent()  // VantageKitTests
+      .deletingLastPathComponent()  // Tests
+      .deletingLastPathComponent()  // VantageKit
+      .deletingLastPathComponent()  // ios
+      .appending(path: "VantageMobile/trained-rally-model.json"))
   }
 
   private static func pcm() -> [Float] {
