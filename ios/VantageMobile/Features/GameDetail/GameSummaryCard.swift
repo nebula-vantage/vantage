@@ -20,6 +20,10 @@ struct GameSummaryCard: View {
 
     var body: some View {
         let hasRallies = stats.rallyCount > 0
+        // The trained model can find a rally by sound with no crossing of the net tracked in it:
+        // its length in shots is unknown, not zero.
+        let hasShots = hasRallies && stats.longestRally > 0
+        let noShots = hasRallies ? "No shots tracked" : "No rallies detected"
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             SpreadRow(alignment: .firstTextBaseline) {
                 Text("Game summary")
@@ -32,14 +36,14 @@ struct GameSummaryCard: View {
             if let note = Self.note(for: stats) {
                 StatusNote(note, warning: true)
             }
-            highlights(hasRallies: hasRallies)
+            highlights(hasShots: hasShots, noShots: noShots)
             StatRows(rows: [
                 StatRow(label: "Net crossings detected", value: Format.count(stats.shotCount),
                         caption: "From the tracked ball path"),
                 StatRow(label: "Bounces detected", value: Format.count(stats.bounceCandidateCount),
                         caption: "From the tracked ball path"),
-                StatRow(label: "Average rally", value: Format.decimal(stats.averageShotsPerRally),
-                        unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
+                StatRow(label: "Average rally", value: Format.decimal(hasShots ? stats.averageShotsPerRally : nil),
+                        unit: hasShots ? "shots" : nil, caption: hasShots ? nil : noShots),
             ])
             .padding(.top, Theme.Spacing.xs)
             .overlay(alignment: .top) {
@@ -62,12 +66,12 @@ struct GameSummaryCard: View {
         return stats.rallyCount == 0 ? noRalliesNote : nil
     }
 
-    private func highlights(hasRallies: Bool) -> some View {
+    private func highlights(hasShots: Bool, noShots: String) -> some View {
         let hasSpeed = stats.avgBallSpeedKmh != nil
         let items = [
             Highlight(label: "Rallies detected", value: Format.count(stats.rallyCount)),
-            Highlight(label: "Longest rally", value: Format.count(hasRallies ? stats.longestRally : nil),
-                      unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
+            Highlight(label: "Longest rally", value: Format.count(hasShots ? stats.longestRally : nil),
+                      unit: hasShots ? "shots" : nil, caption: hasShots ? nil : noShots),
             Highlight(label: "Projected speed", value: Format.speed(stats.avgBallSpeedKmh),
                       unit: hasSpeed ? Format.kmh : nil,
                       caption: hasSpeed ? "Court-plane estimate" : "Needs consecutive ball observations"),

@@ -47,7 +47,8 @@ struct RalliesCard: View {
                 .background(Theme.Colors.track, in: .rect(cornerRadius: 7, style: .continuous))
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 HStack(spacing: Theme.Spacing.s) {
-                    Text(Format.count(rally.shots, "shot", "shots"))
+                    // A rally found by sound may have no crossing of the net tracked in it.
+                    Text(rally.shots > 0 ? Format.count(rally.shots, "shot", "shots") : "No shots tracked")
                         .font(Theme.Fonts.headline)
                         .foregroundStyle(Theme.Colors.ink)
                     if longest && rally.shots > 1 {
