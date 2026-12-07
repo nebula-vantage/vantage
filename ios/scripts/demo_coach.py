@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import secrets
+import signal
 import tempfile
 from pathlib import Path
 
@@ -25,6 +26,8 @@ def main():
     folder = support / "Application Support" / "VantageDemoCoach"
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     settings = folder / "session.json"
+    # A service manager stops the helper with SIGTERM: remove the app's setting as Ctrl-C does.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     with (
         tempfile.TemporaryDirectory(prefix="vantage-demo-") as library,
         CoachingServer(("127.0.0.1", 0), Path(library)) as server,
