@@ -248,6 +248,8 @@ struct AccountView: View {
                     }
                 }
                 .padding(.top, Theme.Spacing.s)
+                // The app's ink tint is near white in dark, where an on switch would vanish.
+                .tint(Theme.Colors.accent)
                 .onChange(of: shareUsage) { _, on in UsageReporter.shared.isEnabled = on }
             }
         }
