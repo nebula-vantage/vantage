@@ -52,6 +52,12 @@ enum Theme {
 
         /// The sign-in screens' brand panel, and behind the video before it draws.
         static let videoBackground = Color(hex: 0x151B22)
+        /// The call to action on the brand panel ("Record a match"): the landing page's orange button,
+        /// dark enough for white text (4.9:1) where the accent itself is not.
+        static let accentButton = Color(hex: 0xC74605)
+        /// Quiet fills and hairlines on the brand panel (the secondary button, its border).
+        static let panelFill = Color(hex: 0xFFFFFF).opacity(0.1)
+        static let panelLine = Color(hex: 0xFFFFFF).opacity(0.16)
         /// The headline and wordmark on the brand panel.
         static let headingOnDark = Color(hex: 0xFFFFFF)
         /// Body text on the brand panel ("Upload a match from one fixed camera.").

@@ -6,13 +6,13 @@ import VantageKit
 enum GameRoute: Hashable {
     case detail(AnalysisRun)
     case debugPlayback(AnalysisRun)
-    /// The synthetic sample game (`SampleGame`), offered once: in the empty library, else beside
-    /// the game count, as on the web.
+    /// The synthetic sample game (`SampleGame`), offered once: a button in the empty library, else
+    /// a link under your games.
     case sample
 }
 
-/// Home screen: upload a video to analyze, follow its progress, and open analyzed games. Your
-/// initials in the header open Account.
+/// Home screen: record a match or import a video from the capture card at the top, follow its
+/// analysis, and open analyzed games. Help & privacy and your initials (Account) sit in the header.
 struct GamesListView: View {
     let store: RunStore
     let importer: RunImporter
@@ -58,9 +58,9 @@ struct GamesListView: View {
                 case .detail(let run):
                     GameDetailView(run: run, store: store)
                 case .sample:
-                    // It ends on the upload tile, the next step after looking around.
+                    // It ends on Games' capture card, the next step after looking around.
                     GameDetailView(run: nil, store: store, analyzeVideo: { choosingSource = true },
-                                   importing: importer.isRunning)
+                                   recordMatch: { showingCamera = true }, importing: importer.isRunning)
                 case .debugPlayback(let run):
                     PlayerView(run: run, videoURL: store.videoURL(for: run),
                                detectionsURL: store.detectionsURL(for: run), stats: store.stats(for: run))
@@ -122,6 +122,8 @@ struct GamesListView: View {
                 if let take = cameraTake {
                     importer.start(take)
                     cameraTake = nil
+                    // Recorded from the sample game: back to Games, where the import shows its progress.
+                    path.removeAll()
                 }
             }, content: {
                 CameraView { take in
@@ -194,13 +196,13 @@ struct GamesListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 header
-                captureActions
-                Button("Help & privacy", systemImage: "info.circle") { showingHelp = true }
-                    .font(Theme.Fonts.footnote)
+                CaptureCard(record: { showingCamera = true }, importVideo: { choosingSource = true },
+                            busy: importer.isRunning)
                 games
             }
             .padding(.horizontal, Theme.Spacing.l)
-            .padding(.vertical, Theme.Spacing.l)
+            .padding(.top, Theme.Spacing.s)
+            .padding(.bottom, Theme.Spacing.xl)
         }
         #if DEBUG
         .debugScrollAnchor("games")
@@ -230,65 +232,29 @@ struct GamesListView: View {
         Binding { renaming != nil } set: { if !$0 { renaming = nil } }
     }
 
+    /// The wordmark, then Help and your account as two round buttons. No page title or tagline:
+    /// the capture card says what to do, and "Your games" names the list.
     private var header: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            HStack(spacing: Theme.Spacing.m) {
-                Wordmark()
-                Spacer()
-                Button { showingAccount = true } label: {
-                    // Trailing in its touch area, so it lines up with the cards below.
-                    InitialsAvatar(initials: accounts.profile?.initials ?? "?")
-                        .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch, alignment: .trailing)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Account")
-                .accessibilityValue(accounts.profile?.name ?? "")
+        HStack(spacing: Theme.Spacing.s) {
+            Wordmark()
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            HeaderIconButton(title: "Help & privacy", systemImage: "questionmark") { showingHelp = true }
+            Button { showingAccount = true } label: {
+                InitialsAvatar(initials: accounts.profile?.initials)
+                    .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
+                    .contentShape(.rect)
             }
-            // Past this size the wordmark and the avatar no longer fit side by side.
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Text("Your library").monoLabel()
-                Text("Games")
-                    .font(Theme.Fonts.pageTitle)
-                    .tracking(Theme.Fonts.pageTitleTracking)
-                    .foregroundStyle(Theme.Colors.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Your game. A clearer picture. A next step.")
-                    .font(Theme.Fonts.footnote)
-                    .foregroundStyle(Theme.Colors.inkSecondary)
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Account")
+            .accessibilityValue(accounts.profile?.name ?? "Guest")
         }
+        // Past this size the wordmark and the two buttons no longer fit side by side.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
-    private var captureActions: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Button {
-                showingCamera = true
-            } label: {
-                Label("Record a match", systemImage: "video")
-                    .font(Theme.Fonts.headline)
-                    .frame(maxWidth: .infinity, minHeight: Theme.Size.primaryButton, alignment: .leading)
-            }
-            .buttonStyle(.card)
-            UploadTile { choosingSource = true }
-        }
-        .disabled(importer.isRunning)
-    }
-
-    /// Lazy, so a game card (and its cover) is only built as it scrolls into view.
-    @ViewBuilder private var gamesHeadingTools: some View {
-        if !store.runs.isEmpty {
-            NavigationLink(value: GameRoute.sample) {
-                Text(SampleGame.title)
-                    .font(Theme.Fonts.footnote)
-                    .foregroundStyle(Theme.Colors.inkSecondary)
-                    .frame(minHeight: Theme.Size.minTouch)
-            }
-        }
-        Text(Format.count(store.runs.count, "game", "games")).monoLabel()
-    }
-
+    /// Lazy, so a game card (and its cover) is only built as it scrolls into view. The sample game
+    /// is in the empty library, or under your own games once there are some.
     private var games: some View {
         LazyVStack(alignment: .leading, spacing: Theme.Spacing.m) {
             SpreadRow(alignment: .firstTextBaseline) {
@@ -297,11 +263,8 @@ struct GamesListView: View {
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
             } trailing: {
-                // Side by side when they fit; stacked at the largest text sizes, where "Sample game"
-                // would otherwise wrap around the count ("Sample 6 GAMES game").
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) { gamesHeadingTools }
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) { gamesHeadingTools }
+                if !store.runs.isEmpty {
+                    Text(Format.count(store.runs.count, "game", "games")).monoLabel()
                 }
             }
             if let notice = importer.notice {
@@ -341,136 +304,20 @@ struct GamesListView: View {
                     Button("Delete", systemImage: "trash", role: .destructive) { deleting = run }
                 }
             }
-        }
-    }
-}
-
-/// No games yet: a small court, shooting tips and a quiet link to the sample game.
-private struct EmptyGames: View {
-    private static let tips = [
-        (step: "01", title: "Steady behind the baseline", detail: "Fence mount or tripod at chest height or higher."),
-        (step: "02", title: "All four outer corners in view", detail: "Use 0.5× or 1× wide so the full court stays visible."),
-        (step: "03", title: "Matches, drills, or club replays", detail: "1080p at 60 fps — or any saved court-camera clip."),
-    ]
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-        VStack(spacing: Theme.Spacing.l) {
-            VStack(spacing: Theme.Spacing.l) {
-                CourtDiagram(court: .pickleball)
-                    .frame(width: Theme.Size.emptyCourt)
-                    .accessibilityHidden(true)
-                VStack(spacing: Theme.Spacing.s) {
-                    Text("Your next game starts here.")
-                        .font(Theme.Fonts.heading)
-                        .tracking(Theme.Fonts.headingTracking)
-                        .foregroundStyle(Theme.Colors.ink)
-                    Text("Your videos and their analysis stay together in this library.")
-                        .font(Theme.Fonts.callout)
-                        .foregroundStyle(Theme.Colors.inkSecondary)
-                }
-                .multilineTextAlignment(.center)
-            }
-            .accessibilityElement(children: .combine)
-            // Above the tips: below them it was off the first screen, so someone with no clip at
-            // hand never saw there's a sample game.
-            NavigationLink(value: GameRoute.sample) {
-                Text("Just looking around? \(Text("Explore the sample game").underline()).")
+            if !store.runs.isEmpty {
+                NavigationLink(value: GameRoute.sample) {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Text("Explore the sample game")
+                        Image(systemName: "arrow.right").accessibilityHidden(true)
+                    }
                     .font(Theme.Fonts.footnote)
                     .foregroundStyle(Theme.Colors.inkSecondary)
-                    .multilineTextAlignment(.center)
-                    .frame(minHeight: Theme.Size.minTouch)
-            }
-            .accessibilityLabel("Explore the sample game")
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                    ForEach(Self.tips, id: \.step) { tip in
-                        HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                            Text(tip.step)
-                                .monoLabel()
-                                .frame(width: 24, alignment: .leading)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(tip.title)
-                                    .font(Theme.Fonts.headline)
-                                    .foregroundStyle(Theme.Colors.ink)
-                                Text(tip.detail)
-                                    .font(Theme.Fonts.footnote)
-                                    .foregroundStyle(Theme.Colors.inkSecondary)
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.vertical, Theme.Spacing.xl)
-        .frame(maxWidth: .infinity)
-        .background(Theme.Colors.surfaceFaint, in: shape)
-        .overlay {
-            shape.strokeBorder(Theme.Colors.hairline,
-                               style: StrokeStyle(lineWidth: Theme.Size.hairline, dash: [Theme.Size.dash]))
-        }
-    }
-}
-
-/// The video currently being analyzed. Not tappable: there's nothing to open until it finishes.
-private struct PendingGameRow: View {
-    let pending: RunImporter.Pending
-    let pause: () -> Void
-    let cancel: () -> Void
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                Text("Pickleball · Analyzing").monoLabel()
-                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now, recordedAt: pending.recordedAt) }
-                     ?? "Video from Photos")
-                    .font(Theme.Fonts.title)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
-            }
-            AnalysisProgressView(fraction: pending.progress, startedAt: pending.analysisStartedAt,
-                                 startProgress: pending.progressAtStart)
-            HStack(alignment: .center, spacing: Theme.Spacing.m) {
-                Text("Keep Vantage open; analysis pauses in the background.")
-                    .font(Theme.Fonts.callout)
-                    .foregroundStyle(Theme.Colors.inkSecondary)
-                Spacer()
-                Button("Cancel", action: cancel)
-                    .font(Theme.Fonts.headline)
-                    .foregroundStyle(Theme.Colors.accent)
-                    .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
+                    .frame(maxWidth: .infinity, minHeight: Theme.Size.minTouch)
                     .contentShape(.rect)
-                    .buttonStyle(.plain)
-            }
-            if pending.video != nil { Button("Pause and keep video", action: pause) }
-        }
-        .foregroundStyle(Theme.Colors.ink)
-        .card()
-    }
-}
-
-/// Why the last import failed or was cancelled.
-private struct NoticeCard: View {
-    let message: String
-    let dismiss: () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: Theme.Spacing.m) {
-            Text(message)
-                .font(Theme.Fonts.body)
-                .foregroundStyle(Theme.Colors.ink)
-            Spacer()
-            Button("Dismiss", systemImage: "xmark", action: dismiss)
-                .labelStyle(.iconOnly)
-                .font(Theme.Fonts.headline)
-                .foregroundStyle(Theme.Colors.inkSecondary)
-                .frame(minWidth: Theme.Size.minTouch, minHeight: Theme.Size.minTouch)
-                .contentShape(.rect)
+                }
                 .buttonStyle(.plain)
+            }
         }
-        .card()
     }
 }
 

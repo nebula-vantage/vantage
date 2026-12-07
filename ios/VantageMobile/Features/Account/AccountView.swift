@@ -133,7 +133,7 @@ struct AccountView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.m))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Theme.Spacing.l))
         return layout {
-            InitialsAvatar(initials: accounts.profile?.initials ?? "?", large: true)
+            InitialsAvatar(initials: accounts.profile?.initials, large: true)
                 // Stops growing before it crowds out the name.
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityHidden(true)
