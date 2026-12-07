@@ -176,9 +176,12 @@ final class RunImporter {
     private func analyze(_ document: AnalysisJob, video: URL, folder: URL, model: URL) async throws {
         await RunStore.writeThumbnail(for: video, to: folder.appending(path: AnalysisRun.thumbnailFileName))
         pending?.video = video
-        pending?.progress = 0
-        pending?.analysisStartedAt = .now
-        pending?.progressAtStart = 0
+        // Read, then write: reading `pending` inside its own assignment is an exclusivity violation.
+        if pending?.progress == nil { pending?.progress = 0 }
+        // The pace clock starts at the analyzer's first report, not here: on Resume that report is
+        // where the checkpoint left off (60% a few seconds in), which counted from 0% read as a
+        // racing pace ("less than a minute left" with minutes to go).
+        pending?.analysisStartedAt = nil
         let analysisStarted = Date.now
         // The analysis also saves what the game's video draws (playback.bin) from its own
         // tracking, so opening the game neither decodes every detection nor tracks the ball.
@@ -186,7 +189,13 @@ final class RunImporter {
             video: video, model: model, destination: folder.appending(path: AnalysisRun.detectionsFileName),
             playbackDestination: folder.appending(path: PlaybackTrack.fileName), resume: true
         ) { value in
-            await MainActor.run { self.pending?.progress = value }
+            await MainActor.run {
+                if self.pending?.analysisStartedAt == nil {
+                    self.pending?.analysisStartedAt = .now
+                    self.pending?.progressAtStart = value
+                }
+                self.pending?.progress = value
+            }
         }
         #if DEBUG
         // UI check hook: `-holdAfterAnalysis` keeps the import at 100% for four seconds,
@@ -255,8 +264,15 @@ final class RunImporter {
             }
         }
         notice = nil
+        // Running again: if Vantage closes this time, the card says so rather than repeating the
+        // last pause or failure ("Analysis paused. Your video was kept.").
+        var document = document
+        document.state = .running
+        document.message = nil
+        try? document.save(in: folder)
+        // Restart begins again at 0%; Resume shows where it stopped until the analyzer catches up.
         pending = Pending(id: document.id, sourceName: document.sourceName, recordedAt: document.recordedAt,
-                          progress: document.progress)
+                          progress: restart ? nil : document.progress)
         UIApplication.shared.isIdleTimerDisabled = true
         job = Task {
             defer { finishJob() }
