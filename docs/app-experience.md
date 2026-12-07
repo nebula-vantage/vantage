@@ -69,9 +69,13 @@ Library      Games           Home: add a video, open a game
   its two ways in side by side, **Record a match** (the camera) and **Import a video** (Photos
   or Files), because the iPhone films as well as imports. The sample game ends with the same card.
 - **Delete** removes a saved game (its video and analysis) after a confirmation, "Delete this
-  game?" / "The video and its analysis are removed from this iPhone." (web: "from this
-  computer"): on iPhone from a game's menu on Games (touch and hold), on the web with Delete game
-  in the game's header. The web never deletes a library that is itself a single game's folder.
+  game?": on iPhone from a game's menu on Games (touch and hold) or the game's More menu, on the
+  web with Delete game in the game's header (web: "the video and its analysis are removed from
+  this computer"). On iPhone it says an original in Photos or Files isn't touched; a match
+  recorded with Vantage's camera was never in Photos, so its dialog says the video is only in
+  Vantage and offers **Save Video, Then Delete** (it deletes only once the video is in Photos)
+  beside Delete Without Saving. The web never deletes a library that is itself a single game's
+  folder.
 - **Account** opens from your initials: the sidebar account chip on the web, and the avatar
   button in the Games header on iPhone, which shows a person for a guest. **Help & privacy** is
   the round ? button beside it.
