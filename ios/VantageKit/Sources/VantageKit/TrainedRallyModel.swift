@@ -21,31 +21,40 @@ struct TrainedRallyModel: Sendable {
     }
 
     private struct Tree: Decodable, Sendable {
-        let feature_idx: [Int]
-        let num_threshold: [Double]
+        let featureIndex: [Int]
+        let threshold: [Double]
         let left: [Int]
         let right: [Int]
-        let is_leaf: [Int]
+        let isLeaf: [Int]
         let value: [Double]
-        let missing_go_to_left: [Int]
+        let missingGoToLeft: [Int]
+
+        private enum CodingKeys: String, CodingKey {
+            case featureIndex = "feature_idx"
+            case threshold = "num_threshold"
+            case left, right
+            case isLeaf = "is_leaf"
+            case value
+            case missingGoToLeft = "missing_go_to_left"
+        }
 
         func isValid(featureCount: Int) -> Bool {
             let count = value.count
-            guard count > 0, [feature_idx, left, right, is_leaf, missing_go_to_left].allSatisfy({ $0.count == count }),
-                  num_threshold.count == count, value.allSatisfy(\.isFinite),
-                  num_threshold.allSatisfy(\.isFinite) else { return false }
+            guard count > 0, [featureIndex, left, right, isLeaf, missingGoToLeft].allSatisfy({ $0.count == count }),
+                  threshold.count == count, value.allSatisfy(\.isFinite),
+                  threshold.allSatisfy(\.isFinite) else { return false }
             return value.indices.allSatisfy { i in
-                is_leaf[i] == 1 || (is_leaf[i] == 0 && (0..<featureCount).contains(feature_idx[i])
+                isLeaf[i] == 1 || (isLeaf[i] == 0 && (0..<featureCount).contains(featureIndex[i])
                     && left[i] > i && left[i] < count && right[i] > i && right[i] < count
-                    && (0...1).contains(missing_go_to_left[i]))
+                    && (0...1).contains(missingGoToLeft[i]))
             }
         }
 
         func predict(_ row: [Float]) -> Double {
             var node = 0
-            while is_leaf[node] == 0 {
-                let x = Double(row[feature_idx[node]])
-                let goesLeft = x.isNaN ? missing_go_to_left[node] == 1 : x <= num_threshold[node]
+            while isLeaf[node] == 0 {
+                let x = Double(row[featureIndex[node]])
+                let goesLeft = x.isNaN ? missingGoToLeft[node] == 1 : x <= threshold[node]
                 node = goesLeft ? left[node] : right[node]
             }
             return value[node]

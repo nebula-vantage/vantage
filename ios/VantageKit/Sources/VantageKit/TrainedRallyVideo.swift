@@ -85,6 +85,18 @@ enum TrainedRallyVideo {
             result["near_depth_c\(w)"] = means(nearDepth, w, missing: -1)
             result["far_depth_c\(w)"] = means(farDepth, w, missing: -1)
         }
+        result.merge(crossingColumns(crossings, cells: n)) { _, new in new }
+        result["ball_c2m8"] = zip(means(ball, 2), means(ball, 8)).map { $0 - $1 }
+        result["motion_c1m4"] = zip(means(motion, 1), means(motion, 4)).map { $0 - $1 }
+        if let y2 = result["ballystd_c2"], let y4 = result["ballystd_c4"] {
+            result["ballystd_c2m4"] = zip(y2, y4).map { $0 - $1 }
+        }
+        return result
+    }
+
+    /// The court-crossing counts and the seconds since and until the nearest crossing, per cell.
+    private static func crossingColumns(_ crossings: [CrossingEvent], cells n: Int) -> [String: [Double]] {
+        var result: [String: [Double]] = [:]
         let times = crossings.map(\.timeS)
         var counts = [Double](repeating: 0, count: n)
         for time in times where time >= 0 && time < Double(n) * step {
@@ -102,11 +114,6 @@ enum TrainedRallyVideo {
         }
         result["cross_since"] = since
         result["cross_until"] = until
-        result["ball_c2m8"] = zip(means(ball, 2), means(ball, 8)).map { $0 - $1 }
-        result["motion_c1m4"] = zip(means(motion, 1), means(motion, 4)).map { $0 - $1 }
-        if let y2 = result["ballystd_c2"], let y4 = result["ballystd_c4"] {
-            result["ballystd_c2m4"] = zip(y2, y4).map { $0 - $1 }
-        }
         return result
     }
 
