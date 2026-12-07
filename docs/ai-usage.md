@@ -6,6 +6,8 @@ The repository records Claude Code assistance with the web and iPhone interface,
 
 For this capstone documentation PR, OpenAI Codex drafted the requirements, architecture, QA plan and this disclosure. It checked the drafts against the Mid 1 and Mid 2 presentations, TA feedback, current source, test workflow and model card. The benchmark figures come from the project records. No court trial, legal review or physical iPhone benchmark was performed for this documentation change.
 
+OpenAI Codex implemented the first-run iPhone introduction and its migration and UI tests. The walkthrough describes features available in the native app and uses a synthetic sample game for the review path.
+
 ## In the product
 
 | Use | Inputs and outputs | What to check |

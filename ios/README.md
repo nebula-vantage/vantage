@@ -46,7 +46,9 @@ On the held-out topcorner clip it tracks the ball in 61.6% of visible-ball frame
 The screens, words and design tokens match the web app; [`docs/app-experience.md`](../docs/app-experience.md)
 is the shared spec. Current features:
 
-- A local account, one per iPhone: Create account on first launch, then Sign in. The profile is
+- New users get a skippable three-step introduction with filming guidance, on-device privacy,
+  and shortcuts to import a video or open the sample game. Replay it from Games → Help & privacy.
+- A local account is optional and can be created from Account. The profile is
   stored in Application Support (left out of backups) and the PBKDF2-SHA256 password hash
   (600,000 iterations) in the Keychain (this device only). "Forgot password?" resets the account
   and keeps the games, or, on a shared iPhone and after a second confirmation, deletes them too.
@@ -270,7 +272,8 @@ none of them exist in Release builds:
 
 | Argument | Effect |
 | --- | --- |
-| `-resetAccount` | Remove the account: Create account |
+| `-resetAccount` | Remove the local account and open as a guest |
+| `-resetOnboarding` | Reset the introduction for the next guest launch, including on an existing installation |
 | `-seedSignedOut` | An account for Alex Rivera (alex@example.com, password `pickleball`), signed out: Sign in |
 | `-seedSignedIn` | The same account, signed in: Games |
 | `-email <value>` | Fill in Sign in's email field (`-email alex@ -password pickleball -submitForm` shows the email error) |

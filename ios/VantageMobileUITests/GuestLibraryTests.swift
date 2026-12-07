@@ -6,8 +6,11 @@ final class GuestLibraryTests: XCTestCase {
         #if targetEnvironment(simulator)
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-resetAccount"]
+        app.launchArguments = ["-resetAccount", "-resetOnboarding"]
         app.launch()
+        let skip = app.buttons["onboarding.skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        skip.tap()
 
         let record = app.buttons["Record a match"]
         XCTAssertTrue(record.waitForExistence(timeout: 5))

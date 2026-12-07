@@ -13,8 +13,15 @@ struct VantageMobileApp: App {
         let accounts = AccountStore()
         #if DEBUG
         accounts.applyLaunchArguments()
+        if LaunchHooks.take("-resetOnboarding") {
+            UserDefaults.standard.set(false, forKey: OnboardingPreference.completedKey)
+        }
         #endif
         _accounts = State(initialValue: accounts)
+        // Earlier releases created the library on first launch, even for guests with no games.
+        // Check before RunStore creates it so upgrades keep opening directly to Games.
+        OnboardingPreference.initialize(existingInstall: accounts.status != .noAccount ||
+            FileManager.default.fileExists(atPath: RunStore.libraryDirectory.path))
         let store = RunStore()
         _store = State(initialValue: store)
         _importer = State(initialValue: RunImporter(store: store))
@@ -54,6 +61,15 @@ struct VantageMobileApp: App {
         accounts.reloadIfUnavailable()
         // Not during an import: reloading removes run folders without `run.json`, as the import's is.
         if store.hadUnreadableRuns, !importer.isRunning { store.reload() }
+    }
+}
+
+enum OnboardingPreference {
+    static let completedKey = "onboarding.completed"
+
+    static func initialize(existingInstall: Bool, defaults: UserDefaults = .standard) {
+        guard defaults.object(forKey: completedKey) == nil else { return }
+        defaults.set(existingInstall, forKey: completedKey)
     }
 }
 

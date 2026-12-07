@@ -55,9 +55,10 @@ follows the iPhone's appearance, as iPhone apps do, so it has no Appearance sett
 ## Structure
 
 ```
-Signed out   Create account  (first launch, no account yet)
-             Sign in         (an account exists, but you're signed out)
-Signed in    Games           Home: upload a video, open a game
+First visit  Introduction    iPhone: film a game, import a video or try the sample as a guest
+             Create account  Web: create the local library's account
+Signed out   Sign in         An account exists and you're signed out
+Library      Games           Home: add a video, open a game
              └ Game          Overview · 3D replay · Coaching (iPhone: Overview only for now)
              Account         Profile, password, where your games are saved, sign out
 ```
@@ -82,6 +83,19 @@ Signed in    Games           Home: upload a video, open a game
   3D" and opens the replay, since no video matches synthetic footage. Imported analyses, which
   have no replay, still ask for their video.
 - Developer tools such as debug playback appear in debug builds only.
+
+### First visit on iPhone
+
+The three-screen introduction shows what a match review contains, how to position a fixed landscape
+camera behind the baseline, and how Vantage analyzes the video on the iPhone. The last screen
+opens the existing Photos/Files chooser or the synthetic sample game. Skip opens Games from any step.
+After skipping or choosing either action, the next launch opens Games. Existing installations,
+including guests with empty libraries, go straight to Games after updating. Anyone can replay the
+guide from **Games → Help & privacy → Replay introduction**.
+
+The web app starts with its local library account. It processes uploaded videos on the Vantage
+host and can send stills for a requested AI review. Its empty library already offers filming tips
+and the sample game.
 
 ## Accounts
 
