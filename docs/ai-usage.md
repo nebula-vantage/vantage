@@ -8,13 +8,15 @@ For this capstone documentation PR, OpenAI Codex drafted the requirements, archi
 
 OpenAI Codex implemented the first-run iPhone introduction and its migration and UI tests. The walkthrough describes features available in the native app and uses a synthetic sample game for the review path.
 
+Claude Code (Opus 5.5) ported the desktop's local coach to the iPhone as VantageKit's `Coach`, built the Coaching screen, and wrote the parity fixtures, unit tests and UI test. The fixtures record the Python coach's reports and answers for the sample game, two measured games and eight variants, and the Swift coach must match them word for word. The iPhone coach uses no generative model: its answers are the session guide's fixed responses, filled in from the game's measurements on the device. It was checked in the iPhone Simulator on the synthetic sample game, not on a physical iPhone or a recorded match.
+
 ## In the product
 
 | Use | Inputs and outputs | What to check |
 | --- | --- | --- |
 | Detect players, balls and paddles | The team fine-tuned YOLO26n on pickleball images, using a COCO teacher for player and many paddle labels. PyTorch on desktop and the exported Core ML model on iPhone produce boxes and scores. The tracker uses those observations to follow the ball over time. | Compare against hand labels on held-out footage. Inspect missed far-court balls and false detections on bright clothing. Training sources, licenses and the confidence threshold are recorded in the [data inventory](../ml/DATA_SOURCES.md) and [model card](../ml/models/pickleball-v1.json). |
 | Review a saved game | When a player requests a video review on desktop, Claude Code, Codex or the Anthropic API sends selected stills and measurements to the corresponding provider. Follow-up requests can include the question, earlier conversation, a player description and more stills. The provider returns advice tied to game moments. | The app checks evidence references and timestamps. A player can replay the cited moment to judge the advice. Sampled stills can miss a contact or the sequence of a swing. [Video coach and privacy](../pipeline/COACHING.md#ai-video-coach) |
-| Answer a text question | A separately configured OpenAI text option sends the compact report, question and recent chat when selected. The ordinary local session guide uses the saved analysis and works without a provider. | The text option sends no video frames. If a provider response fails validation, the interface identifies the local fallback. [Text chat](../pipeline/COACHING.md#optional-openai-text-chat) |
+| Answer a text question | A separately configured OpenAI text option sends the compact report, question and recent chat when selected. The ordinary local session guide uses the saved analysis and works without a provider. The iPhone's Coaching runs the same session guide on the device and has no provider option. | The text option sends no video frames. If a provider response fails validation, the interface identifies the local fallback. [Text chat](../pipeline/COACHING.md#optional-openai-text-chat) |
 
 ## Lessons for the next team
 

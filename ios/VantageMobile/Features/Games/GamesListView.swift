@@ -174,12 +174,13 @@ struct GamesListView: View {
         }
         #if DEBUG
         // UI check hooks: `simctl launch <device> <bundle> -openLatestGame` (game screen),
-        // `-openLatestRun` (debug playback), `-openSampleGame`, `-openSampleReplay` or
-        // `-openLatestReplay` (3D replay) or `-openAccount` (Account sheet). On the stack, not
-        // the list, so they don't run again every time the user comes back to the list, and once
-        // per launch, so signing out and back in doesn't either.
+        // `-openLatestRun` (debug playback), `-openSample` or `-openSampleGame` (the sample game),
+        // `-openSampleReplay` or `-openLatestReplay` (3D replay) or `-openAccount` (Account sheet).
+        // On the stack, not the list, so they don't run again every time the user comes back to the
+        // list, and once per launch, so signing out and back in doesn't either.
         .task {
             if LaunchHooks.take("-openAccount") { showingAccount = true }
+            if LaunchHooks.take("-openSample") { path = [.sample] }
             if LaunchHooks.take("-openSampleGame") { path = [.sample] }
             if LaunchHooks.holds("-replayDemo", on: "games") {
                 // The demo tour: the sample game, then its 3D replay a moment later.

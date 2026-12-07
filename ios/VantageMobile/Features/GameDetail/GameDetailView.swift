@@ -1,12 +1,14 @@
 import SwiftUI
 import VantageKit
 
-/// One analyzed game, as the web's Overview: the video with overlays, then what it measured,
-/// summary first (`stats.json`), where the ball landed, where players stood, its rallies, and,
-/// folded away, the clip's own numbers and what the estimates can't say. Until the court is
-/// marked, the next step (Mark the court) comes straight after the video, then the clip stats an
-/// iPhone analysis always has. Marking the court adds event counts, projected speed and player
-/// positions measured on this iPhone from the saved detections.
+/// One analyzed game: the video with overlays, the 3D replay's card once the court is marked, then
+/// Overview or Coaching, as the web's tabs.
+/// Overview shows what it measured, summary first (`stats.json`), where the ball landed, where
+/// players stood, its rallies, and, folded away, the clip's own numbers and what the estimates
+/// can't say. Until the court is marked, Overview starts with the next step (Mark the court),
+/// then the clip stats an iPhone analysis always has. Marking the court adds event counts,
+/// projected speed and player positions measured on this iPhone from the saved detections.
+/// Coaching (`CoachingView`) reviews those measurements, on this iPhone, as the web's local coach.
 /// Without a run it shows the sample game (`SampleGame`): its stats, and no video, then Games'
 /// capture card, so someone who has looked around can go on to their own game.
 struct GameDetailView: View {
@@ -27,6 +29,9 @@ struct GameDetailView: View {
     /// the stats further down still say which game they're for.
     @State private var headerHeight: CGFloat = 0
     @State private var titleInToolbar = false
+    @State private var section = GameSection.overview
+    /// The coaching focus and conversation, kept while switching between Overview and Coaching.
+    @State private var conversation = CoachConversation()
 
     var body: some View {
         let stats = if let run { store.stats(for: run) } else { SampleGame.stats }
@@ -49,24 +54,20 @@ struct GameDetailView: View {
                     if stats != nil, run.map({ store.court(for: $0) != nil && !store.measuring.contains($0.id) }) ?? true {
                         ReplayCard(run: run)
                     }
-                    if let run, store.measuring.contains(run.id) {
-                        measuring
-                        clipStatsCard(stats)
-                    } else if let stats {
-                        let watch: ((Double) -> Void)? = run == nil ? nil : { time in
-                            seek = VideoSeek(time: time)
-                            withAnimation { scroller.scrollTo(Self.videoID, anchor: .top) }
+                    if run != nil || stats != nil {
+                        SegmentedControl(title: "Game", options: GameSection.allCases, selection: $section) { $0.title }
+                    }
+                    let watch: ((Double) -> Void)? = run == nil ? nil : { time in
+                        seek = VideoSeek(time: time)
+                        withAnimation { scroller.scrollTo(Self.videoID, anchor: .top) }
+                    }
+                    switch section {
+                    case .overview:
+                        overview(stats, watch: watch)
+                    case .coaching:
+                        coaching(stats, watch: watch) { anchor in
+                            withAnimation { scroller.scrollTo(anchor, anchor: anchor == CoachingAnchor.chatEnd ? .bottom : .top) }
                         }
-                        GameSummaryCard(stats: stats)
-                        LandingSpotsCard(bounces: stats.inOutCalls, watch: watch)
-                        if let positions = run.map({ store.positions(for: $0) }) ?? CourtPositions.sample {
-                            PositionsCard(positions: positions)
-                        }
-                        RalliesCard(rallies: stats.rallies, watch: watch)
-                        estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
-                    } else if run != nil {
-                        markCourtCard
-                        clipStatsCard(nil)
                     }
                     if run == nil, let analyzeVideo, let recordMatch {
                         CaptureCard(record: recordMatch, importVideo: analyzeVideo, busy: importing)
@@ -85,6 +86,9 @@ struct GameDetailView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { UsageReporter.shared.track(run == nil ? "sample_game_opened" : "game_opened") }
+        .onChange(of: section) { _, section in
+            if section == .coaching { UsageReporter.shared.track("coaching_opened") }
+        }
         // The big title above the video stands in for the bar's own until it scrolls away.
         .toolbar(removing: titleInToolbar ? nil : .title)
         .modifier(GameMenu(run: run, store: store, markCourt: run == nil ? nil : { markingCourt = true }))
@@ -96,6 +100,8 @@ struct GameDetailView: View {
             }
         }
         #if DEBUG
+        // UI check hook: `-openCoaching` opens the first game screen shown on Coaching.
+        .task { if LaunchHooks.take("-openCoaching") { section = .coaching } }
         .toolbar {
             // Developer tool: debug builds only, for games with a video.
             if let run {
@@ -110,6 +116,45 @@ struct GameDetailView: View {
     }
 
     private static let videoID = "video"
+
+    /// Overview: the game's measurements, summary first, once the court is marked; until then, the
+    /// next step and the clip stats.
+    @ViewBuilder
+    private func overview(_ stats: GameStats?, watch: ((Double) -> Void)?) -> some View {
+        if let run, store.measuring.contains(run.id) {
+            measuring
+            clipStatsCard(stats)
+        } else if let stats {
+            GameSummaryCard(stats: stats)
+            LandingSpotsCard(bounces: stats.inOutCalls, watch: watch)
+            if let positions = run.map({ store.positions(for: $0) }) ?? CourtPositions.sample {
+                PositionsCard(positions: positions)
+            }
+            RalliesCard(rallies: stats.rallies, watch: watch)
+            estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
+        } else if run != nil {
+            markCourtCard(title: "Mark the court to measure this game",
+                          detail: "Touch its four outer corners on a frame of the video. This iPhone then measures rallies, "
+                              + "net crossings, ball speed and where the ball landed, and stops boxing spectators.")
+            clipStatsCard(nil)
+        }
+    }
+
+    /// Coaching: the coach's review of the game's measurements, which need the court marked.
+    @ViewBuilder
+    private func coaching(_ stats: GameStats?, watch: ((Double) -> Void)?, reveal: @escaping (String) -> Void) -> some View {
+        if let run, store.measuring.contains(run.id) {
+            measuring
+        } else if let stats {
+            CoachingView(stats: stats, synthetic: run == nil, game: run?.id.uuidString ?? "sample",
+                         conversation: conversation, watch: watch, reveal: reveal)
+            estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
+        } else if run != nil {
+            markCourtCard(title: "Mark the court for coaching",
+                          detail: "The coach works from this game's rallies and landing spots. Touch the court's four "
+                              + "outer corners on a frame of the video, and this iPhone measures them.")
+        }
+    }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -158,7 +203,7 @@ struct GameDetailView: View {
     }
 
     /// What marking the court adds, before it's marked.
-    private var markCourtCard: some View {
+    private func markCourtCard(title: String, detail: String) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             HStack(alignment: .top, spacing: Theme.Spacing.m) {
                 MiniCourt(states: [.active, .pending, .pending, .pending])
@@ -166,12 +211,11 @@ struct GameDetailView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text("Next step").monoLabel(Theme.Colors.positive)
-                    Text("Mark the court to measure this game")
+                    Text(title)
                         .font(Theme.Fonts.headline)
                         .foregroundStyle(Theme.Colors.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Touch its four outer corners on a frame of the video. This iPhone then measures rallies, "
-                         + "net crossings, ball speed and where the ball landed, and stops boxing spectators.")
+                    Text(detail)
                         .font(Theme.Fonts.callout)
                         .foregroundStyle(Theme.Colors.inkSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -245,5 +289,18 @@ struct GameDetailView: View {
         }
         .tint(Theme.Colors.inkSecondary)
         .card()
+    }
+}
+
+/// The game screen's two views, as the web's Overview and Coaching tabs (the web's 3D replay tab is
+/// the replay card above them on iPhone).
+enum GameSection: CaseIterable {
+    case overview, coaching
+
+    var title: String {
+        switch self {
+        case .overview: "Overview"
+        case .coaching: "Coaching"
+        }
     }
 }

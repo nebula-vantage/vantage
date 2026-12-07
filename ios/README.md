@@ -15,7 +15,7 @@ ios/
 │   ├── Account/              The local account (profile JSON + Keychain password hash)
 │   ├── DesignSystem/         Theme tokens, formatting, shared components (wordmark, buttons, fields)
 │   ├── Features/             Sign-in, Account, Games, Camera, Court marking, Game detail,
-│   │                         3D replay (SceneKit)
+│   │                         Coaching, 3D replay (SceneKit)
 │   ├── Library/              Saved runs on disk (Documents/Runs/<id>/)
 │   ├── Playback/             Video player with detection/track overlay
 │   └── Resources/Fonts/      Bricolage Grotesque, IBM Plex Sans/Mono (the web app's WOFF2 files)
@@ -23,10 +23,10 @@ ios/
 │   ├── Sources/VantageKit/       Detection records, Core ML detector, video analyzer,
 │   │                             ball tracker + trajectory, playback timeline, stats,
 │   │                             3D replay reconstruction, account validation, password
-│   │                             hashing, sign-in throttle
+│   │                             hashing, sign-in throttle, the coach
 │   ├── Sources/vantage-analyze/  Mac CLI running the same analysis on a video
-│   └── Tests/                    Tracker, stats and replay parity (vs Python), behavior,
-│                                 timeline, accounts
+│   └── Tests/                    Tracker, stats, coach and replay parity (vs Python),
+│                                 behavior, timeline, accounts
 └── scripts/run_on_iphone.sh  Build, sign, install, and launch on a connected iPhone
 ```
 
@@ -85,8 +85,17 @@ is the shared spec. Current features:
   pause), then its stats, which read "—" until the engine has measured them. A button beside the
   playback speed hides or shows the boxes and the ball's trail, remembered across launches
   (`showsVideoOverlay` in the app's defaults).
-- The sample game (Sample game on Games) shows the web's synthetic game and ends with the upload
-  tile, which opens the same import from Photos as on Games.
+- **Coaching**, beside Overview under a game's video, reviews the game's measurements as the web
+  app's Coaching tab does: a focus (Consistency, Placement, Video review), the coaching note,
+  session insights, moments to watch again (Play, or Review at 0:44, starts the video there), a
+  practice plan whose checklist is saved on this iPhone for each game and focus
+  (`coaching.plan.<game>.<focus>` in the app's defaults, removed with the game), and Ask your
+  coach. It is the web's local coach (`pipeline/vantage/coaching.py`) ported to Swift as
+  VantageKit's `Coach`: fixed responses and a small drill library filled in from `stats.json`, no
+  model and no network, so nothing about the game leaves the iPhone. It needs the court marked.
+  The web's AI video coach, which sends stills to an AI provider, isn't in the iPhone app.
+- The sample game (Sample game on Games) shows the web's synthetic game, with its coaching, and
+  ends with the upload tile, which opens the same import from Photos as on Games.
 - **3D replay** (the 3D replay card on a Game screen, for the sample game and for every game whose
   court is marked) redraws the game on a 3D court, as the web's 3D replay does: the players where
   their feet were, the ball's flight with a fading trail and a shadow straight below it, and where
@@ -334,6 +343,8 @@ none of them exist in Release builds:
 | `-openAccount` | Open the Account sheet from Games |
 | `-scrollToBottom` | Open the sign-in screens, Games and Account scrolled to the end, each the first time it's shown |
 | `-openLatestGame` / `-openLatestRun` | Open the newest game / its debug playback |
+| `-openSample` | Open the sample game |
+| `-openCoaching` | Open the first game screen shown on Coaching (`-openSample -openCoaching` for the sample's) |
 | `-seek <seconds>` | Start debug playback at a time |
 | `-openSampleGame` / `-openSampleReplay` / `-openLatestReplay` | Open the sample game / its 3D replay / the newest game's 3D replay |
 | `-replayView <view>`, `-replaySeek <seconds>`, `-replaySpeed <rate>`, `-replayPlay` | Open a 3D replay in a view (`angled`, `overhead`, `sideline` or `original`), at a time and speed, playing |
@@ -445,6 +456,15 @@ uv run python tools/coreml/make_stats_fixtures.py /tmp/outdoor_webcam.jsonl \
 uv run python tools/coreml/make_stats_fixtures.py /tmp/indoor_doubles.jsonl \
   ios/VantageKit/Tests/VantageKitTests/Fixtures/stats-indoor-doubles.json \
   --corners 43,914 1904,905 1148,526 766,526
+```
+
+Regenerate the coaching parity fixture after changing the coach (`pipeline/vantage/coaching.py`),
+the sample game or the statistics fixtures. `CoachingParityTests` then requires the Swift coach
+to write the same reports and answers word for word, and `test_make_coaching_fixtures.py` fails
+while the committed fixture is out of date:
+
+```sh
+uv run python tools/coreml/make_coaching_fixtures.py
 ```
 
 ### Detector details
