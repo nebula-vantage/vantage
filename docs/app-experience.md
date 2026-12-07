@@ -59,7 +59,8 @@ First visit  Introduction    iPhone: film a game, import a video or try the samp
              Create account  Web: create the local library's account
 Signed out   Sign in         An account exists and you're signed out
 Library      Games           Home: add a video, open a game
-             └ Game          Overview · 3D replay · Coaching (iPhone: Overview · Coaching)
+             └ Game          Overview · 3D replay · Coaching (iPhone: Overview · Coaching, 3D replay
+                             from a card under the video)
              Account         Profile, password, where your games are saved, sign out
 ```
 
@@ -81,10 +82,15 @@ Library      Games           Home: add a video, open a game
   header is one line, the name beside the export actions without the eyebrow and the sentence
   under it, and the tabs stay pinned at the top: switching tabs, or turning the phone sideways
   on a game, scrolls the header away so the video or the 3D court fills the rest of the screen.
+  The iPhone puts the Overview · Coaching switch under the video and the 3D replay card; once it
+  has scrolled under the toolbar, a compact copy floats at the bottom in glass, and choosing a
+  section from it brings that section's top into view.
 - **Review** on a game's moments plays that moment in its video. A game without a video, such as
-  the sample, shows it in the 3D replay instead (web); the sample's video card reads "Watch it in
-  3D" and opens the replay, since no video matches synthetic footage. Imported analyses, which
-  have no replay, still ask for their video.
+  the sample, shows it in the 3D replay instead, opened at that moment: on the iPhone its rallies,
+  landing spots and coaching moments do. On the web the sample's video card reads "Watch it in
+  3D" and opens the replay, since no video matches synthetic footage; on the iPhone the 3D replay
+  card right under it does, so the video card stays a picture. Imported analyses, which have no
+  replay, still ask for their video.
 - Developer tools such as debug playback appear in debug builds only.
 
 ### First visit on iPhone
@@ -318,7 +324,7 @@ court for coaching". The same sections, top to bottom:
 | Focus | "Coaching focus": Consistency, Placement, Video review (the web's segmented control, the iPhone's chips, as Landing spots' filters). It reorders the insights and moments and changes the plan; the evidence stays the same. A game opens on Consistency. |
 | Coaching note | "Coaching note", the report's headline and summary ("Synthetic demo data — this is not an analysis of a real match." first for the sample), and "View practice plan". |
 | Session insights | "Session insights", "Estimated": up to three numbered insights, each with the measurements it rests on ("Observed video frames: 66.0%") and, with a video, "Review at 0:44", which plays its moment. |
-| Review moments | "Review moments", "Video evidence", "Revisit an exchange or check a candidate landing.": up to three moments, each with its start, title and reason, and Play with a video. The sample game's moments have no video to play on iPhone; the web shows them in the 3D replay. |
+| Review moments | "Review moments", "Video evidence", "Revisit an exchange or check a candidate landing.": up to three moments, each with its start, title and reason, and Play with a video. The sample game has no video, so both apps play its moments in the 3D replay. |
 | Practice plan | "Practice plan" with its length ("15 min plan"), "A focused plan for your next session. Check off each drill as you go.", each drill's checkbox, length and why, then "How to practice" (open on the first drill) with its steps and "Aim for: …". The progress line ("1 of 2 drills completed", "· Nice work." once all are done) and where the checklist is saved: "Saved on this browser", or "Saved on this iPhone", for each game and focus. |
 | Ask your coach | "Ask your coach", "Session guide · local" (iPhone: "Session guide · on this iPhone"), "A focus for your next game.", "Ask about the session, review a moment, or find a drill to work on.", three suggested questions, the conversation (an answer links to the insights and moments it comes from), and "Ask about your session…". Answers are the local coach's fixed responses, filled in from the report, never generated. The conversation lasts while the game is open, across Overview and Coaching. |
 
