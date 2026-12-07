@@ -28,9 +28,13 @@ _DEVICE_NAME = re.compile(
       | screen[ _-]?recording                                   # macOS/iOS screen recording
       | [\d\s._-]+$                                             # 20261128_181502, 1700000000
       | [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-                    # UUID (AirDrop, Photos exports)
+      | match-20\d\d-\d\d-\d\dt\d{6}-[0-9a-f]{6}                 # Vantage's iPhone camera
     )""",
     re.IGNORECASE | re.VERBOSE,
 )
+# What Vantage's iPhone camera names a match it records, by the UTC time it started and a short
+# code: Match-2026-12-06T231500-4F2A9C.
+_VANTAGE_CAMERA = re.compile(r"match-20\d\d-\d\d-\d\dt\d{6}-[0-9a-f]{6}", re.IGNORECASE)
 # A date then a time, as in PXL_20261128_181502123, VID_20261128_181502, 20261128_181502 or
 # with separators, as WhatsApp and some cameras write them: 2026-11-28 at 18.15.02.
 _TIMESTAMP = re.compile(
@@ -87,8 +91,9 @@ def _recorded_at(stem: str) -> datetime | None:
         )
     except ValueError:
         return None
-    if stem[:4].lower() == "pxl_":
-        # Pixel phones name videos by the UTC time; the name is about the local one.
+    if stem[:4].lower() == "pxl_" or _VANTAGE_CAMERA.match(stem):
+        # Pixel phones and Vantage's camera name videos by the UTC time; the name is about the
+        # local one.
         when = when.replace(tzinfo=UTC).astimezone().replace(tzinfo=None)
     return when
 
