@@ -8,8 +8,7 @@ import Foundation
 /// turn happen while the ball is in play.
 @MainActor
 enum ReplayDemoTour {
-    static func run(session: ReplaySession, choose: @escaping (ReplayView3D) -> Void,
-                    turn: @escaping (Double) -> Void) async {
+    static func run(session: ReplaySession, choose: (ReplayView3D) -> Void, turn: (Double) -> Void) async {
         let player = session.player
         func wait(_ seconds: Double) async -> Bool {
             try? await Task.sleep(for: .seconds(seconds))
