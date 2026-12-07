@@ -40,6 +40,41 @@ enum ReplayPlayers {
         }
     }
 
+    /// The frame each player sample shows: sample `i` is drawn at `i / rate` seconds, as the ball and
+    /// the events are placed by their frames' own times. replay.py's frames are evenly spaced from 0
+    /// (its tracks are), so it takes frame `round(i · fps / rate)` for i / rate from 0 up to count / fps,
+    /// rounded half to even and kept inside the video; so does this wherever that holds, which keeps
+    /// parity. A phone's video can be uneven (iPhone's low-light Auto FPS drops 30 fps to 24, frames get
+    /// dropped, the first frame isn't at 0), and there the frame index drifts from the time by seconds:
+    /// each sample then takes the frame nearest its time. Throws when `fps` gives no usable sampling.
+    static func sampleFrames(times: [Double], fps: Double, rate: Double) throws -> [Int] {
+        let count = times.count
+        let step = 1 / rate
+        let evenlySpaced = times.indices.allSatisfy { abs(times[$0] - Double($0) / fps) <= 0.5 / fps }
+        if evenlySpaced || count == 0 || !fps.isFinite {
+            let sampleCount = (Double(count) / fps / step).rounded(.up)
+            guard sampleCount.isFinite, sampleCount < Double(Int32.max) else {
+                throw ReplayUnavailable.reconstructionFailed
+            }
+            return (0..<max(0, Int(sampleCount))).map { i -> Int in
+                let frame = (Double(i) * step * fps).rounded(.toNearestOrEven)
+                return frame < Double(count - 1) ? Int(frame) : count - 1
+            }
+        }
+        // Up to the last frame's end, as the even case covers count / fps seconds.
+        let end = times[count - 1] + 1 / fps
+        let sampleCount = (end / step).rounded(.up)
+        guard sampleCount.isFinite, sampleCount < Double(Int32.max) else {
+            throw ReplayUnavailable.reconstructionFailed
+        }
+        var frame = 0
+        return (0..<max(0, Int(sampleCount))).map { i -> Int in
+            let time = Double(i) * step
+            while frame + 1 < count, abs(times[frame + 1] - time) <= abs(times[frame] - time) { frame += 1 }
+            return frame
+        }
+    }
+
     /// The players of `rows` (frames in time order, `fps` of them a second) and the rate their
     /// positions are sampled at. Throws when `fps` gives no usable sampling (replay.py fails there too).
     static func players(rows: [ReplayRow], camera: ReplayCamera, fps: Double,
@@ -47,17 +82,7 @@ enum ReplayPlayers {
         let slots = follow(rows: rows, camera: camera, fps: fps, config: config)
         let count = rows.count
         let rate = min(config.sampleRateHz, fps)
-        // np.arrange(0, count / fps, 1 / rate): i / rate for i below ceil(duration · rate), each as
-        // a frame index, rounded half to even and kept inside the video.
-        let step = 1 / rate
-        let sampleCount = (Double(count) / fps / step).rounded(.up)
-        guard sampleCount.isFinite, sampleCount < Double(Int32.max) else {
-            throw ReplayUnavailable.reconstructionFailed
-        }
-        let sampleFrames = (0..<max(0, Int(sampleCount))).map { i -> Int in
-            let frame = (Double(i) * step * fps).rounded(.toNearestOrEven)
-            return frame < Double(count - 1) ? Int(frame) : count - 1
-        }
+        let sampleFrames = try sampleFrames(times: rows.map(\.time), fps: fps, rate: rate)
         let perSide = config.playersPerSide
         let low = config.playerHeightRangeM.first ?? 0, high = config.playerHeightRangeM.last ?? .infinity
         var players: [(player: MatchReplay.Player, medianX: Double)] = []
