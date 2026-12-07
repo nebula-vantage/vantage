@@ -216,21 +216,33 @@ struct GamesListView: View {
     }
 
     private var library: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                header
-                CaptureCard(record: { showingCamera = true }, importVideo: { choosingSource = true },
-                            busy: importer.isRunning)
-                games
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                    header
+                    CaptureCard(record: { showingCamera = true }, importVideo: { choosingSource = true },
+                                busy: importer.isRunning)
+                    games
+                }
+                .padding(.horizontal, Theme.Spacing.l)
+                .padding(.top, Theme.Spacing.s)
+                .padding(.bottom, Theme.Spacing.xl)
             }
-            .padding(.horizontal, Theme.Spacing.l)
-            .padding(.top, Theme.Spacing.s)
-            .padding(.bottom, Theme.Spacing.xl)
+            #if DEBUG
+            .debugScrollAnchor("games")
+            #endif
+            // A new or resumed analysis shows its progress. In landscape (where a match was just
+            // recorded) the capture card fills the screen and the analyzing card started below the
+            // fold; scrolling only as far as it takes leaves portrait, where it's in view, as it was.
+            .onChange(of: importer.pending?.id) { _, id in
+                guard id != nil else { return }
+                withAnimation(.easeOut(duration: 0.3)) { proxy.scrollTo(Self.analyzingCard) }
+            }
         }
-        #if DEBUG
-        .debugScrollAnchor("games")
-        #endif
     }
+
+    /// The analyzing card's scroll ID.
+    private static let analyzingCard = "analyzing"
 
     private func accountSheetDismissed() {
         if createAfterDismissal {
@@ -294,6 +306,7 @@ struct GamesListView: View {
             }
             if let pending = importer.pending {
                 PendingGameRow(pending: pending, pause: importer.pause, cancel: importer.cancel)
+                    .id(Self.analyzingCard)
             }
             ForEach(store.unfinished) { job in
                 if importer.pending?.id != job.id {
