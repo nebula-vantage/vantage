@@ -93,7 +93,12 @@ public enum GameName {
         #"^screen[ _-]?recording"#,  // macOS/iOS screen recording
         #"^[\d\s._-]+$"#,  // 20261128_181502, 1700000000
         #"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"#,  // UUID (AirDrop, Photos exports)
+        vantageCamera,  // Vantage's own camera
     ]
+
+    /// What Vantage's camera names a match it records (Record a match on iPhone), by the UTC time
+    /// it started and a short code: Match-2026-12-06T231500-4F2A9C.
+    private static let vantageCamera = #"^match-20\d\d-\d\d-\d\dt\d{6}-[0-9a-f]{6}"#
 
     static func isDeviceName(_ stem: String) -> Bool {
         devicePatterns.contains { stem.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
@@ -115,7 +120,8 @@ public enum GameName {
     /// A date then a time, as in PXL_20261128_181502123, VID_20261128_181502, 20261128_181502 or
     /// with separators, as WhatsApp and some cameras write them: 2026-11-28 at 18.15.02.
     /// A 12-hour time ("at 10.05.12 PM", as screen recordings write it) is read as such. Pixel
-    /// phones name videos by the UTC time, so a `PXL_` time is converted to the local one.
+    /// phones and Vantage's camera name videos by the UTC time, so their time is converted to the
+    /// local one.
     static func fileNameTimestamp(_ stem: String, calendar: Calendar) -> Date? {
         let pattern = #"(20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)(?:[ _T-]|\s+at\s+)?(\d{1,2})[.:_-]?(\d\d)[.:_-]?(\d\d)(?:\s*([AaPp])[Mm])?"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
@@ -133,7 +139,9 @@ public enum GameName {
         // File names count years in the Gregorian calendar, whatever calendar the phone uses (a
         // Buddhist or Japanese one would read 2026 as another year).
         var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = stem.lowercased().hasPrefix("pxl_") ? TimeZone(identifier: "UTC")! : calendar.timeZone
+        let utc = stem.lowercased().hasPrefix("pxl_")
+            || stem.range(of: vantageCamera, options: [.regularExpression, .caseInsensitive]) != nil
+        gregorian.timeZone = utc ? TimeZone(identifier: "UTC")! : calendar.timeZone
         let parts = DateComponents(year: year, month: month, day: day, hour: hour, minute: minute, second: second)
         guard parts.isValidDate(in: gregorian) else { return nil }
         return gregorian.date(from: parts)

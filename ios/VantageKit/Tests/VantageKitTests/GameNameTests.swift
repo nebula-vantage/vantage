@@ -79,6 +79,16 @@ final class GameNameTests: XCTestCase {
         XCTAssertEqual(name("PXL_20261129_000500123.mp4"), "Saturday evening game")
     }
 
+    func testVantageCameraNamesAreUTCTimes() {
+        // The app's camera names a take by when it started, in UTC: 00:05 UTC on Nov 29 is 19:05
+        // on Saturday Nov 28 in Toronto.
+        XCTAssertEqual(name("Match-2026-11-29T000500-4F2A9C.mov"), "Saturday evening game")
+        XCTAssertEqual(name("Match-2026-11-26T123015-0B1C2D.mov"), "Thursday morning game")
+        // Names people give their matches are kept.
+        XCTAssertEqual(name("Match-point-final.mov"), "Match point final")
+        XCTAssertEqual(name("Match 2026-11-28.mov"), "Match 2026-11-28")
+    }
+
     func testFileNameDatesAreGregorianWhateverThePhonesCalendar() {
         var buddhist = Calendar(identifier: .buddhist)
         buddhist.timeZone = calendar.timeZone

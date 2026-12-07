@@ -233,10 +233,12 @@ A game is named from its video's file name, the same way in both apps
 
 - Names that phones and cameras give videos by counter or timestamp (`IMG_4021.MOV`,
   `PXL_20261128_181502.mp4`, `GX010123.MP4`, `C0042.MP4`, `WhatsApp Video 2026-11-28 at
-  18.15.02.mp4`, a bare `video.mp4`, screen recordings, UUID exports) become
+  18.15.02.mp4`, a bare `video.mp4`, screen recordings, UUID exports, and the iPhone app's own
+  camera, `Match-2026-11-28T231502-4F2A9C.mov`) become
   "<Weekday> <time of day> game", e.g. "Saturday evening game": morning 5–11, afternoon 12–16,
   evening 17–20, night otherwise. The time comes from the file name when it has one (a Pixel's
-  `PXL_` time is UTC, so it's converted; a screen recording's "10.05.12 PM" is a 12-hour time), else from
+  `PXL_` time and the Vantage camera's are UTC, so they're converted; a screen recording's
+  "10.05.12 PM" is a 12-hour time), else from
   when the video was recorded (the metadata phones store in it: an iPhone's
   `com.apple.quicktime.creationdate`, else `creation_time`), else from when the game was analyzed.
 - So do long names that tools and datasets make rather than people: four or more parts joined by

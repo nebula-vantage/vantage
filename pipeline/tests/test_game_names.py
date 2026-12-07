@@ -88,6 +88,31 @@ class GameNameTests(unittest.TestCase):
                 os.environ["TZ"] = previous
             time.tzset()
 
+    def test_vantage_camera_names_are_utc_times(self):
+        # The iPhone app's camera names a take by when it started, in UTC: 00:05 UTC on Nov 29 is
+        # 19:05 on Saturday Nov 28 in Toronto.
+        previous = os.environ.get("TZ")
+        os.environ["TZ"] = "America/Toronto"
+        time.tzset()
+        try:
+            self.assertEqual(
+                game_name("Match-2026-11-29T000500-4F2A9C.mov", SATURDAY_EVENING),
+                "Saturday evening game",
+            )
+            self.assertEqual(
+                game_name("Match-2026-11-26T123015-0B1C2D.mov", SATURDAY_EVENING),
+                "Thursday morning game",
+            )
+        finally:
+            if previous is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = previous
+            time.tzset()
+        # Names people give their matches are kept.
+        self.assertEqual(game_name("Match-point-final.mov", SATURDAY_EVENING), "Match point final")
+        self.assertEqual(game_name("Match 2026-11-28.mov", SATURDAY_EVENING), "Match 2026-11-28")
+
     def test_names_with_a_camera_like_word_are_kept(self):
         for filename, name in (
             ("C0042 finals.mp4", "C0042 finals"),
