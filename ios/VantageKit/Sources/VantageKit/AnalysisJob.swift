@@ -15,6 +15,9 @@ public struct AnalysisJob: Codable, Sendable, Equatable, Identifiable {
   public var message: String?
   /// Nil is treated as true for older saved jobs. Manual pause/failure disables auto-resume.
   public var autoResume: Bool? = true
+  /// Recorded with Vantage's camera, so its original waits in Recordings until the game is saved.
+  /// Nil for imports, including a take brought back in through Files, and for older saved jobs.
+  public var cameraTake: Bool?
 
   public init(
     id: UUID = UUID(), createdAt: Date = .now, sourceName: String,

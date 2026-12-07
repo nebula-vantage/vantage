@@ -149,6 +149,7 @@ final class RunImporter {
                 try Task.checkCancellation()
                 var document = AnalysisJob(id: id, sourceName: source.lastPathComponent, videoFileName: video.lastPathComponent)
                 document.recordedAt = recordedAt
+                if recording != nil { document.cameraTake = true }
                 pending?.createdAt = document.createdAt
                 try document.save(in: folder)
                 staged = document
@@ -286,7 +287,8 @@ final class RunImporter {
                 try await analyze(document, video: video, folder: folder, model: model)
                 // A take recorded in Vantage waits in Recordings until its game is saved (`start` removes it
                 // then); one finished through Resume stayed there for good, a second full copy in Files.
-                VantageRecording.removeOriginal(named: document.sourceName)
+                // Only the camera's own: a take someone kept and imported again through Files stays.
+                if document.cameraTake == true { VantageRecording.removeOriginal(named: document.sourceName) }
             } catch is CancellationError {
                 if pauseRequested { keepUnfinished(document, paused: true, message: "Analysis paused. Your video was kept.") }
                 else { store.discard(document.id) }
