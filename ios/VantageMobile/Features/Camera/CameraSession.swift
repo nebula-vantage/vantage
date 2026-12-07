@@ -345,10 +345,7 @@ private final class CaptureWorker: NSObject, AVCaptureFileOutputRecordingDelegat
                 let folder = URL.documentsDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let now = Date()
-                let stamp = now.formatted(.iso8601.year().month().day().dateSeparator(.dash)
-                    .time(includingFractionalSeconds: false).timeSeparator(.omitted))
-                let name = "Match-\(stamp)-\(UUID().uuidString.prefix(6)).mov"
-                let url = folder.appending(path: name)
+                let url = folder.appending(path: VantageRecording.fileName(startedAt: now))
                 // Set the movie transform once. Preview rotation never touches this connection.
                 connection.videoRotationAngle = angle
                 self.taking = CameraTake(url: url, startedAt: now)

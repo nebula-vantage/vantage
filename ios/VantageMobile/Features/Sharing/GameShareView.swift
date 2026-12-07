@@ -1,4 +1,3 @@
-import Photos
 import SwiftUI
 import UniformTypeIdentifiers
 import VantageKit
@@ -217,18 +216,11 @@ struct GameShareView: View {
     savingImage = true
     Task {
       defer { savingImage = false }
-      let access = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-      guard access == .authorized || access == .limited else {
-        error = "Allow Vantage to add photos in Settings, or use Share image to save to Files."
-        return
-      }
       do {
-        let file = artwork.file
-        try await PHPhotoLibrary.shared().performChanges {
-          let request = PHAssetCreationRequest.forAsset()
-          request.addResource(with: .photo, fileURL: file, options: nil)
-        }
+        try await PhotoLibrary.add(artwork.file, as: .photo)
         message = "Saved to Photos."
+      } catch is PhotoLibrary.NotAllowed {
+        error = "Allow Vantage to add photos in Settings, or use Share image to save to Files."
       } catch { self.error = error.localizedDescription }
     }
   }

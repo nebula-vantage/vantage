@@ -14,7 +14,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Include court sound in your match recordings.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save a Vantage stats image to your photo library when you choose Save image.</string>
+	<string>Save a Vantage stats image, or a match you recorded with Vantage, to your photo library when you choose to.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UISupportedInterfaceOrientations</key>

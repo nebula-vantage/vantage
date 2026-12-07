@@ -107,12 +107,7 @@ struct GamesListView: View {
                 // Picked from the sample game: back to Games, where the import shows its progress.
                 path.removeAll()
             }
-            .confirmationDialog("Delete this game?", isPresented: isDeleting, titleVisibility: .visible,
-                                presenting: deleting) { run in
-                Button("Delete", role: .destructive) { Task { await store.delete(run) } }
-            } message: { _ in
-                Text("The video and its analysis are removed from this iPhone.")
-            }
+            .modifier(DeleteGameConfirmation(run: $deleting, store: store))
             .confirmationDialog("Discard unfinished analysis?", isPresented: isDiscarding, presenting: discarding) { job in
                 Button("Discard saved video", role: .destructive) { store.discard(job.id) }
             } message: { _ in
@@ -246,10 +241,6 @@ struct GamesListView: View {
         guard signingOut else { return }
         signingOut = false
         accounts.signOut()
-    }
-
-    private var isDeleting: Binding<Bool> {
-        Binding { deleting != nil } set: { if !$0 { deleting = nil } }
     }
 
     private var isDiscarding: Binding<Bool> {

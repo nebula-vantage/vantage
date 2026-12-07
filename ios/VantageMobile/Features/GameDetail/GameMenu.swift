@@ -6,7 +6,8 @@ import VantageKit
 /// measures the game on this iPhone; Share original video, the share sheet with the game's own
 /// video (to send a partner the clip, or save it to Files); and Rename and Delete, as in a game's
 /// menu on Games (touch and hold) and in the web's game header, asking with the same alert and
-/// confirmation. Deleting goes back to Games. The sample game, which has no run, has neither.
+/// confirmation (`DeleteGameConfirmation`). Deleting goes back to Games. The sample game, which has
+/// no run, has neither.
 struct GameMenu: ViewModifier {
     let run: AnalysisRun?
     let store: RunStore
@@ -15,7 +16,7 @@ struct GameMenu: ViewModifier {
 
     @Environment(\.dismiss) private var dismiss
     @State private var renaming = false
-    @State private var deleting = false
+    @State private var deleting: AnalysisRun?
     @State private var newName = ""
     @State private var sharing = false
 
@@ -48,19 +49,12 @@ struct GameMenu: ViewModifier {
                                 newName = store.latest(run).title
                                 renaming = true
                             }
-                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = run }
                         } label: {
                             Label("More", systemImage: "ellipsis")
                         }
                         // On the button, so from iOS 26 its popover opens from what was tapped.
-                        .confirmationDialog("Delete this game?", isPresented: $deleting, titleVisibility: .visible) {
-                            Button("Delete", role: .destructive) {
-                                dismiss()
-                                Task { await store.delete(run) }
-                            }
-                        } message: {
-                            Text("The video and its analysis are removed from this iPhone.")
-                        }
+                        .modifier(DeleteGameConfirmation(run: $deleting, store: store) { dismiss() })
                     }
                 }
             }
