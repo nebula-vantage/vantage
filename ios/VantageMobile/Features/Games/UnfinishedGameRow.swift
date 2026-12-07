@@ -25,7 +25,9 @@ struct UnfinishedGameRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text("Unfinished analysis").monoLabel(Theme.Colors.warning)
-                Text(job.sourceName)
+                // Named as the analyzing card and the finished game name it ("Saturday evening
+                // game", "Practice rallies"), not by its file name.
+                Text(GameName.make(fileName: job.sourceName, analyzedAt: job.createdAt, recordedAt: job.recordedAt))
                     .font(Theme.Fonts.title)
                     .foregroundStyle(Theme.Colors.ink)
                 if let message = detail {
