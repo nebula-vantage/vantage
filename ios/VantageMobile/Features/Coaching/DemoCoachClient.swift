@@ -48,10 +48,13 @@ struct DemoCoachClient: Decodable {
         return try decoder.decode(Reply.self, from: data)
     }
 
+    /// Keeps the session cookie on loopback: a redirect is answered as it stands, never followed.
     private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        // swiftlint:disable unneeded_escaping - URLSessionTaskDelegate declares the handler escaping
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
         }
+        // swiftlint:enable unneeded_escaping
     }
 }
