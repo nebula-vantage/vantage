@@ -11,7 +11,7 @@ enum OnboardingStep: Int, CaseIterable {
         switch self {
         case .review: "Replay your rallies."
         case .filming: "Film the whole court."
-        case .privacy: "Your video stays here."
+        case .privacy: "Private on iPhone."
         }
     }
 
@@ -54,6 +54,8 @@ struct OnboardingView: View {
                             .font(Theme.Fonts.body)
                             .foregroundStyle(Theme.Colors.inkSecondary)
                     }
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     actions
                 }
