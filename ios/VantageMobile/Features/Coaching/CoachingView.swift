@@ -100,12 +100,12 @@ struct CoachingView: View {
 
     private func insights(_ report: CoachingReport) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            HStack(alignment: .firstTextBaseline) {
+            SpreadRow(alignment: .firstTextBaseline) {
                 Text("Session insights")
                     .font(Theme.Fonts.title)
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
-                Spacer()
+            } trailing: {
                 Text("Estimated").monoLabel()
             }
             ForEach(Array(report.insights.enumerated()), id: \.element.id) { index, insight in
@@ -118,12 +118,12 @@ struct CoachingView: View {
 
     private func moments(_ report: CoachingReport) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            HStack(alignment: .firstTextBaseline) {
+            SpreadRow(alignment: .firstTextBaseline) {
                 Text("Review moments")
                     .font(Theme.Fonts.title)
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
-                Spacer()
+            } trailing: {
                 Text("Video evidence").monoLabel()
             }
             if report.moments.isEmpty {
@@ -217,7 +217,8 @@ private struct InsightCard: View {
                     }
                     .font(Theme.Fonts.button)
                     .glassButton()
-                    .fixedSize()
+                    // Its own width, wrapping rather than overflowing the card at accessibility sizes.
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, Theme.Spacing.xs)
                 }
             }

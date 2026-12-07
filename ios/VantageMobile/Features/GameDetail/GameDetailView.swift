@@ -4,8 +4,8 @@ import VantageKit
 /// One analyzed game: the video with overlays, then Overview or Coaching, as the web's tabs.
 /// Overview shows what it measured, summary first (`stats.json`), where the ball landed, where
 /// players stood, its rallies, and, folded away, the clip's own numbers and what the estimates
-/// can't say. Until the court is marked, the next step (Mark the court) comes straight after the
-/// video, then the clip stats an iPhone analysis always has. Marking the court adds event counts,
+/// can't say. Until the court is marked, Overview starts with the next step (Mark the court),
+/// then the clip stats an iPhone analysis always has. Marking the court adds event counts,
 /// projected speed and player positions measured on this iPhone from the saved detections.
 /// Coaching (`CoachingView`) reviews those measurements, on this iPhone, as the web's local coach.
 /// Without a run it shows the sample game (`SampleGame`): its stats, and no video, then Games'

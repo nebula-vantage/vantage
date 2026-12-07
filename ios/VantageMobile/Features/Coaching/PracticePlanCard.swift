@@ -14,12 +14,12 @@ struct PracticePlanCard: View {
     var body: some View {
         let done = report.drills.filter { completed.contains($0.id) }.count
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            HStack(alignment: .firstTextBaseline) {
+            SpreadRow(alignment: .firstTextBaseline) {
                 Text("Practice plan")
                     .font(Theme.Fonts.title)
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
-                Spacer()
+            } trailing: {
                 Text("\(report.planMinutes) min plan").monoLabel()
             }
             Text("A focused plan for your next session. Check off each drill as you go.")
@@ -104,13 +104,16 @@ private struct DrillRow: View {
                         .foregroundStyle(done ? Theme.Colors.positive : Theme.Colors.inkTertiary)
                         .contentTransition(.symbolEffect(.replace))
                         .accessibilityHidden(true)
-                    Text(drill.title)
-                        .font(Theme.Fonts.headline)
-                        .foregroundStyle(done ? Theme.Colors.positive : Theme.Colors.ink)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: Theme.Spacing.s)
-                    Text("\(drill.minutes) min").monoLabel()
+                    // The length beside the title, or under it at accessibility sizes.
+                    SpreadRow {
+                        Text(drill.title)
+                            .font(Theme.Fonts.headline)
+                            .foregroundStyle(done ? Theme.Colors.positive : Theme.Colors.ink)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } trailing: {
+                        Text("\(drill.minutes) min").monoLabel()
+                    }
                 }
                 .frame(minHeight: Theme.Size.minTouch)
                 .contentShape(.rect)
