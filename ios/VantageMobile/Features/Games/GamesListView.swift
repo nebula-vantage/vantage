@@ -9,8 +9,8 @@ enum GameRoute: Hashable {
     /// The synthetic sample game (`SampleGame`), offered once: a button in the empty library, else
     /// a link under your games.
     case sample
-    /// A game's 3D replay; nil for the sample game's.
-    case replay(AnalysisRun?)
+    /// A game's 3D replay (nil for the sample game's), from a moment when one was picked.
+    case replay(AnalysisRun?, at: Double? = nil)
 }
 
 /// Home screen: record a match or import a video from the capture card at the top, follow its
@@ -61,13 +61,15 @@ struct GamesListView: View {
                     GameDetailView(run: run, store: store)
                 case .sample:
                     // It ends on Games' capture card, the next step after looking around.
+                    // With no video, its rallies and moments play in the 3D replay.
                     GameDetailView(run: nil, store: store, analyzeVideo: { choosingSource = true },
-                                   recordMatch: { showingCamera = true }, importing: importer.isRunning)
+                                   recordMatch: { showingCamera = true }, importing: importer.isRunning,
+                                   openReplay: { time in path.append(.replay(nil, at: time)) })
                 case .debugPlayback(let run):
                     PlayerView(run: run, videoURL: store.videoURL(for: run),
                                detectionsURL: store.detectionsURL(for: run), stats: store.stats(for: run))
-                case .replay(let run):
-                    ReplayView(run: run, store: store)
+                case .replay(let run, let time):
+                    ReplayView(run: run, store: store, startAt: time)
                 }
             }
             // `.current` hands over the video as stored, skipping a slow transcode.

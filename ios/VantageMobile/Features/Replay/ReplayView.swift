@@ -10,6 +10,9 @@ struct ReplayView: View {
     /// Nil for the sample game.
     let run: AnalysisRun?
     let store: RunStore
+    /// Where to open, in seconds of the game, such as a rally picked on the game screen; nil for
+    /// the first action.
+    var startAt: Double?
 
     @State private var state: LoadState = .loading
 
@@ -76,7 +79,7 @@ struct ReplayView: View {
         switch built {
         case .success(let replay):
             let timeline = await Task.detached(priority: .userInitiated) { ReplayTimeline(replay) }.value
-            state = .ready(ReplaySession(timeline: timeline))
+            state = .ready(ReplaySession(timeline: timeline, startAt: startAt))
         case .failure(let reason):
             state = .unavailable(reason.message)
         }
@@ -112,9 +115,9 @@ final class ReplaySession {
     let player: ReplayPlayer
     let stage: ReplayStage
 
-    init(timeline: ReplayTimeline) {
+    init(timeline: ReplayTimeline, startAt: Double? = nil) {
         self.timeline = timeline
-        player = ReplayPlayer(timeline: timeline)
+        player = ReplayPlayer(timeline: timeline, startAt: startAt)
         stage = ReplayStage(timeline: timeline)
         player.stage = stage
     }

@@ -21,6 +21,9 @@ struct GameDetailView: View {
     var recordMatch: (() -> Void)?
     /// An import is already running; the card waits for it, as on Games.
     var importing = false
+    /// Opens the 3D replay at a moment: how the sample game, which has no video, plays a rally, a
+    /// landing spot or a coaching moment.
+    var openReplay: ((Double) -> Void)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var markingCourt = false
@@ -30,6 +33,11 @@ struct GameDetailView: View {
     @State private var headerHeight: CGFloat = 0
     @State private var titleInToolbar = false
     @State private var section = GameSection.overview
+    /// Where the Overview · Coaching switch ends, in the scrolled content, and whether it has
+    /// scrolled away under the toolbar: then a compact copy floats at the bottom, so switching
+    /// doesn't mean scrolling back up past the video.
+    @State private var sectionSwitchBottom: CGFloat = 0
+    @State private var sectionSwitchAway = false
     /// The coaching focus and conversation, kept while switching between Overview and Coaching.
     @State private var conversation = CoachConversation()
 
@@ -56,8 +64,12 @@ struct GameDetailView: View {
                     }
                     if run != nil || stats != nil {
                         SegmentedControl(title: "Game", options: GameSection.allCases, selection: $section) { $0.title }
+                            .id(Self.sectionID)
+                            .onGeometryChange(for: CGFloat.self) {
+                                $0.frame(in: .named(Self.contentSpace)).maxY
+                            } action: { sectionSwitchBottom = $0 }
                     }
-                    let watch: ((Double) -> Void)? = run == nil ? nil : { time in
+                    let watch: ((Double) -> Void)? = run == nil ? openReplay : { time in
                         seek = VideoSeek(time: time)
                         withAnimation { scroller.scrollTo(Self.videoID, anchor: .top) }
                     }
@@ -75,11 +87,27 @@ struct GameDetailView: View {
                 }
                 .padding(.horizontal, Theme.Spacing.l)
                 .padding(.bottom, Theme.Spacing.xl)
+                .coordinateSpace(.named(Self.contentSpace))
             }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 headerHeight > 0 && geometry.contentOffset.y + geometry.contentInsets.top > headerHeight
             } action: { _, hidden in
                 withAnimation(.easeOut(duration: 0.2)) { titleInToolbar = hidden }
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                sectionSwitchBottom > 0 && geometry.contentOffset.y + geometry.contentInsets.top > sectionSwitchBottom
+            } action: { _, away in
+                withAnimation(.snappy(duration: 0.25)) { sectionSwitchAway = away }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if sectionSwitchAway, run != nil || stats != nil {
+                    FloatingSectionSwitch(selection: section) { picked in
+                        section = picked
+                        // Back to the top of the section just chosen, its own switch in view.
+                        withAnimation { scroller.scrollTo(Self.sectionID, anchor: .top) }
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
         .background(Theme.Colors.background)
@@ -116,6 +144,8 @@ struct GameDetailView: View {
     }
 
     private static let videoID = "video"
+    private static let sectionID = "section"
+    private static let contentSpace = "game-content"
 
     /// Overview: the game's measurements, summary first, once the court is marked; until then, the
     /// next step and the clip stats.
@@ -294,6 +324,41 @@ struct GameDetailView: View {
 
 /// The game screen's two views, as the web's Overview and Coaching tabs (the web's 3D replay tab is
 /// the replay card above them on iPhone).
+/// The Overview · Coaching switch's compact copy, floating in glass at the bottom of a game once
+/// the switch itself has scrolled away: the chosen section in ink, as the app's primary button.
+private struct FloatingSectionSwitch: View {
+    let selection: GameSection
+    let pick: (GameSection) -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xxs) {
+            ForEach(GameSection.allCases, id: \.self) { option in
+                let selected = option == selection
+                Button { pick(option) } label: {
+                    Text(option.title)
+                        .font(Theme.Fonts.button)
+                        .foregroundStyle(selected ? Theme.Colors.surface : Theme.Colors.ink)
+                        .padding(.horizontal, Theme.Spacing.l)
+                        .frame(minHeight: Theme.Size.minTouch)
+                        .background { if selected { Capsule().fill(Theme.Colors.ink) } }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(Theme.Spacing.xs)
+        .glass(in: .capsule, interactive: true, fallback: Theme.Colors.surface, fallbackStroke: Theme.Colors.hairline)
+        .padding(.bottom, Theme.Spacing.s)
+        .sensoryFeedback(.selection, trigger: selection)
+        .accessibilityRepresentation {
+            Picker("Game", selection: Binding(get: { selection }, set: pick)) {
+                ForEach(GameSection.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+    }
+}
+
 enum GameSection: CaseIterable {
     case overview, coaching
 
