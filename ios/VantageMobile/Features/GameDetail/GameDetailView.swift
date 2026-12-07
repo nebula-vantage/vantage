@@ -1,18 +1,23 @@
 import SwiftUI
 import VantageKit
 
-/// One analyzed game, as the web's Overview: the video with overlays, then the game's stats
-/// (`stats.json`), where the ball landed, its rallies and what the estimates can't say. An
-/// iPhone analysis always shows clip stats. Marking the court adds event counts, projected
-/// speed and player positions measured on this iPhone from the saved detections.
-/// Without a run it shows the sample game (`SampleGame`): its stats, and no video, then the upload
-/// tile, so someone who has looked around can go on to their own game.
+/// One analyzed game, as the web's Overview: the video with overlays, then what it measured,
+/// summary first (`stats.json`), where the ball landed, where players stood, its rallies, and,
+/// folded away, the clip's own numbers and what the estimates can't say. Until the court is
+/// marked, the next step (Mark the court) comes straight after the video, then the clip stats an
+/// iPhone analysis always has. Marking the court adds event counts, projected speed and player
+/// positions measured on this iPhone from the saved detections.
+/// Without a run it shows the sample game (`SampleGame`): its stats, and no video, then Games'
+/// capture card, so someone who has looked around can go on to their own game.
 struct GameDetailView: View {
     let run: AnalysisRun?
     let store: RunStore
-    /// Opens the import from Photos, as the upload tile on Games does: the sample game ends with it.
+    /// Opens the import from Photos or Files, as Games' capture card does: the sample game ends
+    /// with that card.
     var analyzeVideo: (() -> Void)?
-    /// An import is already running; the tile waits for it, as on Games.
+    /// Opens the camera, as the capture card's Record a match does on Games.
+    var recordMatch: (() -> Void)?
+    /// An import is already running; the card waits for it, as on Games.
     var importing = false
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -44,29 +49,27 @@ struct GameDetailView: View {
                     if stats != nil, run.map({ store.court(for: $0) != nil && !store.measuring.contains($0.id) }) ?? true {
                         ReplayCard(run: run)
                     }
-                    if run != nil || stats != nil {
-                        clipSection(stats)
-                    }
                     if let run, store.measuring.contains(run.id) {
                         measuring
+                        clipStatsCard(stats)
                     } else if let stats {
                         let watch: ((Double) -> Void)? = run == nil ? nil : { time in
                             seek = VideoSeek(time: time)
                             withAnimation { scroller.scrollTo(Self.videoID, anchor: .top) }
                         }
-                        gameSection(stats)
+                        GameSummaryCard(stats: stats)
                         LandingSpotsCard(bounces: stats.inOutCalls, watch: watch)
                         if let positions = run.map({ store.positions(for: $0) }) ?? CourtPositions.sample {
                             PositionsCard(positions: positions)
                         }
                         RalliesCard(rallies: stats.rallies, watch: watch)
                         estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
-                    } else {
+                    } else if run != nil {
                         markCourtCard
+                        clipStatsCard(nil)
                     }
-                    if run == nil, let analyzeVideo {
-                        UploadTile(action: analyzeVideo)
-                            .disabled(importing)
+                    if run == nil, let analyzeVideo, let recordMatch {
+                        CaptureCard(record: recordMatch, importVideo: analyzeVideo, busy: importing)
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.l)
@@ -123,54 +126,35 @@ struct GameDetailView: View {
     /// The name as the library has it now, so a rename from the More menu shows at once.
     private var title: String { run.map { store.latest($0).title } ?? SampleGame.title }
 
-    /// Available for every analyzed clip, including saved games without marked corners.
-    private func clipSection(_ stats: GameStats?) -> some View {
+    /// The clip's own numbers, which every analyzed clip has, court or not: its length, the frames
+    /// analyzed, how much of it the ball was tracked in and the frames with a possible ball.
+    private func clipRows(_ stats: GameStats?) -> StatRows {
         let tracked = stats?.quality.observedFrames ?? run?.trackedBallFrames
         let scanned = stats?.video.frameCount ?? run?.frames
         let coverage = stats?.quality.ballDetectionCoverage ?? run?.trackedBallFraction
         let duration = run?.durationSeconds ?? stats?.video.durationS
-        var tiles = [
-            StatTile(label: "Video length", value: duration.map(Format.clipDuration) ?? Format.missing),
-            StatTile(label: "Frames analyzed", value: Format.count(run?.frames ?? scanned)),
-            StatTile(label: "Ball tracked", value: Format.percent(coverage),
-                     caption: tracked.map { "\(Format.count($0)) of \(Format.count(scanned)) frames" }
-                         ?? "Not saved for this clip"),
+        var rows = [
+            StatRow(label: "Video length", value: duration.map(Format.clipDuration) ?? Format.missing),
+            StatRow(label: "Frames analyzed", value: Format.count(run?.frames ?? scanned)),
+            StatRow(label: "Ball tracked", value: Format.percent(coverage),
+                    caption: tracked.map { "\(Format.count($0)) of \(Format.count(scanned)) frames" }
+                        ?? "Not saved for this clip"),
         ]
         if let run {
-            tiles.append(StatTile(label: "Ball candidates", value: Format.count(run.ballFrames),
-                                  caption: "Frames with a possible ball"))
+            rows.append(StatRow(label: "Ball candidates", value: Format.count(run.ballFrames),
+                                caption: "Frames with a possible ball"))
         }
-        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Clip stats").monoLabel()
-            grid(tiles, columns: 2)
-        }
+        return StatRows(rows: rows)
     }
 
-    /// Counts report what Vantage found, even at zero. Averages still require usable observations.
-    private func gameSection(_ stats: GameStats) -> some View {
-        let hasRallies = stats.rallyCount > 0
-        let hasSpeed = stats.avgBallSpeedKmh != nil
-        return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Court stats · both sides").monoLabel()
-            if stats.quality.status != .heuristic {
-                StatusNote(stats.quality.status.note, warning: true)
-            }
-            grid([
-                StatTile(label: "Rallies detected", value: Format.count(stats.rallyCount),
-                         caption: "Based on tracked net crossings"),
-                StatTile(label: "Net crossings detected", value: Format.count(stats.shotCount),
-                         caption: "From the tracked ball path"),
-                StatTile(label: "Bounces detected", value: Format.count(stats.bounceCandidateCount),
-                         caption: "From the tracked ball path"),
-                StatTile(label: "Projected speed", value: Format.speed(stats.avgBallSpeedKmh),
-                         unit: hasSpeed ? Format.kmh : nil,
-                         caption: hasSpeed ? "Court-plane estimate" : "Needs consecutive ball observations"),
-                StatTile(label: "Avg rally", value: Format.decimal(stats.averageShotsPerRally),
-                         unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
-                StatTile(label: "Longest rally", value: Format.count(hasRallies ? stats.longestRally : nil),
-                         unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
-            ], columns: 2)
+    /// Clip stats on their own, while there's nothing measured on the court yet.
+    private func clipStatsCard(_ stats: GameStats?) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            Text("Clip stats").monoLabel()
+                .accessibilityAddTraits(.isHeader)
+            clipRows(stats)
         }
+        .card()
     }
 
     /// What marking the court adds, before it's marked.
@@ -181,9 +165,11 @@ struct GameDetailView: View {
                     .frame(width: 72, height: 44)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                    Text("Next step").monoLabel(Theme.Colors.positive)
                     Text("Mark the court to measure this game")
                         .font(Theme.Fonts.headline)
                         .foregroundStyle(Theme.Colors.ink)
+                        .accessibilityAddTraits(.isHeader)
                     Text("Touch its four outer corners on a frame of the video. This iPhone then measures rallies, "
                          + "net crossings, ball speed and where the ball landed, and stops boxing spectators.")
                         .font(Theme.Fonts.callout)
@@ -216,6 +202,10 @@ struct GameDetailView: View {
     private func estimates(_ stats: GameStats, coverage: Double?) -> some View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                Text("Clip stats").monoLabel()
+                    .padding(.top, Theme.Spacing.s)
+                clipRows(stats)
+                    .padding(.bottom, Theme.Spacing.s)
                 Text(stats.quality.status.note)
                     .font(Theme.Fonts.callout)
                     .foregroundStyle(Theme.Colors.ink)
@@ -255,20 +245,5 @@ struct GameDetailView: View {
         }
         .tint(Theme.Colors.inkSecondary)
         .card()
-    }
-
-    /// Tiles in rows of `columns` sharing a height; one per row at accessibility text sizes.
-    private func grid(_ tiles: [StatTile], columns: Int) -> some View {
-        let perRow = typeSize.isAccessibilitySize ? 1 : columns
-        let rows: [[StatTile]] = stride(from: 0, to: tiles.count, by: perRow).map { start in
-            Array(tiles[start..<min(start + perRow, tiles.count)])
-        }
-        return Grid(horizontalSpacing: Theme.Spacing.m, verticalSpacing: Theme.Spacing.m) {
-            ForEach(rows.indices, id: \.self) { row in
-                GridRow {
-                    ForEach(rows[row].indices, id: \.self) { column in rows[row][column] }
-                }
-            }
-        }
     }
 }

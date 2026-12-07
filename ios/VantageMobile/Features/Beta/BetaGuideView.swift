@@ -1,5 +1,9 @@
 import SwiftUI
 
+/// Help & privacy, from the ? in the Games header: the privacy promise first, the introduction
+/// to watch again, then how to get a game in, review it, share it and pick up an analysis that
+/// stopped, each a short line led by the icon of the control it names, and the policy and support
+/// links.
 struct BetaGuideView: View {
     let replayIntroduction: () -> Void
 
@@ -14,34 +18,97 @@ struct BetaGuideView: View {
         NavigationStack {
             List {
                 Section {
+                    privacyPromise
                     Button("Replay introduction", systemImage: "play.rectangle", action: replayIntroduction)
                 }
-                Section("Record or import") {
-                    Text("Use Record a match and keep all four outer court corners in view. Keep Vantage open while recording.")
-                    Text("Use the upload tile to import from Photos or Files. Vantage keeps a copy without changing the original.")
+                Section("Add a game") {
+                    tip("Tap Record a match and mount the phone behind the baseline with all four outer court corners in view. "
+                        + "Keep Vantage open while it records.", systemImage: "video")
+                    tip("Tap Import a video to choose a clip from Photos or Files. Vantage keeps its own copy and never changes "
+                        + "the original.", systemImage: "square.and.arrow.down")
                 }
-                Section("Review and share") {
-                    Text("Open a game to replay tracking overlays and mark the court for estimated stats.")
-                    Text("Choose Share game from More to make an annotated video or a stats image.")
-                    Text("Rallies and net crossings are estimates, not official scores or paddle contacts.")
+                Section("Review a game") {
+                    tip("Mark the court’s four outer corners to measure rallies, landing spots and where players stood.",
+                        systemImage: "skew")
+                    tip("Tap a rally or a landing spot to watch that moment in the video.", systemImage: "play.circle")
+                    tip("Rallies and net crossings are estimates, not official scores or paddle contacts.",
+                        systemImage: "info.circle")
                 }
-                Section("Saved work") {
-                    Text("Keep Vantage open for processing. If analysis stops, use Resume analysis from Games.")
-                    Text("Restart analysis removes the derived analysis, not the video. Keep a separate copy of important footage.")
+                Section("Share") {
+                    tip("Tap Share on a game for a video with its overlays drawn in, or a stats image.",
+                        systemImage: "square.and.arrow.up")
+                }
+                Section("If analysis stops") {
+                    tip("Keep Vantage open while it analyzes. If it stops, tap Resume analysis on Games.",
+                        systemImage: "arrow.clockwise")
+                    tip("Restart analysis redoes the analysis and keeps the video. Keep your own copy of important footage.",
+                        systemImage: "gobackward")
                 }
                 Section("Privacy and support") {
-                    Text("Video, audio, analysis, and local profile details stay on your device unless you choose to share a file.")
-                    Text("Deleting a local account keeps the library. Delete a game from Games to remove Vantage’s copy.")
+                    tip("Delete a game from its menu (touch and hold it on Games) to remove Vantage’s copy. Deleting a local "
+                        + "account keeps your games.", systemImage: "trash")
                     if UsageReporter.shared.isConfigured {
-                        Text("Use Share anonymous usage in Account to control whether usage events are sent.")
+                        tip("Turn Share anonymous usage on or off in Account.", systemImage: "chart.bar")
                     }
-                    Link("Privacy policy", destination: URL(string: "https://vantage-landing.fly.dev/privacy.html")!)
-                    Link("Vantage support", destination: URL(string: "https://vantage-landing.fly.dev/support.html")!)
+                    Link(destination: URL(string: "https://vantage-landing.fly.dev/privacy.html")!) {
+                        Label("Privacy policy", systemImage: "hand.raised")
+                    }
+                    Link(destination: URL(string: "https://vantage-landing.fly.dev/support.html")!) {
+                        Label("Vantage support", systemImage: "envelope")
+                    }
                 }
-                Section("Build") { Text(version) }
+                Section {
+                    Text(version)
+                        .font(Theme.Fonts.footnote)
+                        .foregroundStyle(Theme.Colors.inkSecondary)
+                }
             }
+            .font(Theme.Fonts.callout)
             .navigationTitle("Help & privacy")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
+
+    /// The promise the app keeps, in the brand's words, at the top.
+    private var privacyPromise: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.m) {
+            Image(systemName: "lock.fill")
+                .font(Theme.Fonts.headline)
+                .foregroundStyle(Theme.Colors.headingOnDark)
+                .frame(width: Theme.Size.tileIcon, height: Theme.Size.tileIcon)
+                .background(Theme.Colors.videoBackground, in: .rect(cornerRadius: Theme.Radius.tileIcon, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("Your videos stay on this iPhone")
+                    .font(Theme.Fonts.headline)
+                    .foregroundStyle(Theme.Colors.ink)
+                Text("Vantage analyzes them on the device. Video, audio and analysis stay here unless you share a file, "
+                     + "and you don’t need an account.")
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.vertical, Theme.Spacing.xs)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func tip(_ text: String, systemImage: String) -> some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(Theme.Colors.accent)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+#Preview("Light") {
+    BetaGuideView {}
+}
+
+#Preview("Dark") {
+    BetaGuideView {}.preferredColorScheme(.dark)
 }
