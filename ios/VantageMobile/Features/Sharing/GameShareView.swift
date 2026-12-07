@@ -17,6 +17,7 @@ struct GameShareView: View {
   }
 
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var tab: Tab = .video
   @State private var options = AnnotatedVideoExport.Options()
   @State private var style = ShareCardStyle.card
@@ -157,7 +158,11 @@ struct GameShareView: View {
             "Preview of \(style.rawValue.lowercased()) with \(shareMetrics.summary)")
         ShareLink(item: artwork.file) { Label("Share image", systemImage: "square.and.arrow.up") }
           .buttonStyle(.primary)
-        HStack(spacing: Theme.Spacing.s) {
+        // Side by side, or stacked at accessibility sizes so neither label breaks mid-word.
+        let layout = typeSize.isAccessibilitySize
+          ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.s))
+          : AnyLayout(HStackLayout(spacing: Theme.Spacing.s))
+        layout {
           Button("Save image", systemImage: "arrow.down.to.line") { save(artwork) }
             .disabled(savingImage)
           Button("Copy image", systemImage: "document.on.document") {
