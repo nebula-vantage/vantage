@@ -9,6 +9,18 @@ struct UnfinishedGameRow: View {
     let restart: () -> Void
     let discard: () -> Void
 
+    /// What happened. A pause or a failure saves its own message; an analysis cut short when Vantage
+    /// closed (or iOS closed it in the background) has none, so the card says so rather than nothing.
+    private var detail: String? {
+        if let message = job.message { return message }
+        switch job.state {
+        case .importing, .ready, .running:
+            return "Vantage closed before this analysis finished. Resume picks up where it stopped."
+        case .paused, .failed:
+            return nil
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
@@ -16,7 +28,7 @@ struct UnfinishedGameRow: View {
                 Text(job.sourceName)
                     .font(Theme.Fonts.title)
                     .foregroundStyle(Theme.Colors.ink)
-                if let message = job.message {
+                if let message = detail {
                     Text(message)
                         .font(Theme.Fonts.footnote)
                         .foregroundStyle(Theme.Colors.inkSecondary)
