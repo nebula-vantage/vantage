@@ -22,7 +22,8 @@ struct EmptyGames: View {
                         .tracking(Theme.Fonts.headingTracking)
                         .foregroundStyle(Theme.Colors.ink)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Each game you add shows its rallies, where the ball landed and where players stood.")
+                    Text("Each game you add shows its rallies, where the ball landed and a 3D replay, "
+                         + "with a practice plan from your coach.")
                         .font(Theme.Fonts.callout)
                         .foregroundStyle(Theme.Colors.inkSecondary)
                 }
