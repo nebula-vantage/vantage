@@ -6,7 +6,9 @@ import VantageKit
 struct ReplayScrubber: View {
     let player: ReplayPlayer
     @State private var wasPlaying = false
-    @State private var dragging = false
+    /// A gesture state, so it goes back to false when a drag is cancelled (a system swipe, an alert,
+    /// the app leaving) as well as when it ends: playback paused for the drag then resumes.
+    @GestureState private var dragging = false
 
     var body: some View {
         let duration = player.duration
@@ -35,21 +37,23 @@ struct ReplayScrubber: View {
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 0)
+                .updating($dragging) { _, state, _ in state = true }
                 .onChanged { value in
-                    if !dragging {
-                        dragging = true
-                        wasPlaying = player.playing
-                        if wasPlaying { player.pause() }
-                    }
                     player.seek(to: min(1, max(0, value.location.x / max(width, 1))) * duration)
-                }
-                .onEnded { _ in
-                    dragging = false
-                    if wasPlaying { player.togglePlay() }
                 })
         }
         .frame(height: Theme.Size.minTouch)
         .animation(.snappy(duration: 0.15), value: dragging)
+        .onChange(of: dragging) { _, isDragging in
+            if isDragging {
+                wasPlaying = player.playing
+                if wasPlaying { player.pause() }
+            } else {
+                // Dragged to the end, it stops there: playing on would start over from the first rally.
+                if wasPlaying, !player.atEnd { player.togglePlay() }
+                wasPlaying = false
+            }
+        }
         .accessibilityRepresentation {
             Slider(value: Binding(get: { player.time }, set: { player.seek(to: $0) }), in: 0...duration) {
                 Text("Position in replay")
@@ -96,6 +100,7 @@ struct ShotStrip: View {
             } else {
                 // In a rally with no crossing tracked, rather than "between points".
                 Text(shots != nil ? "No shots tracked in this rally"
+                     : rallies.isEmpty ? "Press play to watch where players moved."
                      : next == nil ? "No more rallies" : "Players reset for the next point")
                     .font(Theme.Fonts.footnote)
                     .foregroundStyle(Theme.Colors.inkSecondary)
