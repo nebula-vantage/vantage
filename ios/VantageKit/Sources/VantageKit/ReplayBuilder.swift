@@ -46,9 +46,9 @@ public enum ReplayBuilder {
     /// were marked on a frame of another size, `incompleteTracking` without frames or a positive
     /// frame rate, `invalidCalibration` when the corners don't make a valid court,
     /// `cameraBelowCourt` when they put the camera below it, and `reconstructionFailed` for a
-    /// frame rate that isn't finite. About a tenth of a second for a three-minute game in a
-    /// release build on a Mac (seconds in a debug build, mostly `LeastSquares`): build it off the
-    /// main thread.
+    /// frame rate that isn't finite; `CancellationError` once its task is cancelled. About a tenth
+    /// of a second for a three-minute game in a release build on a Mac (seconds in a debug build,
+    /// mostly `LeastSquares`): build it off the main thread.
     public static func build(timeline: DetectionTimeline, calibration: CourtCalibration, stats: GameStats,
                              config: ReplayConfig = ReplayConfig(),
                              statsConfig: StatsConfig = StatsConfig()) throws -> MatchReplay {
@@ -91,7 +91,10 @@ public enum ReplayBuilder {
         guard let camera else { throw ReplayUnavailable.cameraBelowCourt }
 
         let bounces = bounces(stats)
+        // Between the long stages, a cancelled build (someone left the replay) stops: CancellationError.
+        try Task.checkCancellation()
         let (players, rate) = try ReplayPlayers.players(rows: rows, camera: camera, fps: fps, config: config)
+        try Task.checkCancellation()
         let (pieces, used) = try ReplayBallFlight.ball(rows: rows, camera: camera, fps: fps, config: config,
                                                        bounces: bounces)
         let crossings = stats.crossingEvents.map { MatchReplay.Event.netCrossing(at: $0.timeS) }
