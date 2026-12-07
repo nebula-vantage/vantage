@@ -35,42 +35,72 @@ struct OnboardingView: View {
     @State private var step = OnboardingStep.review
     @AccessibilityFocusState private var titleFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         GeometryReader { proxy in
+            // Landscape on iPhone: too short for the diagram above the words, so they sit side by
+            // side, and the buttons share a row.
+            let wide = verticalSizeClass == .compact
             ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                VStack(alignment: .leading, spacing: wide ? Theme.Spacing.l : Theme.Spacing.xl) {
                     header
-                    OnboardingDiagram(step: step)
-                        .frame(height: min(290, max(150, proxy.size.height * 0.36)))
-                    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                        progress
-                        Text(step.title)
-                            .font(Theme.Fonts.pageTitle)
-                            .tracking(Theme.Fonts.pageTitleTracking)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("onboarding.step.\(step.rawValue)")
-                            .accessibilityFocused($titleFocused)
-                        Text(step.detail)
-                            .font(Theme.Fonts.body)
-                            .foregroundStyle(Theme.Colors.inkSecondary)
+                    if wide {
+                        HStack(alignment: .center, spacing: Theme.Spacing.xl) {
+                            OnboardingDiagram(step: step)
+                                .frame(height: 150)
+                                .frame(maxWidth: .infinity)
+                            stepText
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    } else {
+                        OnboardingDiagram(step: step)
+                            .frame(height: min(290, max(150, proxy.size.height * 0.36)))
+                        stepText
                     }
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    actions
                 }
-                .frame(maxWidth: 500, minHeight: max(0, proxy.size.height - Theme.Spacing.xl * 2), alignment: .topLeading)
-                .padding(Theme.Spacing.xl)
+                .frame(maxWidth: wide ? 760 : 500, alignment: .topLeading)
+                .padding(.horizontal, Theme.Spacing.xl)
+                .padding(.vertical, wide ? Theme.Spacing.m : Theme.Spacing.xl)
                 .frame(maxWidth: .infinity)
             }
             .id(step)
             .scrollBounceBehavior(.basedOnSize)
+            // The step's buttons stay at the bottom of the screen, where they sat before, and in
+            // reach when the step itself scrolls (at the largest text sizes Continue started below
+            // the fold, as it did in landscape).
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                actions(wide: wide)
+                    .frame(maxWidth: wide ? 760 : 500)
+                    .padding(.horizontal, Theme.Spacing.xl)
+                    .padding(.top, Theme.Spacing.m)
+                    .padding(.bottom, wide ? Theme.Spacing.m : Theme.Spacing.xl)
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.Colors.background)
+            }
         }
         .foregroundStyle(Theme.Colors.ink)
         .background(Theme.Colors.background)
         .accessibilityAction(.escape) { onFinish(.skip) }
         .onChange(of: step) { titleFocused = true }
+    }
+
+    /// The step's progress, title and sentence.
+    private var stepText: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            progress
+            Text(step.title)
+                .font(Theme.Fonts.pageTitle)
+                .tracking(Theme.Fonts.pageTitleTracking)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("onboarding.step.\(step.rawValue)")
+                .accessibilityFocused($titleFocused)
+            Text(step.detail)
+                .font(Theme.Fonts.body)
+                .foregroundStyle(Theme.Colors.inkSecondary)
+        }
+        .lineLimit(nil)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var header: some View {
@@ -110,32 +140,54 @@ struct OnboardingView: View {
         .accessibilityLabel("Step \(step.rawValue) of \(OnboardingStep.allCases.count)")
     }
 
-    @ViewBuilder private var actions: some View {
+    @ViewBuilder private func actions(wide: Bool) -> some View {
         if step == .privacy {
-            VStack(spacing: Theme.Spacing.xs) {
-                Button("Import a video") { onFinish(.importVideo) }
-                    .buttonStyle(.primary)
-                    .disabled(!importAvailable)
-                    .accessibilityIdentifier("onboarding.import")
-                if !importAvailable {
-                    Text("You can import another video when this analysis finishes.")
-                        .font(Theme.Fonts.footnote)
-                        .foregroundStyle(Theme.Colors.inkSecondary)
+            if wide {
+                VStack(spacing: Theme.Spacing.xs) {
+                    HStack(spacing: Theme.Spacing.m) {
+                        importButton
+                        sampleButton
+                    }
+                    importNote
                 }
-                // A real button, as on the empty Games screen: someone with no clip at hand should see
-                // there's a game to look around in, not a small link under the main action.
-                Button { onFinish(.sample) } label: {
-                    Label("Try the sample game", systemImage: "play.circle")
+            } else {
+                VStack(spacing: Theme.Spacing.xs) {
+                    importButton
+                    importNote
+                    sampleButton
+                        .padding(.top, Theme.Spacing.xs)
                 }
-                .buttonStyle(.secondary)
-                .padding(.top, Theme.Spacing.xs)
-                .accessibilityIdentifier("onboarding.sample")
             }
         } else {
             Button("Continue") { move(to: step == .review ? .filming : .privacy) }
                 .buttonStyle(.primary)
                 .accessibilityIdentifier("onboarding.next")
         }
+    }
+
+    private var importButton: some View {
+        Button("Import a video") { onFinish(.importVideo) }
+            .buttonStyle(.primary)
+            .disabled(!importAvailable)
+            .accessibilityIdentifier("onboarding.import")
+    }
+
+    @ViewBuilder private var importNote: some View {
+        if !importAvailable {
+            Text("You can import another video when this analysis finishes.")
+                .font(Theme.Fonts.footnote)
+                .foregroundStyle(Theme.Colors.inkSecondary)
+        }
+    }
+
+    /// A real button, as on the empty Games screen: someone with no clip at hand should see there's
+    /// a game to look around in, not a small link under the main action.
+    private var sampleButton: some View {
+        Button { onFinish(.sample) } label: {
+            Label("Try the sample game", systemImage: "play.circle")
+        }
+        .buttonStyle(.secondary)
+        .accessibilityIdentifier("onboarding.sample")
     }
 
     private func move(to destination: OnboardingStep) {
