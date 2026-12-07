@@ -32,6 +32,9 @@ struct GamesListView: View {
     @State private var picked: PhotosPickerItem?
     @State private var deleting: AnalysisRun?
     @State private var discarding: AnalysisJob?
+    /// A resumed analysis whose Cancel would delete the video Vantage kept for it: asks first, as
+    /// the unfinished card's Discard does.
+    @State private var cancellingResumed: AnalysisJob?
     @State private var renaming: AnalysisRun?
     @State private var newName = ""
     @State private var showingAccount = false
@@ -108,6 +111,13 @@ struct GamesListView: View {
                 path.removeAll()
             }
             .modifier(DeleteGameConfirmation(run: $deleting, store: store))
+            .confirmationDialog("Discard unfinished analysis?", isPresented: isCancellingResumed,
+                                presenting: cancellingResumed) { _ in
+                Button("Discard saved video", role: .destructive) { importer.cancel() }
+                Button("Keep analyzing", role: .cancel) {}
+            } message: { _ in
+                Text("This removes Vantage’s copy of the clip. Keep another copy if it is important.")
+            }
             .confirmationDialog("Discard unfinished analysis?", isPresented: isDiscarding, presenting: discarding) { job in
                 Button("Discard saved video", role: .destructive) { store.discard(job.id) }
             } message: { _ in
@@ -158,6 +168,8 @@ struct GamesListView: View {
                 if id == nil, let request = courtRequest, !store.runs.contains(where: { $0.id == request.id }) {
                     courtRequest = nil
                 }
+                // It finished or stopped while Cancel's question was open: nothing is left to discard.
+                if id != cancellingResumed?.id { cancellingResumed = nil }
             }
             .sheet(isPresented: $showingAccount, onDismiss: accountSheetDismissed) {
                 if accounts.status == .signedIn {
@@ -259,6 +271,10 @@ struct GamesListView: View {
         Binding { discarding != nil } set: { if !$0 { discarding = nil } }
     }
 
+    private var isCancellingResumed: Binding<Bool> {
+        Binding { cancellingResumed != nil } set: { if !$0 { cancellingResumed = nil } }
+    }
+
     private var isRenaming: Binding<Bool> {
         Binding { renaming != nil } set: { if !$0 { renaming = nil } }
     }
@@ -305,7 +321,15 @@ struct GamesListView: View {
                 NoticeCard(message: notice) { store.notice = nil }
             }
             if let pending = importer.pending {
-                PendingGameRow(pending: pending, pause: importer.pause, cancel: importer.cancel)
+                PendingGameRow(pending: pending, pause: importer.pause) {
+                    // A new import's original is still in Photos, Files or Recordings. A resumed
+                    // one's may not be ("Your video was kept."), so Cancel asks before deleting it.
+                    if let job = store.unfinished.first(where: { $0.id == pending.id }) {
+                        cancellingResumed = job
+                    } else {
+                        importer.cancel()
+                    }
+                }
                     .id(Self.analyzingCard)
             }
             ForEach(store.unfinished) { job in
