@@ -22,6 +22,8 @@ struct GamesListView: View {
     @State private var picking = false
     @State private var choosingSource = false
     @State private var pickingFile = false
+    @AppStorage(OnboardingPreference.completedKey) private var completedOnboarding = false
+    @State private var replayingOnboarding = false
     @State private var showingHelp = false
     @State private var creatingAccount = false
     @State private var createAfterDismissal = false
@@ -41,20 +43,13 @@ struct GamesListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                    header
-                    captureActions
-                    Button("Help & privacy", systemImage: "info.circle") { showingHelp = true }
-                        .font(Theme.Fonts.footnote)
-                    games
+            ZStack {
+                if replayingOnboarding || (!completedOnboarding && accounts.status == .noAccount) {
+                    OnboardingView(importAvailable: !importer.isRunning, onFinish: finishOnboarding)
+                } else {
+                    library
                 }
-                .padding(.horizontal, Theme.Spacing.l)
-                .padding(.vertical, Theme.Spacing.l)
             }
-            #if DEBUG
-            .debugScrollAnchor("games")
-            #endif
             .background(Theme.Colors.background)
             .navigationTitle("Games")
             .toolbar(.hidden, for: .navigationBar)
@@ -87,7 +82,12 @@ struct GamesListView: View {
                     importer.notice = "This video couldn't be opened from Files."
                 }
             }
-            .sheet(isPresented: $showingHelp) { BetaGuideView() }
+            .sheet(isPresented: $showingHelp) {
+                BetaGuideView {
+                    replayingOnboarding = true
+                    showingHelp = false
+                }
+            }
             .onChange(of: picking) { _, open in
                 if open { UsageReporter.shared.track("import_opened") }
             }
@@ -177,6 +177,33 @@ struct GamesListView: View {
             if LaunchHooks.take("-openLatestGame") { path = [.detail(run)] }
             if LaunchHooks.take("-openLatestRun") { path = [.debugPlayback(run)] }
         }
+        #endif
+    }
+
+    private func finishOnboarding(_ action: OnboardingAction) {
+        completedOnboarding = true
+        replayingOnboarding = false
+        switch action {
+        case .skip: break
+        case .importVideo: choosingSource = !importer.isRunning
+        case .sample: path.append(.sample)
+        }
+    }
+
+    private var library: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                header
+                captureActions
+                Button("Help & privacy", systemImage: "info.circle") { showingHelp = true }
+                    .font(Theme.Fonts.footnote)
+                games
+            }
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.vertical, Theme.Spacing.l)
+        }
+        #if DEBUG
+        .debugScrollAnchor("games")
         #endif
     }
 

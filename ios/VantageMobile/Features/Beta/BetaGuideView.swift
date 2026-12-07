@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct BetaGuideView: View {
+    let replayIntroduction: () -> Void
+
     @Environment(\.dismiss) private var dismiss
 
     private var version: String {
@@ -11,6 +13,9 @@ struct BetaGuideView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Button("Replay introduction", systemImage: "play.rectangle", action: replayIntroduction)
+                }
                 Section("Record or import") {
                     Text("Use Record a match and keep all four outer court corners in view. Keep Vantage open while recording.")
                     Text("Use the upload tile to import from Photos or Files. Vantage keeps a copy without changing the original.")

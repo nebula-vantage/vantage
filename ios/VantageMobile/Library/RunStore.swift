@@ -27,12 +27,13 @@ final class RunStore {
     private var measureAgain: Set<UUID> = []
     /// The measurements writing into game folders right now, so deleting a game can stop them first.
     @ObservationIgnored private var statsWriters: [UUID: Task<(GameStats, CourtPositions), Error>] = [:]
+    static let libraryDirectory = URL.documentsDirectory.appending(path: "Runs", directoryHint: .isDirectory)
     let root: URL
 
     private static let log = Logger(subsystem: "Vantage", category: "RunStore")
 
     init() {
-        root = URL.documentsDirectory.appending(path: "Runs", directoryHint: .isDirectory)
+        root = Self.libraryDirectory
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         reload()
     }
