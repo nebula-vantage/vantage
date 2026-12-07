@@ -94,8 +94,10 @@ is the shared spec. Current features:
   VantageKit's `Coach`: fixed responses and a small drill library filled in from `stats.json`, no
   model and no network, so nothing about the game leaves the iPhone. It needs the court marked.
   The web's AI video coach, which sends stills to an AI provider, isn't in the iPhone app.
-- The sample game (Sample game on Games) shows the web's synthetic game, with its coaching, and
-  ends with the upload tile, which opens the same import from Photos as on Games.
+- The sample game (Explore the sample game on Games, or Try the sample game at the end of the
+  introduction) shows the web's synthetic game, with its coaching and 3D replay. It has no video, so
+  its rallies, landing spots and coaching moments open the 3D replay at that moment. It ends with
+  Games' capture card (Record a match, Import a video).
 - **3D replay** (the 3D replay card on a Game screen, for the sample game and for every game whose
   court is marked) redraws the game on a 3D court, as the web's 3D replay does: the players where
   their feet were, the ball's flight with a fading trail and a shadow straight below it, and where
@@ -124,8 +126,8 @@ interruption, or **Restart analysis** to keep the input and discard derived
 detections. Keep Vantage open during processing; this flow does not request
 extended background execution.
 
-Open a completed game and use **More → Share game** for an annotated MP4 with
-optional sound or a stats image. Estimated rallies and net crossings are not
+Open a completed game and use **Share** (its own button in the game's toolbar) for an
+annotated MP4 with optional sound or a stats image (a recap of what was measured). Estimated rallies and net crossings are not
 official scores. See **Help & privacy** for support links and
 [the public release checklist](../docs/app-store-release.md) for upload status.
 

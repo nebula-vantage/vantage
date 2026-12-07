@@ -83,7 +83,8 @@ Library      Games           Home: add a video, open a game
   under it, and the tabs stay pinned at the top: switching tabs, or turning the phone sideways
   on a game, scrolls the header away so the video or the 3D court fills the rest of the screen.
   The iPhone puts the Overview · Coaching switch under the video and the 3D replay card; once it
-  has scrolled under the toolbar, a compact copy floats at the bottom in glass, and choosing a
+  has scrolled under the toolbar, a compact copy floats at the bottom in glass (stepping aside while
+  you scroll down to read, and coming back when you scroll up or reach the end), and choosing a
   section from it brings that section's top into view.
 - **Review** on a game's moments plays that moment in its video. A game without a video, such as
   the sample, shows it in the 3D replay instead, opened at that moment: on the iPhone its rallies,
@@ -96,8 +97,10 @@ Library      Games           Home: add a video, open a game
 ### First visit on iPhone
 
 The three-screen introduction shows what a match review contains, how to position a fixed landscape
-camera behind the baseline, and how Vantage analyzes the video on the iPhone. The last screen
-opens the existing Photos/Files chooser or the synthetic sample game. Skip opens Games from any step.
+camera behind the baseline, and how Vantage analyzes the video on the iPhone. The last screen's
+Import a video opens the existing Photos/Files chooser, and its Try the sample game button (a
+secondary button, as on the empty Games screen) the synthetic sample game. Skip opens Games from any
+step.
 After skipping or choosing either action, the next launch opens Games. Existing installations,
 including guests with empty libraries, go straight to Games after updating. Anyone can replay the
 guide from **Games → Help & privacy → Replay introduction**.
