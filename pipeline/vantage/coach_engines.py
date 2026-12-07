@@ -59,6 +59,72 @@ LIMIT_TEXT = re.compile(
 )
 LOGGER = logging.getLogger(__name__)
 
+# The ChatGPT-plan text chat (CodexPlanEngine). `codex login status` prints this line only for
+# a ChatGPT sign-in; an API-key login prints "API key configured" and exits 0 too.
+PLAN_LOGIN = "Logged in using ChatGPT"
+# The only variables a plan run sees: no OPENAI_API_KEY, CODEX_API_KEY, base URLs or provider
+# overrides, so Codex can only use the sign-in saved in CODEX_HOME.
+PLAN_ENV = (
+    "HOME",
+    "CODEX_HOME",
+    "PATH",
+    "USER",
+    "LOGNAME",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTPS_PROXY",
+    "HTTP_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "https_proxy",
+    "http_proxy",
+    "all_proxy",
+    "no_proxy",
+)
+# Every tool family Codex 0.167 can offer, off. Unknown names fail under --strict-config.
+PLAN_FEATURES_OFF = (
+    "shell_tool",
+    "unified_exec",
+    "apps",
+    "plugins",
+    "remote_plugin",
+    "plugin_discovery_prefetch",
+    "multi_agent",
+    "image_generation",
+    "view_image",
+    "browser_use",
+    "computer_use",
+    "hooks",
+    "skill_search",
+    "tool_suggest",
+    "goals",
+    "sleep_tool",
+    "memories",
+)
+# No web search, sub-agents, skills, AGENTS.md, environment or permission context, history or
+# approvals; the coach's own rules replace Codex's agent instructions.
+PLAN_SETTINGS = (
+    'approval_policy="never"',
+    'web_search="disabled"',
+    "tools.web_search=false",
+    "agents.enabled=false",
+    "skills.include_instructions=false",
+    "skills.bundled.enabled=false",
+    "include_permissions_instructions=false",
+    "include_apps_instructions=false",
+    "include_collaboration_mode_instructions=false",
+    "include_environment_context=false",
+    "project_doc_max_bytes=0",
+    'history.persistence="none"',
+    'model_reasoning_effort="low"',
+)
+# A plan answer is accepted only if the run produced nothing but messages and reasoning.
+PLAN_ITEMS = frozenset({"agent_message", "reasoning"})
+
 _SLOTS = threading.BoundedSemaphore(2)
 _LOGIN_CACHE: dict[str, tuple[float, bool | None]] = {}
 _LOGIN_LOCK = threading.Lock()
@@ -261,11 +327,12 @@ def _terminate(process):
         process.wait()
 
 
-def _run_process(argv, stdin, cwd, deadline, cancel, label, failure):
+def _run_process(argv, stdin, cwd, deadline, cancel, label, failure, env=None):
     """Run argv (never through a shell) in a new process group; return (code, stdout, stderr).
 
     Cancel, the deadline, and oversized output stop the whole group: SIGTERM, then
     SIGKILL after KILL_GRACE_S. Output is read by helper threads, bounded in memory.
+    `env` replaces the inherited environment when given.
     """
     try:
         process = subprocess.Popen(
@@ -274,6 +341,7 @@ def _run_process(argv, stdin, cwd, deadline, cancel, label, failure):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             cwd=cwd,
+            env=env,
             start_new_session=True,
         )
     except OSError as exc:
@@ -335,6 +403,53 @@ def _login_state(binary):
     with _LOGIN_LOCK:
         _LOGIN_CACHE[binary] = (time.monotonic(), state)
     return state
+
+
+def _plan_env():
+    return {name: os.environ[name] for name in PLAN_ENV if name in os.environ}
+
+
+def _plan_login(binary):
+    """Whether Codex is signed in with a ChatGPT plan right now; never cached, never an API key."""
+    try:
+        completed = subprocess.run(
+            [binary, "login", "status"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=LOGIN_CHECK_TIMEOUT_S,
+            check=False,
+            start_new_session=True,
+            env=_plan_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    output = (completed.stdout + b"\n" + completed.stderr)[:MAX_ERROR_BYTES]
+    lines = output.decode("utf-8", "replace").splitlines()
+    return completed.returncode == 0 and any(line.strip() == PLAN_LOGIN for line in lines)
+
+
+def _plan_events(stdout):
+    """`codex exec --json` events: (ok, error text). Any tool item or failure makes ok False."""
+    completed, errors, ok = False, [], True
+    for line in stdout.decode("utf-8", "replace").splitlines():
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        kind, item = event.get("type"), event.get("item")
+        if isinstance(item, dict) and item.get("type") not in PLAN_ITEMS:
+            ok = False  # A tool call, file change, search, or anything new: never answered from.
+        if kind == "turn.completed":
+            completed = True
+        elif kind in ("turn.failed", "error"):
+            ok = False
+            error = event.get("error")
+            message = error.get("message") if isinstance(error, dict) else event.get("message")
+            if isinstance(message, str):
+                errors.append(message)
+    return ok and completed, "\n".join(errors)
 
 
 class Engine:
@@ -572,6 +687,106 @@ class CodexCLIEngine(_CLIEngine):
         if LIMIT_TEXT.search(text):
             return "Codex reached its usage limit. Try again later or choose another coach engine."
         return self.failed
+
+
+class CodexPlanEngine(CodexCLIEngine):
+    """Text-only Codex `exec` under the ChatGPT plan sign-in, for the session text chat.
+
+    It runs only while `codex login status` reports a ChatGPT sign-in, with no API key in its
+    environment, so it never bills an API key. The model gets no shell, web, file, plugin,
+    app, MCP, skill or sub-agent tools, and an answer from a run that used any tool is refused.
+    """
+
+    id = "codex-plan"
+    label = "ChatGPT plan · Codex"
+    failed = "ChatGPT (Codex) couldn't answer. Try again."
+    sign_in = (
+        "Codex isn't signed in with a ChatGPT plan. Run `codex login`, choose Sign in with "
+        "ChatGPT, then try again."
+    )
+
+    def __init__(self, binary=None, model=None):
+        _CLIEngine.__init__(self, binary)
+        self.model = _model(model, "VANTAGE_CHAT_CODEX_MODEL", None)  # None: Codex's plan default
+
+    def status(self):
+        if not self.binary:
+            return self._status(False, self.missing)
+        if not _plan_login(self.binary):
+            return self._status(False, self.sign_in)
+        return self._status(True, None)
+
+    def _invoke(self, request, items, workdir, deadline, cancel):
+        if any(data is not None for _, data in items):
+            raise ValueError("The ChatGPT plan chat takes text only.")
+        # Checked right before each run, so a switch to an API-key login is never used.
+        if not _plan_login(self.binary):
+            raise EngineError(self.sign_in)
+        schema_path, answer_path = workdir / "schema.json", workdir / "answer.json"
+        rules_path = workdir / "rules.md"
+        schema_path.write_text(json.dumps(request.schema, allow_nan=False), encoding="utf-8")
+        rules_path.write_text(request.system.strip(), encoding="utf-8")
+        prompt = "\n\n".join(part for part, _ in items if part.strip())
+        argv = [
+            self.binary,
+            "exec",
+            "--strict-config",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "-s",
+            "read-only",
+            "-C",
+            str(workdir),
+            "--color",
+            "never",
+            "--json",
+            "--output-schema",
+            str(schema_path),
+            "-o",
+            str(answer_path),
+        ]
+        for setting in (*PLAN_SETTINGS, f"model_instructions_file={json.dumps(str(rules_path))}"):
+            argv += ["-c", setting]
+        for feature in PLAN_FEATURES_OFF:
+            argv += ["--disable", feature]
+        if self.model:
+            argv += ["-m", self.model]
+        code, stdout, stderr = _run_process(
+            argv,
+            prompt.encode("utf-8"),
+            workdir,
+            deadline,
+            cancel,
+            self.label,
+            self.failed,
+            env=_plan_env(),
+        )
+        clean, errors = _plan_events(stdout)
+        if code == 0 and clean:
+            answer = None
+            try:
+                with answer_path.open("rb") as stream:
+                    raw = stream.read(MAX_OUTPUT_BYTES + 1)
+                if len(raw) <= MAX_OUTPUT_BYTES:
+                    answer = _json_object(raw.decode("utf-8"))
+            except (OSError, UnicodeDecodeError):
+                pass
+            if answer is not None:
+                return answer
+        LOGGER.warning("ChatGPT plan chat failed (exit %s, clean %s)", code, clean)
+        if not _plan_login(self.binary):
+            raise EngineError(self.sign_in)
+        # Only Codex's own error lines may decide the message, never an echo of the question.
+        echoed = set(prompt.splitlines())
+        lines = [
+            line for line in stderr.decode("utf-8", "replace").splitlines() if line not in echoed
+        ]
+        text = "\n".join([errors, *lines])
+        if LIMIT_TEXT.search(text):
+            raise EngineError("Your ChatGPT plan reached its Codex usage limit. Try again later.")
+        raise EngineError(self.failed)
 
 
 class AnthropicAPIEngine(Engine):

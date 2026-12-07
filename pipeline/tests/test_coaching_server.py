@@ -1,6 +1,8 @@
 """Exercise real HTTP requests, local-file boundaries and the browser API contract."""
 
 import json
+import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -78,6 +80,50 @@ class CoachingServerTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(reply["source"], "local")
         self.assertTrue(reply["answer"])
+
+    def test_sample_chat_through_the_chatgpt_plan(self):
+        # A stand-in `codex`, signed in with ChatGPT, that cites the first insight it was sent.
+        codex = self.root / "codex"
+        codex.write_text(
+            f"#!{sys.executable}\n"
+            "import json, os, sys\n"
+            "args = sys.argv[1:]\n"
+            "if args[:2] == ['login', 'status']:\n"
+            "    print('Logged in using ChatGPT')\n"
+            "    sys.exit(0)\n"
+            "assert 'OPENAI_API_KEY' not in os.environ\n"
+            "sent = json.loads(sys.stdin.read())\n"
+            "cited = sent['session_report']['insights'][0]['id']\n"
+            "with open(args[args.index('-o') + 1], 'w') as handle:\n"
+            "    json.dump({'answer': 'Start with the longest rally.', 'evidence_ids': [cited]}, handle)\n"
+            "print(json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message'}}))\n"
+            "print(json.dumps({'type': 'turn.completed'}))\n"
+        )
+        codex.chmod(0o755)
+        with (
+            patch.dict(
+                os.environ, {"VANTAGE_CHAT_PROVIDER": "codex", "OPENAI_API_KEY": "sk-unused"}
+            ),
+            patch("vantage.coach_engines.shutil.which", return_value=str(codex)),
+            patch("vantage.coaching_ai.urlopen", side_effect=AssertionError("No API calls")),
+            patch(
+                "vantage.coach_engines.configuration", return_value={"engines": [], "default": None}
+            ),
+        ):
+            status, config, _ = self.request("GET", "/api/config")
+            self.assertEqual(status, 200)
+            self.assertTrue(config["ai_available"])
+            self.assertEqual(config["ai_provider"], "codex")
+            self.assertNotIn("sk-unused", json.dumps(config))
+            question = {"stats": self.stats, "focus": "review", "message": "Which rally first?"}
+            status, reply, _ = self.request("POST", "/api/chat", {**question, "use_ai": True})
+            _, report, _ = self.request("POST", "/api/report", question)
+        self.assertEqual(status, 200)
+        self.assertEqual(reply["source"], "codex")
+        self.assertEqual(reply["ai_provider"], "codex")
+        self.assertEqual(reply["answer"], "Start with the longest rally.")
+        self.assertEqual(reply["evidence_ids"], [report["insights"][0]["id"]])
+        self.assertNotIn("warning", reply)
 
     def test_library_lists_only_valid_runs_and_serves_known_media(self):
         invalid = self.runs / "incomplete"

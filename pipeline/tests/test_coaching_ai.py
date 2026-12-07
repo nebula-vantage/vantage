@@ -8,9 +8,13 @@ from http.client import IncompleteRead
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
+from vantage.coach_engines import EngineError
 from vantage.coaching_ai import (
+    ANSWER_SCHEMA,
     API_URL,
+    INSTRUCTIONS,
     MAX_RESPONSE_BYTES,
+    PLAN_TIMEOUT_S,
     answer_question,
     configuration,
 )
@@ -124,7 +128,10 @@ class CoachingAITests(unittest.TestCase):
         self.assertEqual(result["evidence_ids"], ["rally-pattern"])
 
     def test_configuration_requires_key_and_explicit_model_and_never_exposes_key(self):
-        self.assertEqual(configuration(), {"ai_available": True, "model": "test-model"})
+        self.assertEqual(
+            configuration(),
+            {"ai_available": True, "ai_provider": "openai-api", "model": "test-model"},
+        )
         for missing in ("OPENAI_API_KEY", "VANTAGE_COACH_MODEL"):
             with self.subTest(missing=missing), patch.dict(os.environ, {missing: ""}):
                 self.assertEqual(configuration(), {"ai_available": False})
@@ -295,6 +302,125 @@ class CoachingAITests(unittest.TestCase):
                 self.assertEqual(result["source"], "openai")
                 self.assertIn(phrase, result["answer"])
                 self.assertEqual(result["evidence_ids"], [])
+
+
+class PlanChatTests(unittest.TestCase):
+    """VANTAGE_CHAT_PROVIDER=codex: the ChatGPT plan through Codex, never the API key beside it."""
+
+    def setUp(self):
+        self.env = patch.dict(
+            os.environ,
+            {
+                "VANTAGE_CHAT_PROVIDER": "codex",
+                "OPENAI_API_KEY": "test-secret-never-return",
+                "VANTAGE_COACH_MODEL": "test-model",
+            },
+            clear=True,
+        )
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        local = patch(
+            "vantage.coaching_ai.local_answer",
+            return_value={
+                "answer": "Local guide.",
+                "source": "local",
+                "evidence_ids": ["rally-pattern"],
+            },
+        )
+        status = patch(
+            "vantage.coaching_ai.CodexPlanEngine.status",
+            return_value={"available": True, "detail": None, "model": None},
+        )
+        run = patch(
+            "vantage.coaching_ai.CodexPlanEngine.run",
+            return_value={"answer": "Review the exchange at 0:20.", "evidence_ids": ["rally-2"]},
+        )
+        network = patch("vantage.coaching_ai.urlopen")
+        for patcher in (local, status, run, network):
+            self.addCleanup(patcher.stop)
+        local.start()
+        status.start()
+        self.plan_run = run.start()
+        self.urlopen = network.start()
+
+    def ask(self, data=None, question="What should I practise?"):
+        return answer_question(report() if data is None else data, question, [], True)
+
+    def test_configuration_names_the_plan_and_needs_no_api_key(self):
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "", "VANTAGE_COACH_MODEL": ""}):
+            self.assertEqual(configuration(), {"ai_available": True, "ai_provider": "codex"})
+        signed_out = {"available": False, "detail": "Codex isn't signed in.", "model": None}
+        with patch("vantage.coaching_ai.CodexPlanEngine.status", return_value=signed_out):
+            self.assertEqual(configuration(), {"ai_available": False, "ai_provider": "codex"})
+        self.assertNotIn("test-secret", json.dumps(configuration()))
+
+    def test_plan_answer_is_grounded_labelled_and_never_calls_the_api(self):
+        data = report()
+        data["input"] = "/private/video.mp4"
+        self.assertEqual(
+            self.ask(data),
+            {
+                "answer": "Review the exchange at 0:20.",
+                "evidence_ids": ["rally-2"],
+                "source": "codex",
+                "ai_provider": "codex",
+            },
+        )
+        self.urlopen.assert_not_called()
+        request = self.plan_run.call_args.args[0]
+        self.assertEqual(request.system, INSTRUCTIONS)
+        self.assertEqual(request.schema, ANSWER_SCHEMA)
+        self.assertEqual((request.purpose, request.timeout_s), ("chat", PLAN_TIMEOUT_S))
+        self.assertEqual(len(request.parts), 1)
+        self.assertEqual(json.loads(request.parts[0])["question"], "What should I practise?")
+        for private in ("/private", "private-session-id", "test-secret"):
+            self.assertNotIn(private, request.parts[0])
+
+    def test_failures_answer_with_the_labelled_guide_and_never_the_api(self):
+        failures: tuple[object, ...] = (
+            EngineError("Codex isn't signed in with a ChatGPT plan."),
+            EngineError("The coach took too long to respond. Try again."),
+            {"answer": "Invented.", "evidence_ids": ["invented-moment"]},
+            {"answer": "", "evidence_ids": []},
+            {"answer": "Extra.", "evidence_ids": [], "model": "x"},
+        )
+        for failure in failures:
+            with self.subTest(failure=failure):
+                if isinstance(failure, Exception):
+                    self.plan_run.side_effect = failure
+                else:
+                    self.plan_run.side_effect = None
+                    self.plan_run.return_value = failure
+                result = self.ask()
+                self.assertEqual(result["source"], "local")
+                self.assertEqual(result["ai_provider"], "codex")
+                self.assertEqual(result["evidence_ids"], ["rally-pattern"])
+                self.assertIn("local session guide", result["warning"])
+                if isinstance(failure, Exception):
+                    self.assertIn(str(failure), result["warning"])
+        self.urlopen.assert_not_called()
+
+    def test_invalid_input_fails_before_codex_and_local_answers_skip_it(self):
+        with self.assertRaises(ValueError):
+            answer_question(report(), "Hidden\x00text", [], True)
+        self.assertEqual(answer_question(report(), "What now?")["source"], "local")
+        self.plan_run.assert_not_called()
+
+    def test_model_and_evidence_caveats_carry_through(self):
+        with patch.dict(os.environ, {"VANTAGE_CHAT_CODEX_MODEL": "gpt-6.2-sol"}):
+            self.assertEqual(self.ask()["model"], "gpt-6.2-sol")
+        data = report()
+        data["quality"]["status"] = "limited_evidence"
+        self.assertIn("tracking is limited", self.ask(data, "Suggest a drill")["answer"])
+
+    def test_unknown_provider_answers_locally_without_any_provider(self):
+        os.environ["VANTAGE_CHAT_PROVIDER"] = "chatgpt"
+        self.assertEqual(configuration(), {"ai_available": False})
+        result = self.ask()
+        self.assertEqual(result["source"], "local")
+        self.assertIn("not configured", result["warning"])
+        self.urlopen.assert_not_called()
+        self.plan_run.assert_not_called()
 
 
 if __name__ == "__main__":

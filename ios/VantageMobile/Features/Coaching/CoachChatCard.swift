@@ -4,7 +4,8 @@ import VantageKit
 
 /// A game's coaching while its screen is open: the focus and the conversation with the coach,
 /// kept across Overview and Coaching as the web keeps them across its tabs, and gone when the
-/// game closes, as the web's chat on reload. The session guide runs locally. A configured simulator demo can also ask OpenAI.
+/// game closes, as the web's chat on reload. The session guide runs locally. A configured simulator demo can also ask
+/// ChatGPT through the Mac.
 @MainActor @Observable
 final class CoachConversation {
     struct Message: Identifiable, Equatable {
@@ -22,19 +23,23 @@ final class CoachConversation {
 
     private(set) var awaitingCoach = false
 
-    func askOpenAI(_ question: String, stats: GameStats, synthetic: Bool, report: CoachingReport,
-                   client: DemoCoachClient) async {
+    /// Asks the Mac's demo coach. Only an answer the Mac made with the ChatGPT plan is shown as
+    /// ChatGPT's; any other reply or failure shows this iPhone's session guide, labelled as such.
+    func askMacCoach(_ question: String, stats: GameStats, synthetic: Bool, report: CoachingReport,
+                     client: DemoCoachClient, configuration: URLSessionConfiguration = .ephemeral) async {
         guard !awaitingCoach, let local = Coach.answer(question, report: report) else { return }
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         awaitingCoach = true
         defer { awaitingCoach = false }
         messages.append(Message(role: .player, text: trimmed))
-        if let reply = try? await client.ask(trimmed, stats: stats, focus: report.focus, synthetic: synthetic),
-           reply.source == "openai" {
-            messages.append(Message(role: .coach, text: reply.answer, evidence: reply.evidenceIds, author: "OpenAI"))
+        if let reply = try? await client.ask(trimmed, stats: stats, focus: report.focus, synthetic: synthetic,
+                                             configuration: configuration),
+           reply.source == DemoCoachClient.planSource {
+            messages.append(Message(role: .coach, text: reply.answer, evidence: reply.evidenceIds,
+                                    author: DemoCoachClient.planAuthor))
         } else {
             messages.append(Message(role: .coach, text: local.answer, evidence: local.evidenceIds,
-                                    author: "Session guide · OpenAI unavailable"))
+                                    author: "Session guide · ChatGPT unavailable"))
         }
     }
 
@@ -51,7 +56,7 @@ final class CoachConversation {
 
 /// Ask your coach, as the web's coach card: suggested questions, the conversation, and a field
 /// for your own question. The offline guide is always available. Debug simulator builds can
-/// also opt into the Mac’s OpenAI coach. Answers link to their supporting insights and moments.
+/// also opt into the Mac’s ChatGPT coach. Answers link to their supporting insights and moments.
 struct CoachChatCard: View {
     let report: CoachingReport
     let conversation: CoachConversation
@@ -60,7 +65,7 @@ struct CoachChatCard: View {
     let reveal: (String) -> Void
 
     private let demoClient = DemoCoachClient.configured
-    @State private var useOpenAI = false
+    @State private var useChatGPT = false
     @State private var question = ""
     @FocusState private var typing: Bool
 
@@ -68,7 +73,7 @@ struct CoachChatCard: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             header
             if demoClient != nil {
-                Toggle("Use OpenAI for this demo", isOn: $useOpenAI)
+                Toggle("Use ChatGPT for this demo", isOn: $useChatGPT)
                     .disabled(conversation.awaitingCoach)
             }
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -117,12 +122,12 @@ struct CoachChatCard: View {
                 }
             }
             if conversation.awaitingCoach {
-                ProgressView("Asking OpenAI…")
+                ProgressView("Asking ChatGPT…")
             }
             composer
                 .disabled(conversation.awaitingCoach)
-            Text(useOpenAI
-                ? "Your Mac sends the question and a summary of the game to OpenAI. Video stays on the device."
+            Text(useChatGPT
+                ? "Your Mac sends the question and a summary of the game to ChatGPT through Codex. Video stays on the device."
                 : "Fixed session guide · no generated AI responses. Your questions stay on this iPhone.")
                 .font(Theme.Fonts.footnote)
                 .foregroundStyle(Theme.Colors.inkSecondary)
@@ -146,7 +151,7 @@ struct CoachChatCard: View {
                     .font(Theme.Fonts.headline)
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
-                StatusNote(useOpenAI ? "OpenAI · demo" : "Session guide · on this iPhone")
+                StatusNote(useChatGPT ? "ChatGPT plan · demo" : "Session guide · on this iPhone")
             }
         }
     }
@@ -199,10 +204,10 @@ struct CoachChatCard: View {
 
     private func ask(_ text: String, suggested: Bool) {
         guard !conversation.awaitingCoach else { return }
-        if useOpenAI, let demoClient {
+        if useChatGPT, let demoClient {
             guard Coach.answer(text, report: report) != nil else { return }
             Task { @MainActor in
-                await conversation.askOpenAI(text, stats: stats, synthetic: synthetic, report: report, client: demoClient)
+                await conversation.askMacCoach(text, stats: stats, synthetic: synthetic, report: report, client: demoClient)
                 reveal(CoachingAnchor.chatEnd)
             }
         } else {
