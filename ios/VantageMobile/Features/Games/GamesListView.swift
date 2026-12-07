@@ -318,7 +318,8 @@ struct GamesListView: View {
             ForEach(store.runs) { run in
                 NavigationLink(value: GameRoute.detail(run)) {
                     GameRow(run: run, stats: store.stats(for: run), thumbnail: store.thumbnailURL(for: run),
-                            video: store.videoURL(for: run))
+                            video: store.videoURL(for: run), courtMarked: store.court(for: run) != nil,
+                            measuring: store.measuring.contains(run.id))
                 }
                 .buttonStyle(.card(padded: false))
                 .contextMenu {
