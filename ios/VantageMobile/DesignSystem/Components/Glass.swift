@@ -69,8 +69,9 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// A small label over video, as the "41% of frames tracked" badge: glass on iOS 26, the dark
-/// scrim before. Always the dark glass, whatever the app's appearance, since the video is dark.
+/// A small label over video, as the "41% of frames tracked" badge: dark glass on iOS 26, the dark
+/// scrim before, whatever the app's appearance. Darker than the controls' glass, so its text stays
+/// legible where the video is bright (a white wall, a sunlit court).
 struct VideoBadge: View {
     let text: String
     var color: Color = Theme.Colors.headingOnDark
@@ -84,7 +85,7 @@ struct VideoBadge: View {
             .minimumScaleFactor(0.7)
             .padding(.horizontal, Theme.Spacing.s + Theme.Spacing.xxs)
             .padding(.vertical, Theme.Spacing.xs + Theme.Spacing.xxs)
-            .glass(in: .capsule, tint: Theme.Colors.videoGlass, fallback: Theme.Colors.scrim)
+            .glass(in: .capsule, tint: Theme.Colors.badgeGlass, fallback: Theme.Colors.scrim)
             .environment(\.colorScheme, .dark)
     }
 }
