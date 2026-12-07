@@ -7,35 +7,73 @@ enum ShareCardStyle: String, CaseIterable {
   case sticker = "Sticker"
 }
 
+/// What the stats image shows. A measured game leads with the Game summary's numbers (rallies, the
+/// longest rally and the ball's projected speed) and the video's length; a clip without match
+/// estimates shows its length and how much of it had the ball tracked.
 struct ShareMetrics {
-  let duration: String
-  let tracked: String
-  let estimates: [(value: String, label: String)]
-
-  init(run: AnalysisRun, stats: GameStats?) {
-    duration = Format.duration(run.durationSeconds)
-    tracked = Format.percent(
-      run.ballTrackedFraction(with: stats).flatMap { (0...1).contains($0) ? $0 : nil })
-    if let stats, stats.quality.status != .insufficientEvidence, stats.quality.observedFrames > 0 {
-      estimates = [
-        (Format.count(stats.rallyCount), "Est. rallies"),
-        (Format.count(stats.shotCount), "Est. net crossings"),
-      ]
-    } else {
-      estimates = []
-    }
+  struct Metric: Equatable {
+    let value: String
+    var unit: String?
+    let label: String
   }
 
-  var summary: String { "clip duration \(duration), ball tracked \(tracked) of frames" }
+  let metrics: [Metric]
+  /// Whether the numbers are match estimates (rallies and the rest), not just the clip's own.
+  let hasEstimates: Bool
+
+  init(run: AnalysisRun, stats: GameStats?) {
+    self.init(duration: run.durationSeconds, tracked: run.ballTrackedFraction(with: stats), stats: stats)
+  }
+
+  init(duration: Double?, tracked: Double?, stats: GameStats?) {
+    let length = Metric(value: Format.duration(duration), label: "Video length")
+    guard let stats, stats.quality.status != .insufficientEvidence, stats.quality.observedFrames > 0 else {
+      hasEstimates = false
+      metrics = [
+        length,
+        Metric(value: Format.percent(tracked.flatMap { (0...1).contains($0) ? $0 : nil }), label: "Frames tracked"),
+      ]
+      return
+    }
+    hasEstimates = true
+    var metrics = [Metric(value: Format.count(stats.rallyCount), label: stats.rallyCount == 1 ? "Rally" : "Rallies")]
+    // A rally the trained model found by sound can have no tracked crossing: no "0 shots" longest rally.
+    if stats.rallyCount > 0, stats.longestRally > 0 {
+      metrics.append(Metric(value: Format.count(stats.longestRally), unit: "shots", label: "Longest rally"))
+    }
+    if let speed = stats.avgBallSpeedKmh {
+      metrics.append(Metric(value: Format.speed(speed), unit: Format.kmh, label: "Projected speed"))
+    }
+    metrics.append(length)
+    self.metrics = metrics
+  }
+
+  /// For VoiceOver: "8 rallies, longest rally 14 shots, projected speed 28 km/h, video length 3:00".
+  var summary: String {
+    metrics.map { metric in
+      let value = [metric.value, metric.unit].compactMap { $0 }.joined(separator: " ")
+      return metric.label == "Rallies" || metric.label == "Rally"
+        ? "\(value) \(metric.label.lowercased())" : "\(metric.label.lowercased()) \(value)"
+    }
+    .joined(separator: ", ")
+  }
 }
 
+/// The stats image: a card, a story or a transparent sticker, drawn in the app's own faces
+/// (Bricolage Grotesque for the title and numbers, IBM Plex for labels) over the brand panel.
 struct StatsShareCard: View {
   let metrics: ShareMetrics
   let style: ShareCardStyle
   private let ink = Color(red: 0.055, green: 0.075, blue: 0.105)
-  private let warm = Color(red: 1, green: 0.52, blue: 0.17)
   private var isStory: Bool { style == .story }
   private var isSticker: Bool { style == .sticker }
+
+  /// The faces `Theme.Fonts` registers, at the fixed pixel sizes an exported image needs.
+  private enum Face {
+    static let display = "BricolageGrotesque-96ptExtraBold_ExtraBold"
+    static let label = "IBMPlexSans-SemiBold"
+    static let mono = "IBMPlexMono-Medium"
+  }
 
   var body: some View {
     ZStack(alignment: .bottomTrailing) {
@@ -52,33 +90,34 @@ struct StatsShareCard: View {
         brand
         if isStory { Spacer() } else { Spacer(minLength: 16) }
         Text("Pickleball recap")
-          .font(.system(size: isStory ? 35 : 46, weight: .bold, design: .rounded))
-          .tracking(-1.5)
-          .padding(.bottom, 16)
+          .font(.custom(Face.display, fixedSize: isStory ? 38 : 44))
+          .tracking(-1.4)
+          .lineLimit(1)
+          .minimumScaleFactor(0.7)
+          .padding(.bottom, isStory ? 22 : 16)
         if isStory {
-          VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 18) {
-              durationMetric
-              trackedMetric
+          let rows = stride(from: 0, to: metrics.metrics.count, by: 2).map {
+            Array(metrics.metrics[$0..<min($0 + 2, metrics.metrics.count)])
+          }
+          VStack(alignment: .leading, spacing: 22) {
+            ForEach(rows.indices, id: \.self) { row in
+              HStack(alignment: .top, spacing: 18) {
+                ForEach(rows[row].indices, id: \.self) { index in metric(rows[row][index]) }
+                if rows[row].count == 1 { Color.clear.frame(maxWidth: .infinity) }
+              }
             }
-            estimates
           }
         } else {
           HStack(alignment: .top, spacing: 15) {
-            durationMetric
-            trackedMetric
-            estimateMetrics
+            ForEach(metrics.metrics.indices, id: \.self) { index in metric(metrics.metrics[index]) }
           }
         }
         Spacer(minLength: 16)
-        Text(
-          metrics.estimates.isEmpty
-            ? "CLIP SUMMARY  /  MATCH ESTIMATES UNAVAILABLE"
-            : "TRACKING-BASED ESTIMATES  /  NOT AN OFFICIAL SCORE"
-        )
-        .font(.system(size: isStory ? 9 : 11, weight: .semibold, design: .monospaced))
-        .tracking(0.8)
-        .foregroundStyle(isSticker ? Color.white : Color.white.opacity(0.7))
+        Text(metrics.hasEstimates ? "TRACKING-BASED ESTIMATES  /  NOT AN OFFICIAL SCORE"
+                                  : "CLIP SUMMARY  /  MATCH ESTIMATES UNAVAILABLE")
+          .font(.custom(Face.mono, fixedSize: isStory ? 9 : 11))
+          .tracking(0.8)
+          .foregroundStyle(isSticker ? Color.white : Color.white.opacity(0.7))
       }
       .padding(isStory ? 26 : 28)
       .foregroundStyle(.white)
@@ -93,36 +132,42 @@ struct StatsShareCard: View {
       Wordmark(onDark: true)
       Spacer()
       Text("MATCH REVIEW")
-        .font(.system(size: isStory ? 9 : 11, weight: .bold, design: .monospaced))
-        .tracking(1.3).foregroundStyle(warm)
+        .font(.custom(Face.mono, fixedSize: isStory ? 9 : 11))
+        .tracking(1.3).foregroundStyle(Theme.Colors.accent)
     }
   }
 
-  private var durationMetric: some View { metric(metrics.duration, "Clip duration") }
-  private var trackedMetric: some View { metric(metrics.tracked, "Frames tracked") }
-
-  @ViewBuilder private var estimates: some View {
-    if !metrics.estimates.isEmpty {
-      HStack(alignment: .top, spacing: 18) { estimateMetrics }
-    }
-  }
-
-  private var estimateMetrics: some View {
-    ForEach(metrics.estimates.indices, id: \.self) { index in
-      let stat = metrics.estimates[index]
-      metric(stat.value, stat.label)
-    }
-  }
-
-  private func metric(_ value: String, _ label: String) -> some View {
+  private func metric(_ metric: ShareMetrics.Metric) -> some View {
     VStack(alignment: .leading, spacing: 6) {
-      Capsule().fill(warm).frame(width: 16, height: 2)
-      Text(value).font(.system(size: isStory ? 36 : 33, weight: .bold, design: .rounded))
-        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.55)
-      Text(label).font(.system(size: 12, weight: .semibold))
+      Capsule().fill(Theme.Colors.accent).frame(width: 16, height: 2)
+      HStack(alignment: .firstTextBaseline, spacing: 4) {
+        Text(metric.value)
+          .font(.custom(Face.display, fixedSize: isStory ? 40 : 34))
+          .monospacedDigit()
+        if let unit = metric.unit {
+          Text(unit)
+            .font(.custom(Face.label, fixedSize: isStory ? 13 : 12))
+            .foregroundStyle(isSticker ? Color.white : Color.white.opacity(0.73))
+        }
+      }
+      .lineLimit(1).minimumScaleFactor(0.55)
+      Text(metric.label)
+        .font(.custom(Face.label, fixedSize: 12))
         .foregroundStyle(isSticker ? Color.white : Color.white.opacity(0.73))
         .lineLimit(1).minimumScaleFactor(0.72)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }
+}
+
+#Preview("Card") {
+  StatsShareCard(metrics: ShareMetrics(duration: 180, tracked: 0.66, stats: .sample), style: .card)
+}
+
+#Preview("Story") {
+  StatsShareCard(metrics: ShareMetrics(duration: 180, tracked: 0.66, stats: .sample), style: .story)
+}
+
+#Preview("Clip only") {
+  StatsShareCard(metrics: ShareMetrics(duration: 10, tracked: 0.59, stats: nil), style: .card)
 }

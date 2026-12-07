@@ -16,6 +16,8 @@ struct GuestAccountView: View {
                 }
                 if UsageReporter.shared.isConfigured {
                     Toggle("Share anonymous usage", isOn: $shareUsage)
+                        // The app's ink tint is near white in dark, where an on switch would vanish.
+                        .tint(Theme.Colors.accent)
                         .onChange(of: shareUsage) { _, enabled in UsageReporter.shared.isEnabled = enabled }
                 }
             }

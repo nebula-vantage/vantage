@@ -80,49 +80,61 @@ struct GameShareView: View {
 
   private var videoControls: some View {
     VStack(alignment: .leading, spacing: 14) {
-      Label("Annotated video", systemImage: "film").font(.title2.bold())
-      Text(
-        "Make an MP4 with tracking overlays wherever the app found detections. Exporting does not change the original."
-      )
-      .foregroundStyle(.secondary)
-      Group {
+      VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        Text("Annotated video")
+          .font(Theme.Fonts.title)
+          .foregroundStyle(Theme.Colors.ink)
+          .accessibilityAddTraits(.isHeader)
+        Text(
+          "Make an MP4 with tracking overlays wherever the app found detections. Exporting does not change the original."
+        )
+        .font(Theme.Fonts.callout)
+        .foregroundStyle(Theme.Colors.inkSecondary)
+      }
+      VStack(alignment: .leading, spacing: Theme.Spacing.m) {
         Toggle("Ball and trail", isOn: $options.ball)
         Toggle("Players", isOn: $options.players)
         Toggle("Paddles", isOn: $options.paddles)
         Toggle("Include original sound", isOn: $options.includesAudio)
+        Text(
+          "Yellow shows observed ball positions. Dashed orange marks estimated positions across short gaps."
+        )
+        .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
       }
+      .font(Theme.Fonts.body)
+      .foregroundStyle(Theme.Colors.ink)
+      // The app's ink tint is near white in dark, where an on switch would vanish behind its knob.
+      .tint(Theme.Colors.accent)
       .disabled(work != nil)
-      Text(
-        "Yellow shows observed ball positions. Dashed orange marks estimated positions across short gaps."
-      )
-      .font(.footnote).foregroundStyle(.secondary)
+      .card()
       if let movie {
         ShareLink(item: movie) {
           Label("Share annotated video", systemImage: "square.and.arrow.up")
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.primary)
       } else if let work {
         ProgressView(value: progress) {
-          Text("Preparing video…")
+          Text("Preparing video…").font(Theme.Fonts.headline).foregroundStyle(Theme.Colors.ink)
         } currentValueLabel: {
-          Text(Format.percent(progress)).monospacedDigit()
+          Text(Format.percent(progress)).font(Theme.Fonts.footnote).monospacedDigit()
         }
+        .tint(Theme.Colors.accent)
         Text("Keep Vantage open while the video exports. Long clips can take a while.")
-          .font(.footnote).foregroundStyle(.secondary)
+          .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
         Button("Cancel export", role: .cancel) { work.cancel() }
-          .buttonStyle(.bordered)
+          .buttonStyle(.secondary)
       } else {
         Button("Prepare annotated video", systemImage: "film.stack") { exportVideo() }
-          .buttonStyle(.borderedProminent)
+          .buttonStyle(.primary)
           .disabled(!options.hasOverlays)
       }
       if work == nil, FileManager.default.fileExists(atPath: video.path) {
         ShareLink(item: video) { Label("Share original video", systemImage: "square.and.arrow.up") }
-          .buttonStyle(.bordered)
+          .buttonStyle(.secondary)
         Text(
           "The original includes any sound recorded with it. Only share footage with the permission of the people in it."
         )
-        .font(.footnote).foregroundStyle(.secondary)
+        .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
@@ -144,8 +156,8 @@ struct GameShareView: View {
           .accessibilityLabel(
             "Preview of \(style.rawValue.lowercased()) with \(shareMetrics.summary)")
         ShareLink(item: artwork.file) { Label("Share image", systemImage: "square.and.arrow.up") }
-          .buttonStyle(.borderedProminent)
-        HStack {
+          .buttonStyle(.primary)
+        HStack(spacing: Theme.Spacing.s) {
           Button("Save image", systemImage: "arrow.down.to.line") { save(artwork) }
             .disabled(savingImage)
           Button("Copy image", systemImage: "document.on.document") {
@@ -153,19 +165,23 @@ struct GameShareView: View {
             message = "Image copied."
           }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.secondary)
       } else {
         ProgressView("Preparing image…")
+          .font(Theme.Fonts.callout)
+          .foregroundStyle(Theme.Colors.inkSecondary)
       }
       if let message {
-        Text(message).font(.callout).foregroundStyle(.secondary)
+        StatusNote(message)
       }
       Text(
-        shareMetrics.estimates.isEmpty
-          ? "This clip has no supported match estimates yet. The image shows duration and tracking instead."
-          : "The card labels rally counts and net crossings as estimates. It does not include your clip name, account or a photo."
+        shareMetrics.hasEstimates
+          ? "The card marks its numbers as estimates from tracking, not an official score. "
+            + "It doesn't include the game's name, your account or a photo."
+          : "This clip has no match estimates yet: mark the court to measure them. "
+            + "The image shows its length and tracking instead."
       )
-      .font(.footnote).foregroundStyle(.secondary)
+      .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
     }
   }
 
