@@ -18,7 +18,8 @@ enum OnboardingStep: Int, CaseIterable {
     var detail: String {
         switch self {
         case .review:
-            "Open a pickleball video to see where the ball landed and how your position changed during a point."
+            "Watch each rally again in 3D, see where the ball landed and where you stood, and get a practice plan for your "
+                + "next session."
         case .filming:
             "Mount your phone behind the baseline at chest height or higher. Film in landscape and keep all four outer corners in view."
         case .privacy:
