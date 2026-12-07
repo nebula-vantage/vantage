@@ -38,6 +38,11 @@ struct GameDetailView: View {
     /// doesn't mean scrolling back up past the video.
     @State private var sectionSwitchBottom: CGFloat = 0
     @State private var sectionSwitchAway = false
+    /// As Safari's toolbar: the floating switch steps aside while you scroll down to read (so it
+    /// doesn't cover what you're reading, such as a landing spot's details) and comes back when you
+    /// scroll up, which is when you'd switch, or reach the end.
+    @State private var readingDown = false
+    @State private var scrollDirection = ScrollDirection(offset: 0, down: false)
     /// The coaching focus and conversation, kept while switching between Overview and Coaching.
     @State private var conversation = CoachConversation()
 
@@ -94,6 +99,14 @@ struct GameDetailView: View {
             } action: { _, hidden in
                 withAnimation(.easeOut(duration: 0.2)) { titleInToolbar = hidden }
             }
+            .onScrollGeometryChange(for: ScrollPosition.self) { geometry in
+                ScrollPosition(offset: geometry.contentOffset.y,
+                               atEnd: geometry.contentOffset.y + geometry.containerSize.height
+                                   >= geometry.contentSize.height + geometry.contentInsets.bottom - 8)
+            } action: { old, new in
+                let reading = scrollDirection.update(from: old.offset, to: new.offset) && !new.atEnd
+                if reading != readingDown { withAnimation(.snappy(duration: 0.25)) { readingDown = reading } }
+            }
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 sectionSwitchBottom > 0 && geometry.contentOffset.y + geometry.contentInsets.top > sectionSwitchBottom
             } action: { _, away in
@@ -101,11 +114,17 @@ struct GameDetailView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if sectionSwitchAway, run != nil || stats != nil {
+                    // Stepping aside fades it rather than removing it, so the scroll's bottom inset
+                    // doesn't change under the reader (which would move the end of the page).
                     FloatingSectionSwitch(selection: section) { picked in
                         section = picked
                         // Back to the top of the section just chosen, its own switch in view.
                         withAnimation { scroller.scrollTo(Self.sectionID, anchor: .top) }
                     }
+                    .opacity(readingDown ? 0 : 1)
+                    .offset(y: readingDown ? Theme.Spacing.xl : 0)
+                    .allowsHitTesting(!readingDown)
+                    .accessibilityHidden(readingDown)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -324,6 +343,37 @@ struct GameDetailView: View {
 
 /// The game screen's two views, as the web's Overview and Coaching tabs (the web's 3D replay tab is
 /// the replay card above them on iPhone).
+/// Where a game's scroll is, for the floating switch: how far down, and whether it's at the end.
+private struct ScrollPosition: Equatable {
+    var offset: CGFloat
+    var atEnd: Bool
+}
+
+/// Which way a scroll is going, decided once it has gone `threshold` points the same way, so a
+/// jitter or a bounce doesn't flip it.
+struct ScrollDirection {
+    /// Where the current movement started.
+    var anchor: CGFloat
+    var down: Bool
+    static let threshold: CGFloat = 24
+
+    init(offset: CGFloat, down: Bool) {
+        anchor = offset
+        self.down = down
+    }
+
+    /// Moves from `old` to `new` and returns whether the scroll is heading down.
+    mutating func update(from old: CGFloat, to new: CGFloat) -> Bool {
+        // Turning around starts measuring again from where it turned.
+        if old != anchor, (new > old) != (old > anchor) { anchor = old }
+        if abs(new - anchor) >= Self.threshold {
+            down = new > anchor
+            anchor = new
+        }
+        return down
+    }
+}
+
 /// The Overview · Coaching switch's compact copy, floating in glass at the bottom of a game once
 /// the switch itself has scrolled away: the chosen section in ink, as the app's primary button.
 private struct FloatingSectionSwitch: View {
