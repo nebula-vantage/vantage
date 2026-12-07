@@ -163,6 +163,7 @@ final class RunStore {
     /// `positions.json`.
     func measure(_ id: UUID) async {
         guard let court = courtByRun[id] ?? Self.loadCourt(in: folder(for: id)) else { return }
+        guard let run = runs.first(where: { $0.id == id }) else { return }
         guard !measuring.contains(id) else {
             measureAgain.insert(id)
             return
@@ -174,7 +175,10 @@ final class RunStore {
             if measureAgain.remove(id) != nil { Task { await measure(id) } }
         }
         let folder = folder(for: id)
-        let writer = Task.detached(priority: .userInitiated) { try Self.writeStats(in: folder, court: court) }
+        let video = videoURL(for: run)
+        let writer = Task.detached(priority: .userInitiated) {
+            try await Self.writeStats(in: folder, court: court, video: video)
+        }
         statsWriters[id] = writer
         defer { statsWriters[id] = nil }
         do {
@@ -193,13 +197,19 @@ final class RunStore {
     }
 
     /// Computes a game's stats and where its players stood on this iPhone, from its detections and
-    /// court, and saves them. Synchronous; call off the main actor. Run in a task that's cancelled
-    /// (an import cancelled while its game is measured), it stops between its steps, writing nothing.
+    /// court, and saves them. Call off the main actor. Cancellation stops before writing the results.
     @discardableResult
-    nonisolated static func writeStats(in folder: URL, court: CourtCalibration) throws -> (GameStats, CourtPositions) {
+    nonisolated static func writeStats(in folder: URL, court: CourtCalibration,
+                                       video: URL) async throws -> (GameStats, CourtPositions) {
         let frames = try DetectionTimeline.load(folder.appending(path: AnalysisRun.detectionsFileName))
         try Task.checkCancellation()
-        let stats = try GameStats.compute(frames: frames, calibration: court)
+        let stats: GameStats
+        if let model = Bundle.main.url(forResource: "trained-rally-model", withExtension: "json"),
+           let data = try? Data(contentsOf: model) {
+            stats = try await GameStats.compute(frames: frames, calibration: court, video: video, rallyModel: data)
+        } else {
+            stats = try GameStats.compute(frames: frames, calibration: court)
+        }
         let homography = try CourtHomography(calibration: court)
         let positions = CourtPositions.measure(frames: frames) { homography.project($0) }
         try Task.checkCancellation()

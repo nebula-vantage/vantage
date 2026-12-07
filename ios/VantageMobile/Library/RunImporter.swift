@@ -202,7 +202,7 @@ final class RunImporter {
         // main actor, and cancelled with the import, which then stops waiting for it.
         if let court = RunStore.loadCourt(in: folder) {
             let measuring = Task.detached(priority: .userInitiated) {
-                try RunStore.writeStats(in: folder, court: court)
+                try await RunStore.writeStats(in: folder, court: court, video: video)
             }
             _ = try? await withTaskCancellationHandler { try await measuring.value } onCancel: { measuring.cancel() }
         }

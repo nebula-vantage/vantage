@@ -16,6 +16,65 @@ extension GameStats {
     /// different size than the analyzed video.
     public static func compute(frames: [FrameDetections], calibration: CourtCalibration,
                                config: StatsConfig = StatsConfig()) throws -> GameStats {
+        let (width, height, homography) = try statsGeometry(frames, calibration, config)
+        let records = StatsEngine.records(frames: frames, homography: homography, config: config)
+        let samples = BallPhysics.trajectory(records: records, homography: homography, width: width, height: height,
+                                             config: config)
+        let bounces = BallPhysics.bounces(records: records, samples: samples, homography: homography, width: width,
+                                          height: height, config: config)
+        return StatsEngine.aggregate(records: records, samples: samples, bounces: bounces,
+                                     fps: StatsEngine.estimatedFPS(frames), width: Int(width), height: Int(height),
+                                     config: config)
+    }
+
+    /// Use the frozen trained rally model after recording. Keep the net-crossing detector when
+    /// no model or usable audio is available; leave every other measurement unchanged.
+    public static func compute(frames: [FrameDetections], calibration: CourtCalibration, video: URL,
+                               rallyModel: Data, config: StatsConfig = StatsConfig()) async throws -> GameStats {
+        let (width, height, homography) = try statsGeometry(frames, calibration, config)
+        let fps = StatsEngine.estimatedFPS(frames)
+        let duration = Double(frames.count) / fps
+        let records = StatsEngine.records(frames: frames, homography: homography, config: config)
+        let samples = BallPhysics.trajectory(records: records, homography: homography, width: width, height: height,
+                                             config: config)
+        let bounces = BallPhysics.bounces(records: records, samples: samples, homography: homography, width: width,
+                                          height: height, config: config)
+        var trainedRallies: [RallySpan]?
+        if duration.isFinite, duration > 0, duration <= 24 * 60 * 60,
+           let model = try? TrainedRallyModel(data: rallyModel),
+           let audio = try await TrainedRallyAudio.columns(url: video, cellCount: Int(ceil(duration / 0.1))) {
+            let n = Int(ceil(duration / 0.1))
+            let crossings = StatsEngine.crossingEvents(samples, config: config)
+            let video = try TrainedRallyVideo.columns(
+                records: records, samples: samples, speeds: StatsEngine.speedSeries(samples, config: config).speeds,
+                crossings: crossings, homography: homography, config: config, fps: fps, cells: n)
+            let columns = model.featureNames.compactMap { audio[$0] ?? video[$0] }
+            if columns.count == model.featureNames.count, columns.allSatisfy({ $0.count == n }) {
+                let rows = (0..<n).map { i in columns.map { Float($0[i]) } }
+                let probabilities = try model.probabilities(rows: rows)
+                let intervals = TrainedRallyModel.intervals(probabilities: probabilities, duration: duration)
+                var crossingIndex = 0
+                trainedRallies = intervals.enumerated().map { i, interval in
+                    while crossingIndex < crossings.count && crossings[crossingIndex].timeS < interval.lowerBound {
+                        crossingIndex += 1
+                    }
+                    var times: [Double] = []
+                    while crossingIndex < crossings.count && interval.contains(crossings[crossingIndex].timeS) {
+                        times.append(crossings[crossingIndex].timeS)
+                        crossingIndex += 1
+                    }
+                    return RallySpan(id: i + 1, startS: interval.lowerBound, endS: interval.upperBound,
+                                     crossingTimesS: times)
+                }
+            }
+        }
+        try Task.checkCancellation()
+        return StatsEngine.aggregate(records: records, samples: samples, bounces: bounces, fps: fps,
+                                     width: Int(width), height: Int(height), config: config, trainedRallies: trainedRallies)
+    }
+
+    private static func statsGeometry(_ frames: [FrameDetections], _ calibration: CourtCalibration,
+                                      _ config: StatsConfig) throws -> (Double, Double, CourtHomography) {
         guard let first = frames.first else { throw AnalysisError.message("The analysis has no frames.") }
         let width = first.width, height = first.height
         guard frames.allSatisfy({ $0.width == width && $0.height == height }) else {
@@ -26,15 +85,7 @@ extension GameStats {
                 "The court corners were marked on a \(calibration.width)×\(calibration.height) frame, "
                     + "but the video is \(Int(width))×\(Int(height)). Mark the corners again.")
         }
-        let homography = try CourtHomography(calibration: calibration, config: config)
-        let records = StatsEngine.records(frames: frames, homography: homography, config: config)
-        let samples = BallPhysics.trajectory(records: records, homography: homography, width: width, height: height,
-                                             config: config)
-        let bounces = BallPhysics.bounces(records: records, samples: samples, homography: homography, width: width,
-                                          height: height, config: config)
-        return StatsEngine.aggregate(records: records, samples: samples, bounces: bounces,
-                                     fps: StatsEngine.estimatedFPS(frames), width: Int(width), height: Int(height),
-                                     config: config)
+        return (width, height, try CourtHomography(calibration: calibration, config: config))
     }
 }
 
@@ -238,11 +289,11 @@ enum StatsEngine {
 
     /// `aggregate`: the stats.json numbers, with the desktop's quality status and warnings.
     static func aggregate(records: [FrameRecord], samples: [TrajectorySample?], bounces: [Bounce], fps: Double,
-                          width: Int, height: Int, config: StatsConfig) -> GameStats {
+                          width: Int, height: Int, config: StatsConfig, trainedRallies: [RallySpan]? = nil) -> GameStats {
         let (speeds, durations) = speedSeries(samples, config: config)
         let crossings = crossingEvents(samples, config: config)
-        let rallies = segmentRallies(records: records, samples: samples, crossings: crossings, speeds: speeds,
-                                     config: config)
+        let rallies = trainedRallies ?? segmentRallies(records: records, samples: samples, crossings: crossings,
+                                                      speeds: speeds, config: config)
         func count(_ source: TrajectorySample.Source) -> Int { samples.filter { $0?.source == source }.count }
         let observed = count(.observed), interpolated = count(.interpolated), coasted = count(.coasted)
         let duration = pythonSum(durations)
@@ -253,13 +304,20 @@ enum StatsEngine {
         let coverage = records.isEmpty ? 0 : Double(observed) / frameCount
         let status: Quality.Status = observed == 0 ? .insufficientEvidence
             : coverage < config.lowCoverageFraction ? .limitedEvidence : .heuristic
+        var frame = 0
         let details = rallies.map { rally in
-            let supported = zip(records, samples).filter { rally.startS <= $0.0.time && $0.0.time <= rally.endS }
-            let rallyCoverage = Double(supported.filter { $0.1?.source == .observed }.count) / Double(supported.count)
+            while frame < records.count && records[frame].time < rally.startS { frame += 1 }
+            let start = frame
+            var observed = 0
+            while frame < records.count && records[frame].time <= rally.endS {
+                if samples[frame]?.source == .observed { observed += 1 }
+                frame += 1
+            }
+            let rallyCoverage = Double(observed) / Double(max(1, frame - start))
             return Rally(id: rally.id, startS: rally.startS, endS: rally.endS, crossingTimesS: rally.crossingTimesS,
                          shots: rally.crossingTimesS.count, durationS: rally.endS - rally.startS,
                          ballObservationCoverage: rallyCoverage,
-                         qualityFlags: ["heuristic_rally"]
+                         qualityFlags: [trainedRallies == nil ? "heuristic_rally" : "trained_rally"]
                             + (rallyCoverage < config.lowCoverageFraction ? ["low_ball_coverage"] : []))
         }
         // The phone runs the trained pickleball model, so no COCO caveat (stats.py's
@@ -267,7 +325,9 @@ enum StatsEngine {
         var warnings = [
             "Speed is a court-plane projection, not true airborne ball speed.",
             "Bounce calls and net-crossing shot counts are heuristic estimates.",
-            "Rallies are grouped by ball inactivity/loss, not official scoring rules.",
+            trainedRallies == nil
+                ? "Rallies are grouped by ball inactivity/loss, not official scoring rules."
+                : "Rallies are estimated after recording from sound and on-court detections, not official scoring rules.",
             "Ball track IDs change after prolonged loss.",
         ]
         if coverage < config.lowCoverageFraction {
