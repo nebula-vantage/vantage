@@ -100,9 +100,8 @@ struct CourtMarkingView: View {
                     onSkip?()
                     dismiss()
                 }
-                    .frame(minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 44)
                 Spacer()
-                Text("PAUSED").font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
             }
         }
         .frame(height: 44)
