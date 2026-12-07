@@ -342,7 +342,7 @@ private final class CaptureWorker: NSObject, AVCaptureFileOutputRecordingDelegat
                 return
             }
             do {
-                let folder = URL.documentsDirectory.appending(path: "Recordings", directoryHint: .isDirectory)
+                let folder = VantageRecording.folder
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let now = Date()
                 let url = folder.appending(path: VantageRecording.fileName(startedAt: now))

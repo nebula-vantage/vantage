@@ -284,6 +284,9 @@ final class RunImporter {
             defer { finishJob() }
             do {
                 try await analyze(document, video: video, folder: folder, model: model)
+                // A take recorded in Vantage waits in Recordings until its game is saved (`start` removes it
+                // then); one finished through Resume stayed there for good, a second full copy in Files.
+                VantageRecording.removeOriginal(named: document.sourceName)
             } catch is CancellationError {
                 if pauseRequested { keepUnfinished(document, paused: true, message: "Analysis paused. Your video was kept.") }
                 else { store.discard(document.id) }
