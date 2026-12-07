@@ -839,6 +839,40 @@ def _keyframed(keys, times):
     return out
 
 
+# Every generated shot passes at least this far above the net's top.
+DEMO_NET_CLEARANCE_M = 0.15
+
+
+def _net_top(x: float, config: dict) -> float:
+    """Height of the net's top at `x`: the posts stand a foot outside the sidelines and the net
+    sags from them to the centre (as replay.js draws it)."""
+    court, cfg = config["court"], config["replay"]
+    half = court["width_m"] / 2 + 0.3048
+    f = (x - court["width_m"] / 2) / half
+    return (
+        cfg["net_center_height_m"] + (cfg["net_post_height_m"] - cfg["net_center_height_m"]) * f * f
+    )
+
+
+def _clearing_height(contact, landing, span: float, config: dict) -> float:
+    """The contact height at which a generated shot clears the net by DEMO_NET_CLEARANCE_M.
+
+    The flight between fixed ends over a fixed time is ballistic: where it crosses the net, its
+    height is the contact's and the landing's weighted by how far along it is, plus gravity's
+    lift above that straight line. So the contact is raised just enough, never lowered.
+    """
+    net = config["court"]["length_m"] / 2
+    across = landing[1] - contact[1]
+    share = (net - contact[1]) / across if across else -1.0  # Of the flight, at the net.
+    if not 0 < share < 1:
+        return float(contact[2])
+    tau = share * span
+    x = contact[0] + (landing[0] - contact[0]) * share
+    lift = config["replay"]["gravity_m_s2"] * tau * (span - tau) / 2
+    need = (_net_top(x, config) + DEMO_NET_CLEARANCE_M - landing[2] * share - lift) / (1 - share)
+    return max(float(contact[2]), float(need))
+
+
 def demo_replay(stats: dict, config: dict = CONFIG) -> dict:
     """A deterministic, clearly synthetic replay that follows the sample game's rallies."""
     court, cfg = config["court"], config["replay"]
@@ -890,6 +924,8 @@ def demo_replay(stats: dict, config: dict = CONFIG) -> dict:
             if (landing[1] > net) == far:
                 # A recorded call on the hitter's own half: mirror it onto the receivers'.
                 landing[1] = 2 * net - landing[1]
+            # A low contact can't always reach a deep landing over the net in the time given.
+            contact[2] = _clearing_height(contact, landing, bounce_time - hit_time, config)
             pieces.append(_ballistic(hit_time, bounce_time, contact, landing, "synthetic", gravity))
             events.append({"type": "net_crossing", "time_s": crossing})
             inside = 0 <= landing[0] <= width and 0 <= landing[1] <= length

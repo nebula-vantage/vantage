@@ -50,3 +50,10 @@ in the empty library, a game summary ahead of the detail cards with clip stats f
 Share as its own button on a game. It ran SwiftLint and type-checked the app on a Mac without
 Xcode, then relied on CI for the build, the simulator tests and the light and dark screenshots
 in the pull request. The privacy behaviour and the analysis are unchanged.
+
+Claude Code (Opus 5.5) built the iPhone 3D replay. It ported the desktop's replay
+reconstruction and the sample game's generated play to VantageKit, with parity tests
+against the Python output for the sample game and three clips analyzed on a phone, drew
+the replay in SceneKit, and made every generated sample shot clear the net (one passed
+through it). Simulator checks covered light and dark mode, the sample game and an
+analyzed game. The replay hasn't been checked on a physical iPhone.

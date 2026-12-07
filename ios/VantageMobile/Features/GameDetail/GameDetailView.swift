@@ -1,7 +1,8 @@
 import SwiftUI
 import VantageKit
 
-/// One analyzed game: the video with overlays, then Overview or Coaching, as the web's tabs.
+/// One analyzed game: the video with overlays, the 3D replay's card once the court is marked, then
+/// Overview or Coaching, as the web's tabs.
 /// Overview shows what it measured, summary first (`stats.json`), where the ball landed, where
 /// players stood, its rallies, and, folded away, the clip's own numbers and what the estimates
 /// can't say. Until the court is marked, Overview starts with the next step (Mark the court),
@@ -48,6 +49,10 @@ struct GameDetailView: View {
                             .id(Self.videoID)
                     } else {
                         SampleVideoCard(stats: stats)
+                    }
+                    // The 3D replay needs the court the stats were measured on.
+                    if stats != nil, run.map({ store.court(for: $0) != nil && !store.measuring.contains($0.id) }) ?? true {
+                        ReplayCard(run: run)
                     }
                     if run != nil || stats != nil {
                         SegmentedControl(title: "Game", options: GameSection.allCases, selection: $section) { $0.title }
@@ -287,8 +292,8 @@ struct GameDetailView: View {
     }
 }
 
-/// The game screen's two views, as the web's Overview and Coaching tabs (the web's 3D replay isn't
-/// on iPhone).
+/// The game screen's two views, as the web's Overview and Coaching tabs (the web's 3D replay tab is
+/// the replay card above them on iPhone).
 enum GameSection: CaseIterable {
     case overview, coaching
 
