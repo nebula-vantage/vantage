@@ -520,13 +520,23 @@ same-origin checks, bounded uploads, and an allowlist of files. Uploads and prep
 under the selected runs directory's `.uploads/` folder; completed analyses have
 their own run folders. It is not a multi-user hosted deployment. Do not expose
 it publicly through a proxy. A hosted/mobile rollout needs hosted accounts,
-per-user storage, quotas, and a deployed API; the sign-in screens stay the same. Mobile can reuse the report contract
-and drill/evidence rules; it must keep provider credentials on that server. The AI
-video coach's CLI engines rely on sign-ins on this computer, so a hosted version would
-use the API engine instead. No Swift code or detector changes are included in this release.
+per-user storage, quotas, and a deployed API; the sign-in screens stay the same. A hosted
+version must keep provider credentials on that server. The AI video coach's CLI engines rely
+on sign-ins on this computer, so a hosted version would use the API engine instead.
+
+The iPhone app runs this local coach on the device: VantageKit's `Coach`
+(`ios/VantageKit/Sources/VantageKit/Coaching.swift` and `CoachAnswers.swift`) ports
+`build_report`, `_practice_plan` and `local_answer`, reading the phone's own `stats.json`. Its Coaching screen
+is described in [the shared spec](../docs/app-experience.md#coaching). The report contract is
+the same apart from `session_id` and `schema_version`, which it doesn't write.
+`tools/coreml/make_coaching_fixtures.py` records this module's reports and answers for the
+sample game, two measured games and variants that reach its other branches;
+`CoachingParityTests` requires the Swift coach to match them word for word, and
+`tools/coreml/test_make_coaching_fixtures.py` fails until the fixture is regenerated after a
+change here. The iPhone has no AI video coach: it sends nothing off the device.
 
 Deferred scope: player identity association, shot classification, verified event
-labels, cross-session progress, real-time instruction, and native mobile UI.
+labels, cross-session progress, and real-time instruction.
 Those features require additional evidence or infrastructure before credible
 personal performance claims can be made.
 

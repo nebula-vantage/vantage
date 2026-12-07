@@ -87,43 +87,18 @@ struct LandingSpotsCard: View {
         }
     }
 
-    /// The filters as glass chips (iOS 26), the chosen one tinted ink, as the web's pressed filter.
+    /// The filters as glass chips, each with its count; a filter without marks isn't offered.
     private var filters: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            GlassGroup(spacing: Theme.Spacing.s) {
-                HStack(spacing: Theme.Spacing.s) {
-                    ForEach(Filter.allCases, id: \.self) { option in
-                        let count = bounces.filter(option.includes).count
-                        if option == .all || count > 0 {
-                            let chosen = filter == option
-                            Button {
-                                withAnimation(.snappy) { filter = option }
-                            } label: {
-                                HStack(spacing: Theme.Spacing.xs) {
-                                    Text(option.title).font(Theme.Fonts.fieldLabel)
-                                    Text("\(count)").font(Theme.Fonts.label).monospacedDigit().opacity(0.75)
-                                }
-                                .padding(.horizontal, Theme.Spacing.m)
-                                .frame(minHeight: Theme.Size.chip)
-                                .foregroundStyle(chosen ? Theme.Colors.background : Theme.Colors.ink)
-                                .contentShape(.capsule)
-                            }
-                            .buttonStyle(.plain)
-                            .glass(in: .capsule, tint: chosen ? Theme.Colors.ink : nil, interactive: true,
-                                   fallback: chosen ? Theme.Colors.ink : Theme.Colors.background,
-                                   fallbackStroke: chosen ? nil : Theme.Colors.hairline)
-                            .accessibilityLabel("\(option.title), \(count)")
-                            .accessibilityAddTraits(chosen ? .isSelected : [])
-                        }
+        ChipRow {
+            ForEach(Filter.allCases, id: \.self) { option in
+                let count = bounces.filter(option.includes).count
+                if option == .all || count > 0 {
+                    ChoiceChip(title: option.title, detail: "\(count)", chosen: filter == option) {
+                        withAnimation(.snappy) { filter = option }
                     }
                 }
-                // Room for the glass's rim and shadow, which the scroll view would otherwise clip;
-                // the scroll view gives the sides back so the chips line up with the card's text.
-                .padding(.vertical, Theme.Spacing.xs)
-                .padding(.horizontal, Theme.Spacing.xs)
             }
         }
-        .padding(.horizontal, -Theme.Spacing.xs)
     }
 
     private var court: some View {
