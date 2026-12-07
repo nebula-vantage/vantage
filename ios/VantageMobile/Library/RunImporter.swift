@@ -159,8 +159,11 @@ final class RunImporter {
                     UsageReporter.shared.track("analysis_cancelled")
                 }
             } catch {
-                if let staged { keepUnfinished(staged, paused: false, message: Self.message(for: error)) }
-                else {
+                // A file that can't be read as a video has nothing to resume: say so once and
+                // drop Vantage's copy. Anything else keeps the video for Resume analysis.
+                if let staged, !Self.isUnreadableVideo(error) {
+                    keepUnfinished(staged, paused: false, message: Self.message(for: error))
+                } else {
                     store.discard(id)
                     notice = Self.message(for: error) + Self.recoveryMessage(for: recording)
                 }
@@ -223,7 +226,9 @@ final class RunImporter {
         saved.message = message
         try? saved.save(in: store.folder(for: document.id))
         store.exposeUnfinished(saved)
-        notice = message
+        // The unfinished game's card says what happened, right under the capture card: a banner
+        // with the same words would say it twice.
+        notice = nil
     }
 
     func resume(_ document: AnalysisJob, restart: Bool = false) {
@@ -281,20 +286,45 @@ final class RunImporter {
     /// name the video.
     nonisolated static func failureKind(_ error: Error) -> String {
         if error is AnalysisError { return "analysis" }
-        let error = error as NSError
-        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError { return "no_space" }
-        if error.domain == AVFoundationErrorDomain { return "not_a_video" }
+        if isOutOfSpace(error) { return "no_space" }
+        if isInterruption(error) { return "interrupted" }
+        if (error as NSError).domain == AVFoundationErrorDomain { return "not_a_video" }
         return "other"
+    }
+
+    /// AVFoundation stopped for a while rather than for good: the decoder was taken away while
+    /// Vantage was off screen, or the media services restarted. Resuming picks up from there.
+    nonisolated static func isInterruption(_ error: Error) -> Bool {
+        let error = error as NSError
+        guard error.domain == AVFoundationErrorDomain else { return false }
+        let passing: [AVError.Code] = [.decoderTemporarilyUnavailable, .operationInterrupted, .mediaServicesWereReset,
+                                       .sessionWasInterrupted, .outOfMemory]
+        return passing.contains { $0.rawValue == error.code }
+    }
+
+    /// AVFoundation can't read the file as a video on this iPhone (a format or codec it can't
+    /// decode, a damaged or protected file). Trying again won't help.
+    nonisolated static func isUnreadableVideo(_ error: Error) -> Bool {
+        (error as NSError).domain == AVFoundationErrorDomain && !isInterruption(error) && !isOutOfSpace(error)
+    }
+
+    nonisolated private static func isOutOfSpace(_ error: Error) -> Bool {
+        let error = error as NSError
+        return (error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError)
+            || (error.domain == AVFoundationErrorDomain && error.code == AVError.Code.diskFull.rawValue)
     }
 
     /// What went wrong, in words people can act on. The analyzer's own errors already are;
     /// AVFoundation's aren't ("Cannot Open" for a file that isn't a video), nor is a full disk's.
     nonisolated static func message(for error: Error) -> String {
         if let error = error as? AnalysisError { return error.localizedDescription }
-        let error = error as NSError
-        if error.domain == NSCocoaErrorDomain && error.code == NSFileWriteOutOfSpaceError {
+        if isOutOfSpace(error) {
             return "There isn't enough space on this iPhone to import this video. Free up some space and try again."
         }
+        if isInterruption(error) {
+            return "The analysis stopped while Vantage was in the background. Resume it to pick up where it stopped."
+        }
+        let error = error as NSError
         if error.domain == AVFoundationErrorDomain {
             return "This file couldn't be opened as a video. Choose another video."
         }
