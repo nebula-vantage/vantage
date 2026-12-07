@@ -31,6 +31,10 @@ struct BetaGuideView: View {
                     tip("Mark the court’s four outer corners to measure rallies, landing spots and where players stood.",
                         systemImage: "skew")
                     tip("Tap a rally or a landing spot to watch that moment in the video.", systemImage: "play.circle")
+                    tip("Open 3D replay on a game to watch every rally from any angle. It appears once the court is marked.",
+                        systemImage: "cube")
+                    tip("Tap Coaching on a game for a practice plan and answers to your questions, worked out on this iPhone.",
+                        systemImage: "figure.pickleball")
                     tip("Rallies and net crossings are estimates, not official scores or paddle contacts.",
                         systemImage: "info.circle")
                 }
