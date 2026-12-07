@@ -49,8 +49,12 @@ final class OnboardingTests: XCTestCase {
         app.buttons["onboarding.import"].tap()
         XCTAssertTrue(app.buttons["Photo Library"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Files"].isHittable)
-        app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.buttons["Record a match"].isHittable)
+        // Leaving the source chooser without importing still completes the introduction.
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(app.buttons["Record a match"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["onboarding.skip"].exists)
     }
 
     @MainActor
