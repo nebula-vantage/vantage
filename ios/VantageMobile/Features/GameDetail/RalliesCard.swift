@@ -19,7 +19,7 @@ struct RalliesCard: View {
                 Text(Format.count(rallies.count, "rally detected", "rallies detected")).monoLabel()
             }
             if rallies.isEmpty {
-                Text("Vantage counts a rally when it tracks the ball crossing the net.")
+                Text("Vantage finds rallies from the ball's path and the sound of paddle hits.")
                     .font(Theme.Fonts.callout)
                     .foregroundStyle(Theme.Colors.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -144,7 +144,14 @@ struct GamesListView: View {
             .onChange(of: importer.pending?.video) { _, video in
                 guard let video, let id = importer.pending?.id,
                       RunStore.loadCourt(in: store.folder(for: id)) == nil else { return }
-                courtRequest = CourtRequest(id: id, video: video)
+                Task {
+                    // A short clip is copied before the Photos or Files picker has finished closing,
+                    // and a cover opened during that closing gets no safe area: Skip lands under the
+                    // clock, where it can't be tapped. Wait for the picker to go first.
+                    await PresentationState.waitUntilNothingIsPresented()
+                    guard importer.pending?.id == id else { return }
+                    courtRequest = CourtRequest(id: id, video: video)
+                }
             }
             .onChange(of: importer.pending?.id) { _, id in
                 // The import stopped (cancelled or failed) before the corners were saved.
@@ -341,4 +348,23 @@ struct GamesListView: View {
 private struct CourtRequest: Identifiable {
     let id: UUID
     let video: URL
+}
+
+/// Whether the app's root screen still has something presented over it, such as a picker that's
+/// closing.
+@MainActor
+enum PresentationState {
+    /// Returns once nothing is presented over the root screen, or after two seconds.
+    static func waitUntilNothingIsPresented() async {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while isPresenting, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    private static var isPresenting: Bool {
+        UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .contains { $0.presentedViewController != nil }
+    }
 }
