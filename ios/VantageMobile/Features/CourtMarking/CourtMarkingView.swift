@@ -112,9 +112,30 @@ struct CourtMarkingView: View {
         .padding(.horizontal, 4)
     }
 
+    /// The next step, beside a mini court that shows which corner it is ("near" is the end nearest
+    /// the camera, at the bottom), the ones marked, and, when they can't be the court, those in the
+    /// error colour. Sideways, where the guide is a narrow column, the court sits above the words.
     private func guide(wide: Bool) -> some View {
         let count = current ? corners.count : 0
-        return VStack(alignment: .leading, spacing: 3) {
+        let layout = wide
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 10))
+        return layout {
+            MiniCourt(states: (0..<4).map { index in
+                index < count ? (issue == nil ? .done : .problem) : index == count ? .active : .pending
+            })
+            .frame(width: 72, height: 44)
+            .accessibilityHidden(true)
+            guideText(count: count)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(wide ? 7 : 8)
+        .background(.white.opacity(0.08), in: .rect(cornerRadius: 9))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func guideText(count: Int) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text("OUTER CORNERS").font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -131,9 +152,6 @@ struct CourtMarkingView: View {
                 .font(.caption).foregroundStyle(issue == nil ? Color.secondary : Color.orange)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(wide ? 7 : 8)
-        .background(.white.opacity(0.08), in: .rect(cornerRadius: 9))
-        .accessibilityElement(children: .combine)
     }
 
     private var tools: some View {
