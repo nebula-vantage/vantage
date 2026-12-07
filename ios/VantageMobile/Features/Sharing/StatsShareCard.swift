@@ -27,7 +27,22 @@ struct ShareMetrics {
 
   init(duration: Double?, tracked: Double?, stats: GameStats?) {
     let length = Metric(value: Format.duration(duration), label: "Video length")
-    guard let stats, stats.quality.status != .insufficientEvidence, stats.quality.observedFrames > 0 else {
+    // A recap shows what was measured: no rally count of 0 (nothing anyone wants to post), and no
+    // "0 shots" longest rally for a rally the trained model found by sound with no tracked crossing.
+    var estimates: [Metric] = []
+    if let stats, stats.quality.status != .insufficientEvidence, stats.quality.observedFrames > 0 {
+      if stats.rallyCount > 0 {
+        estimates.append(Metric(value: Format.count(stats.rallyCount), label: stats.rallyCount == 1 ? "Rally" : "Rallies"))
+        if stats.longestRally > 0 {
+          estimates.append(Metric(value: Format.count(stats.longestRally), unit: "shots", label: "Longest rally"))
+        }
+      }
+      if let speed = stats.avgBallSpeedKmh {
+        estimates.append(Metric(value: Format.speed(speed), unit: Format.kmh, label: "Projected speed"))
+      }
+    }
+    // Nothing measured to show: the clip's own length and tracking.
+    guard !estimates.isEmpty else {
       hasEstimates = false
       metrics = [
         length,
@@ -36,16 +51,7 @@ struct ShareMetrics {
       return
     }
     hasEstimates = true
-    var metrics = [Metric(value: Format.count(stats.rallyCount), label: stats.rallyCount == 1 ? "Rally" : "Rallies")]
-    // A rally the trained model found by sound can have no tracked crossing: no "0 shots" longest rally.
-    if stats.rallyCount > 0, stats.longestRally > 0 {
-      metrics.append(Metric(value: Format.count(stats.longestRally), unit: "shots", label: "Longest rally"))
-    }
-    if let speed = stats.avgBallSpeedKmh {
-      metrics.append(Metric(value: Format.speed(speed), unit: Format.kmh, label: "Projected speed"))
-    }
-    metrics.append(length)
-    self.metrics = metrics
+    metrics = estimates + [length]
   }
 
   /// For VoiceOver: "8 rallies, longest rally 14 shots, projected speed 28 km/h, video length 3:00".

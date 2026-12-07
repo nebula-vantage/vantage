@@ -183,8 +183,11 @@ struct GameShareView: View {
         shareMetrics.hasEstimates
           ? "The card marks its numbers as estimates from tracking, not an official score. "
             + "It doesn't include the game's name, your account or a photo."
-          : "This clip has no match estimates yet: mark the court to measure them. "
-            + "The image shows its length and tracking instead."
+          : stats == nil
+            ? "This clip has no match estimates yet: mark the court to measure them. "
+              + "The image shows its length and tracking instead."
+            : "Vantage didn't measure rallies or ball speed in this clip. "
+              + "The image shows its length and tracking instead."
       )
       .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
     }
