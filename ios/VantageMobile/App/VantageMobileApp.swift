@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct VantageMobileApp: App {
@@ -9,6 +10,10 @@ struct VantageMobileApp: App {
 
     init() {
         Theme.Fonts.register()
+        // Rename game asks in an alert with the current name filled in: the clear button lets people
+        // replace it in one tap rather than deleting it a letter at a time (an empty field would
+        // mean the automatic name, so it can't start empty).
+        UITextField.appearance(whenContainedInInstancesOf: [UIAlertController.self]).clearButtonMode = .whileEditing
         UsageReporter.shared.start()
         let accounts = AccountStore()
         #if DEBUG
