@@ -4,7 +4,7 @@ import VantageKit
 
 /// A game's coaching while its screen is open: the focus and the conversation with the coach,
 /// kept across Overview and Coaching as the web keeps them across its tabs, and gone when the
-/// game closes, as the web's chat on reload. Nothing in it leaves the iPhone.
+/// game closes, as the web's chat on reload. The session guide runs locally. A configured simulator demo can also ask OpenAI.
 @MainActor @Observable
 final class CoachConversation {
     struct Message: Identifiable, Equatable {
@@ -14,10 +14,29 @@ final class CoachConversation {
         let text: String
         /// The insights and moments an answer comes from, by id.
         var evidence: [String] = []
+        var author = "Session guide"
     }
 
     var focus: CoachingFocus = .consistency
     private(set) var messages: [Message] = []
+
+    private(set) var awaitingCoach = false
+
+    func askOpenAI(_ question: String, stats: GameStats, synthetic: Bool, report: CoachingReport,
+                   client: DemoCoachClient) async {
+        guard !awaitingCoach, let local = Coach.answer(question, report: report) else { return }
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        awaitingCoach = true
+        defer { awaitingCoach = false }
+        messages.append(Message(role: .player, text: trimmed))
+        if let reply = try? await client.ask(trimmed, stats: stats, focus: report.focus, synthetic: synthetic),
+           reply.source == "openai" {
+            messages.append(Message(role: .coach, text: reply.answer, evidence: reply.evidenceIds, author: "OpenAI"))
+        } else {
+            messages.append(Message(role: .coach, text: local.answer, evidence: local.evidenceIds,
+                                    author: "Session guide · OpenAI unavailable"))
+        }
+    }
 
     /// Asks the coach about `report`. False, and nothing added, for a question it doesn't take
     /// (empty, too long, or with control characters).
@@ -31,20 +50,27 @@ final class CoachConversation {
 }
 
 /// Ask your coach, as the web's coach card: suggested questions, the conversation, and a field
-/// for your own question. The answers are the web's local session guide: fixed responses filled
-/// in from this game's report, never generated, so they work offline and stay on the iPhone. An
-/// answer links to the insights and moments it comes from.
+/// for your own question. The offline guide is always available. Debug simulator builds can
+/// also opt into the Mac’s OpenAI coach. Answers link to their supporting insights and moments.
 struct CoachChatCard: View {
     let report: CoachingReport
     let conversation: CoachConversation
+    let stats: GameStats
+    let synthetic: Bool
     let reveal: (String) -> Void
 
+    private let demoClient = DemoCoachClient.configured
+    @State private var useOpenAI = false
     @State private var question = ""
     @FocusState private var typing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             header
+            if demoClient != nil {
+                Toggle("Use OpenAI for this demo", isOn: $useOpenAI)
+                    .disabled(conversation.awaitingCoach)
+            }
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text("A focus for your next game.")
                     .font(Theme.Fonts.tileTitle)
@@ -90,8 +116,14 @@ struct CoachChatCard: View {
                     }
                 }
             }
+            if conversation.awaitingCoach {
+                ProgressView("Asking OpenAI…")
+            }
             composer
-            Text("Fixed session guide · no generated AI responses. Your questions stay on this iPhone.")
+                .disabled(conversation.awaitingCoach)
+            Text(useOpenAI
+                ? "Your Mac sends the question and a summary of the game to OpenAI. Video stays on the device."
+                : "Fixed session guide · no generated AI responses. Your questions stay on this iPhone.")
                 .font(Theme.Fonts.footnote)
                 .foregroundStyle(Theme.Colors.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -114,7 +146,7 @@ struct CoachChatCard: View {
                     .font(Theme.Fonts.headline)
                     .foregroundStyle(Theme.Colors.ink)
                     .accessibilityAddTraits(.isHeader)
-                StatusNote("Session guide · on this iPhone")
+                StatusNote(useOpenAI ? "OpenAI · demo" : "Session guide · on this iPhone")
             }
         }
     }
@@ -166,8 +198,16 @@ struct CoachChatCard: View {
     }
 
     private func ask(_ text: String, suggested: Bool) {
-        let asked = withAnimation(.snappy) { conversation.ask(text, report: report) }
-        guard asked else { return }
+        guard !conversation.awaitingCoach else { return }
+        if useOpenAI, let demoClient {
+            guard Coach.answer(text, report: report) != nil else { return }
+            Task { @MainActor in
+                await conversation.askOpenAI(text, stats: stats, synthetic: synthetic, report: report, client: demoClient)
+                reveal(CoachingAnchor.chatEnd)
+            }
+        } else {
+            guard withAnimation(.snappy, { conversation.ask(text, report: report) }) else { return }
+        }
         UsageReporter.shared.track("coach_question_asked", props: ["suggested": suggested ? "yes" : "no"])
         question = ""
         typing = false
@@ -189,7 +229,7 @@ private struct MessageView: View {
     var body: some View {
         let mine = message.role == .player
         VStack(alignment: mine ? .trailing : .leading, spacing: Theme.Spacing.xs) {
-            Text(mine ? "You" : "Session guide").monoLabel()
+            Text(mine ? "You" : message.author).monoLabel()
             Text(message.text)
                 .font(Theme.Fonts.callout)
                 .foregroundStyle(mine ? Theme.Colors.surface : Theme.Colors.ink)
@@ -244,7 +284,7 @@ private struct MessageView: View {
     let conversation = CoachConversation()
     let report = Coach.report(for: .sample)
     ScrollView {
-        CoachChatCard(report: report, conversation: conversation, reveal: { _ in })
+        CoachChatCard(report: report, conversation: conversation, stats: .sample, synthetic: true, reveal: { _ in })
             .padding(Theme.Spacing.l)
             .onAppear { conversation.ask("Which moment should I review?", report: report) }
     }

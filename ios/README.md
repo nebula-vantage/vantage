@@ -508,3 +508,21 @@ represent physical speed.
 
 References: [Apple Vision requests](https://developer.apple.com/documentation/vision/vncoremlrequest),
 [raw model observations](https://developer.apple.com/documentation/vision/vncoremlfeaturevalueobservation).
+
+### Local OpenAI coach demo
+
+A Debug simulator build can use the Mac’s existing Vantage session coach. The OpenAI key stays on the Mac. Create a temporary key with **Responses → Write**, a **$50 hard limit**, and a **one-day expiration**. The OpenAI project needs API credit. Keep the key in the repository’s ignored `.env.demo` file with permissions `0600`:
+
+```dotenv
+OPENAI_API_KEY=<temporary key>
+VANTAGE_COACH_MODEL=gpt-4.1-mini
+```
+
+Install the Debug build in a simulator. From the repository root, run the following with the device UDID and installed bundle ID:
+
+```sh
+uv run --env-file .env.demo python ios/scripts/demo_coach.py \
+  "$(xcrun simctl get_app_container <device-udid> <bundle-id> data)"
+```
+
+Open **Games → Sample game → Coaching → Use OpenAI for this demo**, then ask a question. The simulator sends game statistics and the question to a disposable, authenticated workspace on loopback. The Mac sends the question and a measurement summary to OpenAI. No video or still frames are sent by this mode. Generated answers are labelled **OpenAI**. When the key expires, the balance is exhausted, or the server is offline, the answer is labelled **Session guide · OpenAI unavailable**. Stop the helper after the demo. The regular app’s session guide works offline.

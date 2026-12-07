@@ -29,7 +29,7 @@ struct CoachingView: View {
             moments(report)
             PracticePlanCard(report: report, game: game)
                 .id(CoachingAnchor.practice)
-            CoachChatCard(report: report, conversation: conversation) { anchor in
+            CoachChatCard(report: report, conversation: conversation, stats: stats, synthetic: synthetic) { anchor in
                 anchor == CoachingAnchor.chatEnd ? reveal(anchor) : show(anchor)
             }
         }

@@ -1,0 +1,51 @@
+"""Connect an installed Debug simulator build to Vantage's local OpenAI coach."""
+
+import argparse
+import json
+import os
+import secrets
+import tempfile
+from pathlib import Path
+
+from vantage.coaching_ai import configuration
+from vantage.coaching_server import CoachingServer
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "data_container", type=Path, help="simctl get_app_container <device> <bundle> data"
+    )
+    args = parser.parse_args()
+    support = args.data_container / "Library"
+    if not support.is_dir():
+        parser.error("Choose the installed simulator app's data container.")
+    if not configuration()["ai_available"]:
+        parser.error("Set OPENAI_API_KEY and VANTAGE_COACH_MODEL on the Mac.")
+    folder = support / "Application Support" / "VantageDemoCoach"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    settings = folder / "session.json"
+    with (
+        tempfile.TemporaryDirectory(prefix="vantage-demo-") as library,
+        CoachingServer(("127.0.0.1", 0), Path(library)) as server,
+    ):
+        _, token = server.accounts.create("Demo", "demo@example.com", secrets.token_urlsafe(32))
+        config = json.dumps({"port": server.server_port, "session": token})
+        with tempfile.NamedTemporaryFile(mode="w", dir=folder, delete=False) as tmp:
+            tmp.write(config)
+        os.replace(tmp.name, settings)
+        print(
+            "Open a game's Coaching tab in the simulator and select Use OpenAI for this demo.",
+            flush=True,
+        )
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if settings.exists() and settings.read_text() == config:
+                settings.unlink()
+
+
+if __name__ == "__main__":
+    main()
