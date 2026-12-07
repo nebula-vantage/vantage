@@ -15,6 +15,10 @@ struct GameRow: View {
     /// The game's video (`RunStore.videoURL(for:)`), to make a sharper thumbnail from when the saved
     /// one is too small for the cover.
     let video: URL
+    /// Whether its court is marked, and whether it's being measured now: without stats, the status
+    /// line says which, so a game that still needs its court marked stands out on Games.
+    var courtMarked = true
+    var measuring = false
 
     /// The web's `stats.low_coverage_fraction`: below it, ball evidence is limited.
     static let limitedEvidence = 0.3
@@ -38,6 +42,7 @@ struct GameRow: View {
 
     private var summary: String? {
         let parts = [
+            stats == nil ? (measuring ? "Measuring…" : courtMarked ? nil : "Court not marked") : nil,
             stats.map {
                 Format.count($0.rallyCount, "rally", "rallies") + " · "
                     + Format.count($0.shotCount, "crossing", "crossings") + " detected"
