@@ -29,8 +29,8 @@ struct GameSummaryCard: View {
             } trailing: {
                 Text("Both sides").monoLabel()
             }
-            if stats.quality.status != .heuristic {
-                StatusNote(stats.quality.status.note, warning: true)
+            if let note = Self.note(for: stats) {
+                StatusNote(note, warning: true)
             }
             highlights(hasRallies: hasRallies)
             StatRows(rows: [
@@ -48,6 +48,18 @@ struct GameSummaryCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
+    }
+
+    static let noRalliesNote = "No rallies found. Vantage finds them from the ball's path and the sound of paddle "
+        + "hits, so a short clip, a video without sound or court corners off the lines can leave this at zero. To "
+        + "check the corners, tap More (•••), then Adjust the court."
+
+    /// The note above the numbers, if any: how far to trust them when the ball evidence is thin, or,
+    /// when the ball was tracked well enough yet no rally counted, why that can happen and what to
+    /// try, rather than leaving a first game at a bare zero.
+    static func note(for stats: GameStats) -> String? {
+        if stats.quality.status != .heuristic { return stats.quality.status.note }
+        return stats.rallyCount == 0 ? noRalliesNote : nil
     }
 
     private func highlights(hasRallies: Bool) -> some View {
