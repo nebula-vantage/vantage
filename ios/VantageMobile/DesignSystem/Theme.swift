@@ -26,6 +26,9 @@ enum Theme {
         static let segmentSelected = Color(light: 0xFFFFFF, dark: 0x353B44)
         /// Unfilled part of progress bars.
         static let track = Color(light: 0xE9ECF0, dark: 0x23262B)
+        /// The knob of a scrubber: white in both appearances, as iOS's own sliders, so it stands out
+        /// on the dark page and track too (the surface colour all but disappears there).
+        static let sliderThumb = Color(hex: 0xFFFFFF)
         /// The one accent colour.
         static let accent = Color(hex: 0xE8590C)
         /// A soft accent fill and the accent text on it, as the web's `--accent-surface` and

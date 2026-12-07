@@ -26,7 +26,7 @@ struct ReplayScrubber: View {
                 Capsule().fill(Theme.Colors.accent)
                     .frame(width: max(Theme.Size.progressBar, progress * width), height: Theme.Size.progressBar)
                 Circle()
-                    .fill(Theme.Colors.surface)
+                    .fill(Theme.Colors.sliderThumb)
                     .overlay { Circle().stroke(Theme.Colors.hairline, lineWidth: Theme.Size.hairline) }
                     .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
                     .frame(width: dragging ? 26 : 22, height: dragging ? 26 : 22)
