@@ -64,6 +64,8 @@ struct ReplayScrubber: View {
 struct ShotStrip: View {
     let player: ReplayPlayer
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     /// More dots than this don't fit the phone's width; the rest are summed up.
     private static let maxDots = 22
 
@@ -72,12 +74,17 @@ struct ShotStrip: View {
         let rallies = timeline.replay.rallies
         let shots = timeline.shots(at: player.time)
         let next = rallies.first { $0.startS > player.time }
+        // At accessibility sizes the rally and the time each get the full width, so "Next · rally 3
+        // of 8" isn't cut short beside the clock.
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.xxs))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: Theme.Spacing.m))
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.m) {
+            layout {
                 Text(heading(shots: shots, next: next, count: rallies.count))
                     .monoLabel()
-                    .lineLimit(1)
-                Spacer(minLength: 0)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
+                if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
                 Text("\(Format.duration(player.time)) / \(Format.duration(player.duration))")
                     .font(Theme.Fonts.label)
                     .monospacedDigit()
