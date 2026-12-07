@@ -122,9 +122,14 @@ struct OnboardingView: View {
                         .font(Theme.Fonts.footnote)
                         .foregroundStyle(Theme.Colors.inkSecondary)
                 }
-                Button("Try the sample game") { onFinish(.sample) }
-                    .buttonStyle(.text)
-                    .accessibilityIdentifier("onboarding.sample")
+                // A real button, as on the empty Games screen: someone with no clip at hand should see
+                // there's a game to look around in, not a small link under the main action.
+                Button { onFinish(.sample) } label: {
+                    Label("Try the sample game", systemImage: "play.circle")
+                }
+                .buttonStyle(.secondary)
+                .padding(.top, Theme.Spacing.xs)
+                .accessibilityIdentifier("onboarding.sample")
             }
         } else {
             Button("Continue") { move(to: step == .review ? .filming : .privacy) }
