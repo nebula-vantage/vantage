@@ -41,3 +41,10 @@ community files; Ruff, mypy and a coverage floor for Python; ESLint for JavaScri
 SwiftLint and warnings as errors for Swift; and CodeQL, dependency review, OpenSSF
 Scorecard, pre-commit hooks with secret scanning, and CI checks of the site and dashboard
 containers. Each pull request records the checks it ran and what it left unverified.
+
+Claude Code (Opus 5.5) built the iPhone 3D replay. It ported the desktop's replay
+reconstruction and the sample game's generated play to VantageKit, with parity tests
+against the Python output for the sample game and three clips analyzed on a phone, drew
+the replay in SceneKit, and made every generated sample shot clear the net (one passed
+through it). Simulator checks covered light and dark mode, the sample game and an
+analyzed game. The replay hasn't been checked on a physical iPhone.
