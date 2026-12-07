@@ -266,7 +266,14 @@ final class RunImporter {
                 if pauseRequested { keepUnfinished(document, paused: true, message: "Analysis paused. Your video was kept.") }
                 else { store.discard(document.id) }
             } catch {
-                keepUnfinished(document, paused: false, message: Self.message(for: error))
+                // As a new import does: a video that can't be read has nothing to resume, so its card
+                // (including one an earlier version kept) goes, and the banner says why once.
+                if Self.isUnreadableVideo(error) {
+                    store.discard(document.id)
+                    notice = Self.message(for: error)
+                } else {
+                    keepUnfinished(document, paused: false, message: Self.message(for: error))
+                }
             }
         }
     }
