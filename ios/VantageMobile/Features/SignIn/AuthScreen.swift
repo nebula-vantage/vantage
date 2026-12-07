@@ -1,10 +1,10 @@
 import SwiftUI
 
 /// The layout both sign-in screens share: the dark brand panel above the form, which sits on the
-/// page background (side by side on the web's desktop layout, stacked on the phone), and the
-/// footnote under it. Where the form wouldn't otherwise fit the first screen (Create account on a
-/// 6.3-inch iPhone put its button below the fold), the panel's court shrinks or steps aside,
-/// sized once for the screen so nothing moves while you type.
+/// page background (side by side on the web's desktop layout and in landscape on the phone,
+/// stacked in portrait), and the footnote under it. Where the form wouldn't otherwise fit the
+/// first screen (Create account on a 6.3-inch iPhone put its button below the fold), the panel's
+/// court shrinks or steps aside, sized once for the screen so nothing moves while you type.
 struct AuthScreen<Form: View>: View {
     @ViewBuilder let form: Form
 
@@ -18,8 +18,43 @@ struct AuthScreen<Form: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Whether the panel is still behind the status bar, which then draws in white.
     @State private var panelUnderStatusBar = true
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
+        if verticalSizeClass == .compact {
+            sideBySide
+        } else {
+            stacked
+        }
+    }
+
+    /// Landscape on iPhone: the panel beside the form, as on the web's desktop layout. Stacked, the
+    /// panel alone filled the screen and every field started below the fold.
+    private var sideBySide: some View {
+        HStack(spacing: 0) {
+            ScrollView {
+                // No court: beside a form there's no room for it.
+                BrandPanel(motifHeight: 0)
+                    .padding(.top, Theme.Spacing.l)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: 340)
+            .background(Theme.Colors.videoBackground.ignoresSafeArea())
+            ScrollView {
+                VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+                    form
+                    StatusNote("Your account and games are saved on this iPhone.")
+                }
+                .frame(maxWidth: 520, alignment: .leading)
+                .padding(Theme.Spacing.xl)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(Theme.Colors.background.ignoresSafeArea())
+        }
+    }
+
+    private var stacked: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 BrandPanel(motifHeight: motifHeight)
