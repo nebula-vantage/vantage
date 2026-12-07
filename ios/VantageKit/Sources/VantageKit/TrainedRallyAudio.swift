@@ -9,6 +9,11 @@ enum TrainedRallyAudio {
     private static let hopSeconds = 0.005
     private static let cellSeconds = 0.1
     private static let gapCap = 10.0
+    /// A track that never gets louder than −60 dBFS carries no sound to learn from (muted in an
+    /// editor, a webcam with its microphone off). The model was trained on real audio and scores
+    /// silence as no rally at all, so such a track counts as no usable audio and the net-crossing
+    /// detector is kept, as for a video without sound.
+    static let silencePeak: Float = 0.001
 
     // Inclusive band edges, expressed in 200 Hz FFT bins. The two extraction-only
     // bands (b2_6k and b1_4k) never feed a feature.
@@ -17,8 +22,8 @@ enum TrainedRallyAudio {
         ("b1_2k", 5...10), ("b2_4k", 10...20), ("b4_8k", 20...40),
     ]
 
-    /// Decodes the first audio track; nil indicates no usable audio, not a silent recording.
-    /// Cancellation is propagated rather than treated as missing audio.
+    /// Decodes the audio track that plays; nil indicates no usable audio: none, unreadable, or
+    /// silent throughout. Cancellation is propagated rather than treated as missing audio.
     static func columns(url: URL, cellCount: Int) async throws -> [String: [Double]]? {
         try Task.checkCancellation()
         let signals: Signals?
@@ -29,7 +34,7 @@ enum TrainedRallyAudio {
             signals = nil
         }
         try Task.checkCancellation()
-        guard let signals, !signals.flux.isEmpty else { return nil }
+        guard let signals, !signals.flux.isEmpty, signals.peak >= silencePeak else { return nil }
         return grid(from: signals, count: max(0, cellCount))
     }
 
@@ -47,7 +52,7 @@ enum TrainedRallyAudio {
 
     private static func decode(_ url: URL) async throws -> Signals? {
         let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return nil }
+        guard let track = try await playingTrack(of: asset) else { return nil }
         let reader = try AVAssetReader(asset: asset)
         // Training decodes and quantizes to signed little-endian 16-bit PCM before normalization.
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
@@ -74,6 +79,16 @@ enum TrainedRallyAudio {
         return reader.status == .completed ? signals : nil
     }
 
+    /// The first enabled audio track, the one a player hears. Videos from the Camera app on recent
+    /// iPhones also hold a disabled spatial-audio track, in no set order (Apple's TN3177).
+    private static func playingTrack(of asset: AVURLAsset) async throws -> AVAssetTrack? {
+        let tracks = try await asset.loadTracks(withMediaType: .audio)
+        for track in tracks where try await track.load(.isEnabled) {
+            return track
+        }
+        return tracks.first
+    }
+
     private static func appendPCM(_ sample: CMSampleBuffer, scratch: inout [Int16], signals: inout Signals) -> Bool {
         let frames = CMSampleBufferGetNumSamples(sample)
         if frames == 0 { return true }
@@ -96,12 +111,15 @@ enum TrainedRallyAudio {
     private struct Signals {
         var levels = [[Float]](repeating: [], count: bands.count)
         var flux: [Float] = []
+        /// The loudest sample so far, as a fraction of full scale.
+        private(set) var peak: Float = 0
         private var frame = [Double](repeating: 0, count: samplesPerHop)
         private var sampleIndex = 0
         private var fft = Spectrum()
         private var previousLogPower = [Double](repeating: 0, count: 41)
 
         mutating func append(_ sample: Float) {
+            peak = max(peak, abs(sample))
             frame[sampleIndex] = Double(sample)
             sampleIndex += 1
             guard sampleIndex == samplesPerHop else { return }

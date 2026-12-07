@@ -26,6 +26,8 @@ node_modules/
 *.avi
 # Generated black frames and a synthetic tone; no recorded footage.
 !/ios/VantageKit/Tests/VantageKitTests/Fixtures/share-rotated-audio.mov
+# Generated audio only: a silent disabled track, then a synthetic tone.
+!/ios/VantageKit/Tests/VantageKitTests/Fixtures/disabled-first-audio.mov
 
 # Desktop pipeline working folders (paths are relative to where you run it).
 input/
