@@ -2,8 +2,13 @@ import Foundation
 import VantageKit
 
 /// Only a local Debug simulator can opt into the Mac's existing, authenticated session coach.
-/// The launch helper writes a session for a disposable library. OpenAI's key stays on the Mac.
+/// The launch helper writes a session for a disposable library. The Mac answers with the ChatGPT
+/// plan its Codex CLI is signed in with; no API key or ChatGPT credential reaches the app.
 struct DemoCoachClient: Decodable {
+    /// The one source the demo shows as generated: ChatGPT through the Mac's Codex sign-in.
+    static let planSource = "codex"
+    static let planAuthor = "ChatGPT plan · Codex"
+
     let port: UInt16
     let session: String
 
@@ -31,7 +36,8 @@ struct DemoCoachClient: Decodable {
         guard var measurements = try JSONSerialization.jsonObject(with: encoded) as? [String: Any],
               let url = URL(string: "http://127.0.0.1:\(port)/api/chat") else { throw URLError(.badURL) }
         measurements["synthetic"] = synthetic
-        var request = URLRequest(url: url, timeoutInterval: 35)
+        // The Mac gives ChatGPT 45 seconds before it answers with the session guide.
+        var request = URLRequest(url: url, timeoutInterval: 60)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("vantage_session_\(port)=\(session)", forHTTPHeaderField: "Cookie")

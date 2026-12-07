@@ -19,10 +19,14 @@ from vantage.coach_engines import (
     ENGINE_ORDER,
     FALLBACK_BETA,
     NO_ENGINE,
+    PLAN_FEATURES_OFF,
+    PLAN_LOGIN,
+    PLAN_SETTINGS,
     TIMED_OUT,
     AnthropicAPIEngine,
     ClaudeCLIEngine,
     CodexCLIEngine,
+    CodexPlanEngine,
     EngineCancelled,
     EngineError,
     EngineRequest,
@@ -495,6 +499,158 @@ def status_error(cls, status):
     return cls(
         "secret-body", response=httpx2.Response(status, request=request), body={"secret": "body"}
     )
+
+
+# A stand-in `codex` for the ChatGPT-plan chat: it prints a sign-in status, records each call's
+# environment, argv, stdin and coach rules, writes its answer, and prints --json events.
+PLAN_PRELUDE = """\
+import json, os, sys
+ROOT = {root!r}
+args = sys.argv[1:]
+kind = "login" if args[:2] == ["login", "status"] else "exec"
+with open(os.path.join(ROOT, "env-" + kind + ".json"), "w") as handle:
+    json.dump(sorted(os.environ), handle)
+if kind == "login":
+    print({status!r})
+    sys.exit(0)
+record = {{"argv": args, "stdin": sys.stdin.read(), "cwd": os.getcwd()}}
+for value in args:
+    if value.startswith("model_instructions_file="):
+        record["rules"] = open(json.loads(value.split("=", 1)[1])).read()
+with open(os.path.join(ROOT, "record.json"), "w") as handle:
+    json.dump(record, handle)
+with open(args[args.index("-o") + 1], "w") as handle:
+    json.dump({{"answer": "Review rally 3.", "evidence_ids": ["rally-3"]}}, handle)
+for event in {events!r}:
+    print(json.dumps(event))
+"""
+ANSWERED = [
+    {"type": "thread.started", "thread_id": "t"},
+    {"type": "turn.started"},
+    {"type": "item.completed", "item": {"id": "0", "type": "reasoning", "text": ""}},
+    {"type": "item.completed", "item": {"id": "1", "type": "agent_message", "text": "{}"}},
+    {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}},
+]
+
+
+class CodexPlanEngineTests(EngineTestCase):
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("VANTAGE_CHAT_CODEX_MODEL", None)
+
+    def engine(self, events=None, status=PLAN_LOGIN):
+        path = self.root / "codex"
+        script = PLAN_PRELUDE.format(
+            root=str(self.root), status=status, events=ANSWERED if events is None else events
+        )
+        path.write_text(f"#!{sys.executable}\n{script}")
+        path.chmod(0o755)
+        return CodexPlanEngine(binary=str(path))
+
+    def chat(self, parts=None):
+        return self.request(parts or ['{"question": "Which rally?"}'], purpose="chat")
+
+    def values(self, argv, flag):
+        return [argv[index + 1] for index, item in enumerate(argv) if item == flag]
+
+    def test_text_only_run_turns_off_tools_user_config_and_codex_instructions(self):
+        engine = self.engine()
+        self.assertEqual(engine.status()["available"], True)
+        self.assertEqual(
+            engine.run(self.chat()), {"answer": "Review rally 3.", "evidence_ids": ["rally-3"]}
+        )
+        record = self.record()
+        argv = record["argv"]
+        self.assertEqual(argv[:2], ["exec", "--strict-config"])
+        for flag in (
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--ignore-user-config",
+            "--ignore-rules",
+            "--json",
+        ):
+            self.assertIn(flag, argv)
+        self.assertEqual(self.values(argv, "-s"), ["read-only"])
+        self.assertEqual(self.values(argv, "-C"), [record["cwd"]])
+        settings = self.values(argv, "-c")
+        self.assertEqual(settings[: len(PLAN_SETTINGS)], list(PLAN_SETTINGS))
+        for setting in (
+            'web_search="disabled"',
+            "agents.enabled=false",
+            "skills.include_instructions=false",
+            'approval_policy="never"',
+            "project_doc_max_bytes=0",
+        ):
+            self.assertIn(setting, settings)
+        self.assertEqual(self.values(argv, "--disable"), list(PLAN_FEATURES_OFF))
+        for tool in (
+            "shell_tool",
+            "unified_exec",
+            "apps",
+            "plugins",
+            "multi_agent",
+            "browser_use",
+            "computer_use",
+        ):
+            self.assertIn(tool, PLAN_FEATURES_OFF)
+        self.assertNotIn("-m", argv)
+        self.assertFalse(any(item.startswith(("--image", "-i")) for item in argv))
+        # The coach's rules replace Codex's agent instructions; the question is the prompt.
+        self.assertEqual(record["rules"], SYSTEM)
+        self.assertEqual(record["stdin"], '{"question": "Which rally?"}')
+        self.assertFalse(Path(record["cwd"]).exists())
+
+    def test_no_api_key_or_provider_override_reaches_codex(self):
+        secrets = {
+            "OPENAI_API_KEY": "sk-never",
+            "CODEX_API_KEY": "sk-never",
+            "OPENAI_BASE_URL": "https://example.invalid",
+            "VANTAGE_COACH_MODEL": "gpt-4.1-mini",
+        }
+        with patch.dict(os.environ, {**secrets, "HOME": str(self.root)}):
+            self.engine().run(self.chat())
+        for kind in ("login", "exec"):
+            names = json.loads((self.root / f"env-{kind}.json").read_text())
+            self.assertIn("HOME", names)
+            for name in secrets:
+                self.assertNotIn(name, names)
+
+    def test_an_api_key_login_is_never_used(self):
+        engine = self.engine(status="API key configured - sk-…")
+        status = engine.status()
+        self.assertFalse(status["available"])
+        self.assertIn("ChatGPT", status["detail"])
+        with self.assertRaisesRegex(EngineError, "ChatGPT"):
+            engine.run(self.chat())
+        self.assertFalse((self.root / "record.json").exists())
+
+    def test_answers_from_runs_that_used_a_tool_or_failed_are_refused(self):
+        tool = {"type": "item.completed", "item": {"id": "2", "type": "command_execution"}}
+        failed = {"type": "turn.failed", "error": {"message": "stream disconnected"}}
+        for events in (
+            [*ANSWERED[:3], tool, *ANSWERED[3:]],
+            [{"type": "item.started", "item": {"type": "web_search"}}, *ANSWERED],
+            ANSWERED[:-1],
+            [*ANSWERED[:-1], failed],
+        ):
+            with (
+                self.subTest(events=events),
+                self.assertRaisesRegex(EngineError, "couldn't answer"),
+            ):
+                self.engine(events).run(self.chat())
+
+    def test_images_usage_limit_and_model(self):
+        with self.assertRaisesRegex(ValueError, "text only"):
+            self.engine().run(self.request())
+        self.assertFalse((self.root / "record.json").exists())
+        limit = {"type": "turn.failed", "error": {"message": "You've hit your usage limit."}}
+        with self.assertRaisesRegex(EngineError, "usage limit"):
+            self.engine([*ANSWERED[:-1], limit]).run(self.chat())
+        with patch.dict(os.environ, {"VANTAGE_CHAT_CODEX_MODEL": "gpt-6.2-sol"}):
+            engine = self.engine()
+        self.assertEqual(engine.status()["model"], "gpt-6.2-sol")
+        engine.run(self.chat())
+        self.assertEqual(self.values(self.record()["argv"], "-m"), ["gpt-6.2-sol"])
 
 
 class AnthropicAPIEngineTests(EngineTestCase):

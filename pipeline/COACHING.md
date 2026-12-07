@@ -242,7 +242,7 @@ games in the `--runs-dir` library (uploaded or CLI runs) whose run folder still 
 video: `source.mp4`, `prepared.mp4`, or `annotated.mp4`, preferred in that order. The
 sample game and browser imports have no saved run on the server, so they keep the
 local session guide and the optional
-[OpenAI text chat](#optional-openai-text-chat).
+[text chat](#optional-ai-text-chat).
 
 ### Using it
 
@@ -301,8 +301,9 @@ explains how to set one up. Restart Vantage after changing any of these variable
 | `VANTAGE_COACH_ANTHROPIC_MODEL` | Model for the Claude API (default `claude-opus-5-5`) |
 | `ANTHROPIC_API_KEY` | Enables the Claude API engine. Claude Code may also use it under its own credential rules |
 
-Model names that aren't plain identifiers are ignored. `VANTAGE_COACH_MODEL` and
-`OPENAI_API_KEY` belong to the separate OpenAI text chat, not to this coach.
+Model names that aren't plain identifiers are ignored. `VANTAGE_CHAT_PROVIDER`,
+`VANTAGE_CHAT_CODEX_MODEL`, `VANTAGE_COACH_MODEL`, and `OPENAI_API_KEY` belong to the
+separate text chat, not to this coach.
 
 How the engines are run:
 
@@ -395,34 +396,76 @@ games library ignores dot-folders.
 - **Advice, not fact.** The review is a model's opinion from this evidence. Vantage checks
   its references, not its judgement. Check what it says against the video.
 
-## Optional OpenAI text chat
+## Optional AI text chat
 
 This older, text-only option remains for the sample game, imported games, and
 computers without an AI video coach engine. The chat hides it while the AI video coach
-is active. Set `OPENAI_API_KEY` and `VANTAGE_COACH_MODEL` in the environment before starting the
+is active. `VANTAGE_CHAT_PROVIDER` chooses one provider; a failure falls back to the
+local session guide, never to the other provider. An unknown value turns the option off.
+
+| `VANTAGE_CHAT_PROVIDER` | Needs | Billed to |
+| --- | --- | --- |
+| `openai-api` (default) | `OPENAI_API_KEY` and `VANTAGE_COACH_MODEL` | The OpenAI API project of that key |
+| `codex` | The `codex` CLI on `PATH`, signed in with **Sign in with ChatGPT** | The ChatGPT plan's Codex usage limits. No API key |
+
+The coach panel exposes the option only when its provider is ready: both variables for
+`openai-api`, or `codex login status` printing `Logged in using ChatGPT` for `codex`.
+Enabling it for a question sends the compact coaching report, question, and recent
+conversation to OpenAI. Unlike the AI video coach, it sends no video or frames. It also
+sends no credential to the browser, source file paths, raw tracking records, or original
+statistics document. Questions stay local unless AI is selected. Model answers are
+advisory; the report remains the source of measured facts. Answers are labelled with
+their provider (**AI coach · OpenAI** or **AI coach · ChatGPT plan · Codex**). Provider
+failures, refusals, incomplete output, or invalid evidence references produce an
+explicitly labelled local fallback.
+
+### OpenAI API
+
+Set `OPENAI_API_KEY` and `VANTAGE_COACH_MODEL` in the environment before starting the
 server. Choose a model available to your API project that supports the Responses
 API and structured text output. There is no hard-coded model default. Keep the key
-in your shell or secret manager, never in source code or browser settings.
+in your shell or secret manager, never in source code or browser settings. The API may
+incur charges.
 
 ```sh
 # With OPENAI_API_KEY and VANTAGE_COACH_MODEL already exported:
 uv run vantage-app --open
 ```
 
-The coach panel exposes this option only when both variables are configured. Enabling it
-for a question sends the compact coaching report, question, and recent
-conversation to OpenAI. Unlike the AI video coach, it sends no video or frames. It also
-sends no API key to the browser, source file
-paths, raw tracking records, or original statistics document. The API may incur
-charges. Questions stay local unless AI is selected. Model answers are advisory;
-the report remains the source of measured facts.
-
 The adapter uses the [OpenAI Responses API](https://developers.openai.com/api/docs/guides/text)
 with `store: false`, a bounded conversation, timeouts, and validated evidence
-references. Provider failures, refusals, incomplete output, or invalid references
-produce an explicitly labeled local fallback. `store: false` disables response
-storage; it is not a promise about every provider retention policy. See OpenAI's
+references. `store: false` disables response storage; it is not a promise about every
+provider retention policy. See OpenAI's
 [data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+### ChatGPT plan through Codex
+
+Sign in once with `codex login` and choose **Sign in with ChatGPT**, then start the server:
+
+```sh
+VANTAGE_CHAT_PROVIDER=codex uv run vantage-app --open
+```
+
+`VANTAGE_CHAT_CODEX_MODEL` optionally names the model; otherwise Codex uses its default
+for your plan. Each question runs `codex exec` once, with a 45-second limit, under the
+same instructions, answer schema, and evidence checks as the API:
+
+- **Only the ChatGPT sign-in.** `codex login status` is checked before every question and
+  must print `Logged in using ChatGPT`; an API-key login is refused. Codex runs with only
+  `HOME`, `CODEX_HOME`, `PATH`, locale, certificate, and proxy variables, so
+  `OPENAI_API_KEY`, `CODEX_API_KEY`, and base-URL overrides never reach it.
+- **No tools.** `--ignore-user-config`, `--ignore-rules`, and `--strict-config`, with the
+  shell, unified exec, web search, apps, plugins, skills, image, browser, computer-use,
+  hooks, memories, and sub-agent features turned off, no MCP servers, approvals set to
+  `never`, a `read-only` sandbox in a new empty temporary folder, no AGENTS.md or
+  environment context, and the coach's instructions in place of Codex's agent
+  instructions. `--json` events are checked: an answer from a run that used any tool is
+  refused.
+- **Nothing kept.** `--ephemeral` and `history.persistence="none"`; the folder is deleted
+  afterwards. How long OpenAI retains requests follows your ChatGPT plan's terms and settings.
+
+Unknown `--strict-config` keys or feature names fail closed, so a Codex update that renames
+one answers with the labelled session guide until the adapter is updated.
 
 ## Evidence boundaries
 
@@ -452,7 +495,7 @@ the video. The demo is synthetic and must never be mistaken for an analyzed matc
 | Component | Responsibility |
 | --- | --- |
 | `vantage/coaching.py` | Validate pipeline stats, select evidence, build a versioned report, answer local questions |
-| `vantage/coaching_ai.py` | Optional OpenAI text-chat adapter with bounded context and explicit fallback |
+| `vantage/coaching_ai.py` | Optional text-chat adapter (OpenAI API or the ChatGPT plan through Codex) with bounded context and explicit fallback |
 | `vantage/coaching_jobs.py` | Local video uploads, preparation, calibrated pipeline jobs, and cancellation |
 | `vantage/accounts.py` | The library's local account: validation, scrypt password hashes, sessions, and the sign-in lockout |
 | `vantage/coaching_server.py` | Shared app routes, the sign-in gate, game library, local HTTP API, and range-aware video serving |
@@ -483,7 +526,7 @@ consumes this contract rather than embedding coaching logic in its components.
 | `POST /api/account/sign-out` | End this browser's session |
 | `POST /api/account/profile` | Change `{name, email}`; 401 `{"code": "signed_out"}` without a session |
 | `POST /api/account/password` | Change `{current_password, new_password}`; signs out other browsers. A wrong current password counts toward the lockout (429 while locked) |
-| `GET /api/config` | Video-analysis availability and upload limits; OpenAI chat availability; `coach`: each AI coach engine's availability, model, and the default engine. Never credentials |
+| `GET /api/config` | Video-analysis availability and upload limits; text chat availability, provider (`ai_provider`: `openai-api` or `codex`) and model; `coach`: each AI coach engine's availability, model, and the default engine. Never credentials |
 | `POST /api/analysis?name=clip.mp4` | Upload raw video bytes as `application/octet-stream` and prepare a job |
 | `GET /api/analysis/:id` | Poll preparation, calibration, processing, completion, or failure |
 | `GET /api/analysis/:id/preview` | Prepared first-frame calibration image |
@@ -498,7 +541,7 @@ consumes this contract rather than embedding coaching logic in its components.
 | `GET /api/demo/replay` | Synthetic 3D replay for the sample game |
 | `POST /api/session` | Validate `{stats, name}` for a browser import |
 | `POST /api/report` | Build a report from `{stats, focus}` |
-| `POST /api/chat` | Answer `{stats, focus, message, history, use_ai}` |
+| `POST /api/chat` | Answer `{stats, focus, message, history, use_ai}`. `source` is `local`, `openai`, or `codex`; with `use_ai`, a `codex` provider's answers and fallbacks carry `ai_provider: "codex"`, and a fallback carries a `warning` |
 | `GET /api/coach/:id` | AI coach status for a saved game: availability, review state, stage and elapsed time, the saved review and its engine, and key moments with still URLs |
 | `POST /api/coach/:id/analyze` | Queue a review with `{engine?, player?, force?}`; `force` re-analyzes. Returns 202 with the status |
 | `POST /api/coach/:id/cancel` | Cancel a queued or running review; returns the status |

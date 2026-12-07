@@ -73,8 +73,10 @@
  * @typedef {object} ChatResult how an answer was made: POST /api/chat's (coaching.py's
  *   local_answer, coaching_ai.py's answer_question), or coachChatResult's from the AI coach; a
  *   question about the paused video keeps its time too
- * @property {string} [source] "local", "openai" or "ai-coach"
+ * @property {string} [source] "local", "openai" (the OpenAI API), "codex" (the ChatGPT plan through
+ *   Codex) or "ai-coach"
  * @property {string} [warning]
+ * @property {string} [model] the model a generated text answer names, when the server pinned one
  * @property {string[]} [evidence_ids] the report's insights and moments the answer rests on
  * @property {string} [engine_label]
  * @property {number} [at_s] the video time a question asked about
@@ -150,6 +152,7 @@ const $ = (id) => document.getElementById(id);
  * @property {boolean} reportLoading
  * @property {string} reportError
  * @property {boolean} aiAvailable
+ * @property {string} aiProvider the text chat's provider: "openai-api" or "codex"
  * @property {number} generation
  * @property {number} chatGeneration
  * @property {ChatTurn[]} history
@@ -185,6 +188,7 @@ const state = {
   reportLoading: false,
   reportError: "",
   aiAvailable: false,
+  aiProvider: "openai-api",
   generation: 0,
   chatGeneration: 0,
   history: [],
@@ -1714,6 +1718,11 @@ function renderSuggestions() {
   renderMomentControls();
 }
 
+/** Who a text chat provider is, as the chat names it. @param {string | undefined} provider */
+function aiProviderName(provider) {
+  return provider === "codex" ? "ChatGPT plan · Codex" : "OpenAI";
+}
+
 function chatModeKey() {
   return coachChatActive() ? `coach:${/** @type {CoachEngine} */ (coachEngine()).id}` : "local";
 }
@@ -1727,7 +1736,10 @@ function renderAIMode() {
   const engine = coachChat ? /** @type {CoachEngine} */ (coachEngine()).label : "";
   const label = coachChat
     ? `AI coach · ${engine}`
-    : useAI ? "AI responses · OpenAI" : "Session guide · local";
+    : useAI ? `AI responses · ${aiProviderName(state.aiProvider)}` : "Session guide · local";
+  $("ai-option-copy").textContent = state.aiProvider === "codex"
+    ? "Sends session evidence and this conversation to ChatGPT, through your ChatGPT plan's Codex sign-in. Your video stays here."
+    : "Sends session evidence and this conversation to OpenAI. Your video stays here.";
   $("coach-mode").replaceChildren(
     element("span", "status-dot"),
     document.createTextNode(label),
@@ -1776,8 +1788,9 @@ function addMessage(role, text, result) {
         ? "You"
         : coachAnswer
           ? `AI coach · ${result.engine_label || "AI"}`
-          : result?.source === "openai"
-            ? "AI coach · OpenAI"
+          : result?.source === "openai" || result?.source === "codex"
+            ? ["AI coach", aiProviderName(result.source === "codex" ? "codex" : "openai-api"),
+              cleanText(result.model)].filter(Boolean).join(" · ")
             : "Session guide · local",
     ),
   );
@@ -1846,7 +1859,7 @@ async function submitQuestion(raw, options) {
         content: item.content.slice(0, 2000),
       })),
       use_ai: state.aiAvailable && $("use-ai").checked,
-    });
+    }, { timeoutMs: 60_000 }); // The ChatGPT plan's answers can take up to 45 seconds.
     if (
       generation !== state.generation ||
       chatGeneration !== state.chatGeneration
@@ -4309,6 +4322,7 @@ async function startApp() {
   ]);
   if (config.status === "fulfilled") {
     state.aiAvailable = Boolean(config.value.ai_available);
+    state.aiProvider = config.value.ai_provider === "codex" ? "codex" : "openai-api";
     configureCoach(config.value.coach);
     configureAnalysis(config.value);
   } else {

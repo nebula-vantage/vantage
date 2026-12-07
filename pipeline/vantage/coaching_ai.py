@@ -3,6 +3,10 @@
 The report remains the source of measurements. This adapter sends no video, raw
 tracking records, source paths, or credentials in the prompt, and never replaces
 the local report when the provider is unavailable.
+
+VANTAGE_CHAT_PROVIDER chooses one provider, and a failure never moves to another:
+"openai-api" (the default) calls the Responses API with OPENAI_API_KEY; "codex" uses
+the ChatGPT plan that Codex is signed in with and needs no API key.
 """
 
 import json
@@ -12,10 +16,13 @@ from http.client import HTTPException
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from vantage.coach_engines import CodexPlanEngine, EngineError, EngineRequest
 from vantage.coaching import local_answer
 
 API_URL = "https://api.openai.com/v1/responses"
 TIMEOUT_S = 25
+PLAN_TIMEOUT_S = 45
+PROVIDERS = ("openai-api", "codex")
 MAX_RESPONSE_BYTES = 128 * 1024
 MAX_MESSAGE_CHARS = 2000
 MAX_HISTORY_MESSAGES = 12
@@ -48,6 +55,23 @@ Use only existing IDs; use an empty array for general guidance without such clai
 """
 
 
+ANSWER_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "answer": {"type": "string"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["answer", "evidence_ids"],
+    "additionalProperties": False,
+}
+
+
+def _provider():
+    """The configured provider, or None for an unknown name (which then answers locally)."""
+    value = os.environ.get("VANTAGE_CHAT_PROVIDER", "").strip() or "openai-api"
+    return value if value in PROVIDERS else None
+
+
 def _credentials():
     key = os.environ.get("OPENAI_API_KEY", "").strip()
     model = os.environ.get("VANTAGE_COACH_MODEL", "").strip()
@@ -60,11 +84,18 @@ def _credentials():
 
 
 def configuration():
-    """Expose availability and the chosen model, never the API credential."""
-    credentials = _credentials()
+    """Expose availability, the provider and the chosen model, never a credential."""
+    provider = _provider()
+    if provider == "codex":
+        status = CodexPlanEngine().status()
+        config = {"ai_available": status["available"], "ai_provider": provider}
+        if status["model"]:
+            config["model"] = status["model"]
+        return config
+    credentials = _credentials() if provider == "openai-api" else None
     if credentials is None:
         return {"ai_available": False}
-    return {"ai_available": True, "model": credentials[1]}
+    return {"ai_available": True, "ai_provider": provider, "model": credentials[1]}
 
 
 def _message(value, label):
@@ -150,7 +181,11 @@ def _decode_response(response, valid_ids):
                 if not isinstance(text, str):
                     raise ValueError("Provider response has malformed text.")
                 texts.append(text)
-    answer = json.loads("".join(texts))
+    return {**_grounded(json.loads("".join(texts)), valid_ids), "source": "openai"}
+
+
+def _grounded(answer, valid_ids):
+    """A model's {answer, evidence_ids} object, checked against the report's citable ids."""
     if not isinstance(answer, dict) or set(answer) != {"answer", "evidence_ids"}:
         raise ValueError("Provider answer does not match its schema.")
     content = answer["answer"]
@@ -163,7 +198,64 @@ def _decode_response(response, valid_ids):
         or any(not isinstance(item, str) or item not in valid_ids for item in ids)
     ):
         raise ValueError("Provider answer refers to unavailable evidence.")
-    return {"answer": content.strip(), "source": "openai", "evidence_ids": list(dict.fromkeys(ids))}
+    return {"answer": content.strip(), "evidence_ids": list(dict.fromkeys(ids))}
+
+
+def _prompt(report, message, history):
+    """The allowlisted context, the ids an answer may cite, and the JSON the model receives."""
+    context = _context(report)
+    valid_ids = {
+        item["id"]
+        for group in ("insights", "moments")
+        for item in context[group]
+        if isinstance(item.get("id"), str)
+    }
+    data = json.dumps(
+        {"session_report": context, "conversation": history, "question": message},
+        allow_nan=False,
+        ensure_ascii=False,
+    )
+    if len(data.encode("utf-8")) > 64 * 1024:
+        raise ValueError("Coaching context is too large.")
+    return context, valid_ids, data
+
+
+def _caveat(answer, context):
+    """Prefix the report's evidence caveat, which a model answer cannot leave out."""
+    status = context["quality"].get("status")
+    if status == "insufficient_evidence":
+        answer["answer"] = (
+            "There is not enough ball evidence to assess this session. "
+            "Treat practice ideas as general guidance.\n\n" + answer["answer"]
+        )
+    elif status == "limited_evidence":
+        answer["answer"] = (
+            "Ball tracking is limited in this session; review the video before "
+            "drawing performance conclusions.\n\n" + answer["answer"]
+        )
+    return answer
+
+
+def _plan_answer(report, message, history):
+    """Answer through the ChatGPT plan's Codex sign-in, or say plainly that the guide answered."""
+    engine = CodexPlanEngine()
+    try:
+        context, valid_ids, data = _prompt(report, message, history)
+        request = EngineRequest(INSTRUCTIONS, [data], ANSWER_SCHEMA, "chat", PLAN_TIMEOUT_S)
+        answer = _grounded(engine.run(request), valid_ids)
+    except EngineError as exc:  # Browser-safe by design: sign-in, usage limit, timeout, failure.
+        warning = f"{exc} This answer uses the local session guide."
+    except (ValueError, TypeError, KeyError, RecursionError, OSError):
+        warning = (
+            "ChatGPT (Codex) could not return a grounded answer. This answer uses the local "
+            "session guide; you can try again."
+        )
+    else:
+        result = {**_caveat(answer, context), "source": "codex", "ai_provider": "codex"}
+        if engine.model:
+            result["model"] = engine.model
+        return result
+    return {**local_answer(report, message, history), "ai_provider": "codex", "warning": warning}
 
 
 def answer_question(report, message, history=None, use_ai=False):
@@ -178,7 +270,10 @@ def answer_question(report, message, history=None, use_ai=False):
         raise ValueError("use_ai must be true or false.")
     if not use_ai:
         return local_answer(report, message, history)
-    credentials = _credentials()
+    provider = _provider()
+    if provider == "codex":
+        return _plan_answer(report, message, history)
+    credentials = _credentials() if provider == "openai-api" else None
     if credentials is None:
         return {
             **local_answer(report, message, history),
@@ -186,20 +281,7 @@ def answer_question(report, message, history=None, use_ai=False):
         }
     key, model = credentials
     try:
-        context = _context(report)
-        valid_ids = {
-            item["id"]
-            for group in ("insights", "moments")
-            for item in context[group]
-            if isinstance(item.get("id"), str)
-        }
-        data = json.dumps(
-            {"session_report": context, "conversation": history, "question": message},
-            allow_nan=False,
-            ensure_ascii=False,
-        )
-        if len(data.encode("utf-8")) > 64 * 1024:
-            raise ValueError("Coaching context is too large.")
+        context, valid_ids, data = _prompt(report, message, history)
         body = {
             "model": model,
             "instructions": INSTRUCTIONS,
@@ -211,15 +293,7 @@ def answer_question(report, message, history=None, use_ai=False):
                     "type": "json_schema",
                     "name": "coaching_answer",
                     "strict": True,
-                    "schema": {
-                        "type": "object",
-                        "properties": {
-                            "answer": {"type": "string"},
-                            "evidence_ids": {"type": "array", "items": {"type": "string"}},
-                        },
-                        "required": ["answer", "evidence_ids"],
-                        "additionalProperties": False,
-                    },
+                    "schema": ANSWER_SCHEMA,
                 }
             },
         }
@@ -233,19 +307,7 @@ def answer_question(report, message, history=None, use_ai=False):
             raw = stream.read(MAX_RESPONSE_BYTES + 1)
         if len(raw) > MAX_RESPONSE_BYTES:
             raise ValueError("Provider response is too large.")
-        answer = _decode_response(json.loads(raw), valid_ids)
-        status = context["quality"].get("status")
-        if status == "insufficient_evidence":
-            answer["answer"] = (
-                "There is not enough ball evidence to assess this session. "
-                "Treat practice ideas as general guidance.\n\n" + answer["answer"]
-            )
-        elif status == "limited_evidence":
-            answer["answer"] = (
-                "Ball tracking is limited in this session; review the video before "
-                "drawing performance conclusions.\n\n" + answer["answer"]
-            )
-        return answer
+        return _caveat(_decode_response(json.loads(raw), valid_ids), context)
     except (
         HTTPError,
         URLError,

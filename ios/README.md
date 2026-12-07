@@ -509,22 +509,17 @@ represent physical speed.
 References: [Apple Vision requests](https://developer.apple.com/documentation/vision/vncoremlrequest),
 [raw model observations](https://developer.apple.com/documentation/vision/vncoremlfeaturevalueobservation).
 
-### Local OpenAI coach demo
+### Local ChatGPT coach demo
 
-A Debug simulator build can use the Mac’s existing Vantage session coach. The OpenAI key stays on the Mac. Create a temporary key with **Responses → Write**, a **$50 hard limit**, and a **one-day expiration**. The OpenAI project needs API credit. Keep the key in the repository’s ignored `.env.demo` file with permissions `0600`:
+A Debug simulator build can use the Mac’s Vantage session coach, which answers through the ChatGPT plan that the Mac’s Codex CLI is signed in with. No API key is needed, and the demo never uses one. Sign in once on the Mac with `codex login` and choose **Sign in with ChatGPT**. `codex login status` must then print `Logged in using ChatGPT`. The sign-in stays in Codex. Neither the app nor the helper stores it, and an API-key login is refused.
 
-```dotenv
-OPENAI_API_KEY=<temporary key>
-VANTAGE_COACH_MODEL=gpt-4.1-mini
-```
-
-Build the Debug app for the simulator and install it. The `.coachdemo` suffix installs it beside the regular app as `com.vantage.detectorprototype.coachdemo`:
+Build the Debug app for the simulator and install it. The `.coachdemo` suffix installs it beside the regular app as `com.vantage.detectorprototype.coachdemo`, and the display name tells the two icons apart:
 
 ```sh
 xcodebuild -project ios/VantageMobile.xcodeproj -scheme VantageMobile -configuration Debug \
   -destination 'platform=iOS Simulator,id=<device-udid>' \
   -derivedDataPath ~/Library/Developer/Xcode/DerivedData/VantageCoachDemo \
-  VANTAGE_BUNDLE_ID_SUFFIX=.coachdemo build
+  VANTAGE_BUNDLE_ID_SUFFIX=.coachdemo INFOPLIST_KEY_CFBundleDisplayName="Vantage Coach Demo" build
 xcrun simctl install <device-udid> \
   ~/Library/Developer/Xcode/DerivedData/VantageCoachDemo/Build/Products/Debug-iphonesimulator/VantageMobile.app
 ```
@@ -532,8 +527,10 @@ xcrun simctl install <device-udid> \
 Then start the helper from the repository root. Installing the app again moves its data, so restart the helper after each install:
 
 ```sh
-uv run --env-file .env.demo python ios/scripts/demo_coach.py \
+uv run python ios/scripts/demo_coach.py \
   "$(xcrun simctl get_app_container <device-udid> com.vantage.detectorprototype.coachdemo data)"
 ```
 
-Open **Games → Sample game → Coaching → Use OpenAI for this demo**, then ask a question. The simulator sends game statistics and the question to a disposable, authenticated workspace on loopback. The Mac sends the question and a measurement summary to OpenAI. No video or still frames are sent by this mode. Generated answers are labelled **OpenAI**. When the key expires, the balance is exhausted, or the server is offline, the answer is labelled **Session guide · OpenAI unavailable**. Stop the helper after the demo. Stopping it with Ctrl-C or SIGTERM removes the demo setting, so the app goes back to the offline session guide. The regular app’s session guide works offline.
+The helper stops with an error if Codex is not signed in with ChatGPT. Set `VANTAGE_CHAT_CODEX_MODEL` to choose a model; by default Codex uses its default model for your plan.
+
+Open **Games → Sample game → Coaching → Use ChatGPT for this demo**, then ask a question. The simulator sends game statistics and the question to a disposable, authenticated workspace on loopback. The Mac sends the question and a measurement summary to ChatGPT through `codex exec`, with Codex’s shell, web search, plugin, app, skill, and sub-agent tools turned off, no MCP servers, and a read-only sandbox in an empty temporary folder. An answer from a run that used any tool is discarded. No video or still frames are sent by this mode. Each answer counts toward the plan’s Codex usage limits. Answers from the plan are labelled **ChatGPT plan · Codex**. When Codex is signed out, reaches its usage limit, takes longer than 45 seconds, or the helper is offline, the answer comes from the on-device guide and is labelled **Session guide · ChatGPT unavailable**. Stop the helper after the demo. Stopping it with Ctrl-C or SIGTERM removes the demo setting, so the app goes back to the offline session guide. The regular app’s session guide works offline.
