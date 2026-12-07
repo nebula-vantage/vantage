@@ -59,7 +59,7 @@ First visit  Introduction    iPhone: film a game, import a video or try the samp
              Create account  Web: create the local library's account
 Signed out   Sign in         An account exists and you're signed out
 Library      Games           Home: add a video, open a game
-             └ Game          Overview · 3D replay · Coaching (iPhone: Overview only for now)
+             └ Game          Overview · 3D replay · Coaching (iPhone: Overview · Coaching)
              Account         Profile, password, where your games are saved, sign out
 ```
 
@@ -259,12 +259,14 @@ A game is named from its video's file name, the same way in both apps
 | Upload tile | Web: "Bring your game into focus." / "Upload a match video. Review the play. Find your next practice focus." / action "Analyze a video". iPhone capture card, on the brand panel: eyebrow ADD A GAME, "Bring your game into focus." / "Film from behind the baseline, or bring in a match video. Vantage tracks the ball and players on this iPhone." / **Record a match** (orange) and **Import a video**, then "Analyzed on this iPhone. Your videos aren’t uploaded, and no account is needed." While a video is analyzed both wait and the line reads "You can add another game when this analysis finishes." |
 | List heading | Your games, with the count ("2 games") once there are games |
 | Empty state | "Your next game starts here." / web: "Uploaded games and their analysis stay together in this library."; iPhone: "Each game you add shows its rallies, where the ball landed and where players stood." followed by three short filming setup tips on web and iPhone (steady baseline mount, four outer corners visible, 1080p 60 fps or club camera clip), under FILMING TIPS on iPhone. |
-| Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration at the bottom right, each on a dark badge; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows detected rallies and net crossings once the court is marked ("4 rallies · 46 crossings detected"), then the share of frames with the ball tracked (adding "limited evidence" under 30%, or "No ball track" when none was established), and has no coaching yet. |
+| Game card | A cover (the video thumbnail, or a court drawing on the dark panel colour) with a white `PICKLEBALL` label at the top left and the duration at the bottom right, each on a dark badge; then "Analyzed <date>" (e.g. "Analyzed Nov 7, 2026"), the name, a dot-led status line, and a footer ending "Open game →". The web's status line is the tracking quality ("Analysis ready to review") and its footer starts with "Replay + coaching"; the iPhone shows detected rallies and net crossings once the court is marked ("4 rallies · 46 crossings detected"), then the share of frames with the ball tracked (adding "limited evidence" under 30%, or "No ball track" when none was established). |
 | Sample | Named "Sample game" everywhere, with the eyebrow `PICKLEBALL · SYNTHETIC FOOTAGE`. Both apps offer it once: in the empty state when the library is empty (web: "Just looking around? Explore the sample game."; iPhone: an Explore the sample game button above the tips), otherwise next to the game count (web) or as "Explore the sample game →" under the games (iPhone). It's the same synthetic game in both: the web's `demo-stats.json`, which the iPhone bundles as `sample-game-stats.json` (`test_design_parity.py` keeps them identical). It has no video, so its video card shows the court on the video colour with "Synthetic footage · Not a recorded match." beneath. On iPhone it ends with Games' capture card: Import a video opens the same Photos or Files choice and Record a match the camera, and either goes back to Games, where the import shows its progress. |
 
 ## Game screen
 
 Both apps open a game on its Overview: the video with the detection overlays, then its stats.
+On iPhone, **Overview** and **Coaching** switch under the video, which stays in place for both,
+as the web's tabs keep the same video (see [Coaching](#coaching)).
 The web plays the game's own recording, with its sound, and draws the overlays over it as it
 plays (player boxes, the ball's fading trail, bounce calls), frame-accurate when paused or
 after a seek; its full-screen button (the video's top left) takes the overlays along.
@@ -297,3 +299,25 @@ stats code ported with parity fixtures), writing `stats.json` as the desktop doe
 players stood (`positions.json`, VantageKit's `CourtPositions`, sampled as the desktop coach's
 positioning evidence). With the court marked, the video boxes only people on or beside the court,
 as on the web.
+
+## Coaching
+
+Both apps coach a game from its measurements with the same coach: the web's local coach
+(`pipeline/vantage/coaching.py`), which the iPhone runs as VantageKit's `Coach`, a Swift port
+whose reports and answers `tools/coreml/make_coaching_fixtures.py` checks word for word. It reads
+only the game's statistics, describes the session (both sides, nobody identified) and suggests
+drills to try, not diagnoses. On the iPhone it runs on the device: no model, no network, nothing
+uploaded. Coaching needs the court marked; before that, the iPhone's Coaching offers "Mark the
+court for coaching". The same sections, top to bottom:
+
+| Part | Text |
+| --- | --- |
+| Focus | "Coaching focus": Consistency, Placement, Video review (the web's segmented control, the iPhone's chips, as Landing spots' filters). It reorders the insights and moments and changes the plan; the evidence stays the same. A game opens on Consistency. |
+| Coaching note | "Coaching note", the report's headline and summary ("Synthetic demo data — this is not an analysis of a real match." first for the sample), and "View practice plan". |
+| Session insights | "Session insights", "Estimated": up to three numbered insights, each with the measurements it rests on ("Observed video frames: 66.0%") and, with a video, "Review at 0:44", which plays its moment. |
+| Review moments | "Review moments", "Video evidence", "Revisit an exchange or check a candidate landing.": up to three moments, each with its start, title and reason, and Play with a video. The sample game's moments have no video to play on iPhone; the web shows them in the 3D replay. |
+| Practice plan | "Practice plan" with its length ("15 min plan"), "A focused plan for your next session. Check off each drill as you go.", each drill's checkbox, length and why, then "How to practice" (open on the first drill) with its steps and "Aim for: …". The progress line ("1 of 2 drills completed", "· Nice work." once all are done) and where the checklist is saved: "Saved on this browser", or "Saved on this iPhone", for each game and focus. |
+| Ask your coach | "Ask your coach", "Session guide · local" (iPhone: "Session guide · on this iPhone"), "A focus for your next game.", "Ask about the session, review a moment, or find a drill to work on.", three suggested questions, the conversation (an answer links to the insights and moments it comes from), and "Ask about your session…". Answers are the local coach's fixed responses, filled in from the report, never generated. The conversation lasts while the game is open, across Overview and Coaching. |
+
+The web's AI video coach (Analyze my game, and its chat) sends still frames and measurements to
+an AI provider, so the iPhone, whose games never leave it, doesn't have it.

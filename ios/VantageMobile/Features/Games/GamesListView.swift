@@ -170,11 +170,12 @@ struct GamesListView: View {
         }
         #if DEBUG
         // UI check hooks: `simctl launch <device> <bundle> -openLatestGame` (game screen),
-        // `-openLatestRun` (debug playback) or `-openAccount` (Account sheet). On the stack, not
-        // the list, so they don't run again every time the user comes back to the list, and once
-        // per launch, so signing out and back in doesn't either.
+        // `-openLatestRun` (debug playback), `-openSample` (the sample game) or `-openAccount`
+        // (Account sheet). On the stack, not the list, so they don't run again every time the user
+        // comes back to the list, and once per launch, so signing out and back in doesn't either.
         .task {
             if LaunchHooks.take("-openAccount") { showingAccount = true }
+            if LaunchHooks.take("-openSample") { path = [.sample] }
             guard let run = store.runs.first else { return }
             if LaunchHooks.take("-openLatestGame") { path = [.detail(run)] }
             if LaunchHooks.take("-openLatestRun") { path = [.debugPlayback(run)] }

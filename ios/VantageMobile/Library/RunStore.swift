@@ -272,6 +272,7 @@ final class RunStore {
         UsageReporter.shared.track("game_deleted")
         courtByRun[run.id] = nil
         positionsByRun[run.id] = nil
+        PracticePlanProgress.forget(game: run.id.uuidString)
     }
 
     /// How many games `deleteAll` would delete: every game folder on this iPhone, listed or not (one
@@ -306,6 +307,7 @@ final class RunStore {
             if let id = UUID(uuidString: folder.lastPathComponent) { await stopWriting(into: id) }
             do {
                 try await Self.removeFolder(folder)
+                PracticePlanProgress.forget(game: folder.lastPathComponent)
             } catch {
                 deletedAll = false
                 Self.log.error("""

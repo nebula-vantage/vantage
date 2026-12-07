@@ -28,6 +28,10 @@ enum Theme {
         static let track = Color(light: 0xE9ECF0, dark: 0x23262B)
         /// The one accent colour.
         static let accent = Color(hex: 0xE8590C)
+        /// A soft accent fill and the accent text on it, as the web's `--accent-surface` and
+        /// `--accent-ink`: the numbers beside Coaching's insights.
+        static let accentSurface = Color(light: 0xFFF4EC, dark: 0x2B1B12)
+        static let accentInk = Color(light: 0xA8430B, dark: 0xFFB183)
         /// Accent at partial strength, for uncertain marks (close calls).
         static let accentMuted = Color(hex: 0xE8590C).opacity(0.4)
         /// The accent's channels, for pictures drawn pixel by pixel (the court heat map).
