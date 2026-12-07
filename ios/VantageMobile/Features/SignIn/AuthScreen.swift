@@ -104,7 +104,8 @@ private struct BrandPanel: View {
     let motifHeight: CGFloat
 
     private static let points = [
-        (icon: "tray.and.arrow.up", text: "Upload a match from one fixed camera."),
+        // Not "Upload": on the iPhone nothing is uploaded, as the capture card on Games says.
+        (icon: "video", text: "Film or import a match from one fixed camera."),
         (icon: "scope", text: "See the rally, the ball and the court."),
         (icon: "checkmark", text: "Take a focused plan into your next session."),
     ]

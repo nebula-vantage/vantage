@@ -129,6 +129,9 @@ an accent-coloured line icon (upload arrow, target, check):
 - See the rally, the ball and the court.
 - Take a focused plan into your next session.
 
+The iPhone's first line is "Film or import a match from one fixed camera.", led by a video camera:
+nothing is uploaded there, and Games' capture card says so ("Your videos aren't uploaded").
+
 A perspective court outline (from the web's `auth-court` SVG, with an accent ball) sits at the
 bottom of the panel. At accessibility text sizes the iPhone panel keeps only the wordmark and
 the headline, so the form still starts on the first screen.
