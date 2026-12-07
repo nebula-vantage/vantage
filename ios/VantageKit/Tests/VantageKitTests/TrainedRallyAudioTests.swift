@@ -64,8 +64,8 @@ final class TrainedRallyAudioTests: XCTestCase {
       forResource: "disabled-first-audio", withExtension: "mov", subdirectory: "Fixtures"))
     let tracks = try await AVURLAsset(url: video).loadTracks(withMediaType: .audio)
     XCTAssertEqual(tracks.count, 2)
-    let firstEnabled = try await tracks.first?.load(.isEnabled)
-    XCTAssertEqual(firstEnabled, false)
+    let firstEnabled = try await XCTUnwrap(tracks.first).load(.isEnabled)
+    XCTAssertFalse(firstEnabled)
     let columns = try await TrainedRallyAudio.columns(url: video, cellCount: 10)
     XCTAssertNotNil(columns)
   }
