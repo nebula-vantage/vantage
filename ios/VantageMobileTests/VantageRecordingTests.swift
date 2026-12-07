@@ -23,6 +23,21 @@ final class VantageRecordingTests: XCTestCase {
         }
     }
 
+    func testRemovingAnOriginalTouchesOnlyTheCamerasTakes() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let take = "Match-2026-12-07T091530-1A2B3C.mov"
+        for name in [take, "Kept_take.mp4"] {
+            try Data([0]).write(to: folder.appending(path: name))
+        }
+        VantageRecording.removeOriginal(named: take, in: folder)
+        VantageRecording.removeOriginal(named: "Kept_take.mp4", in: folder)
+        VantageRecording.removeOriginal(named: "../Kept_take.mp4", in: folder)
+        let left = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+        XCTAssertEqual(left, ["Kept_take.mp4"])
+    }
+
     func testDeletingARecordingSaysItsTheOnlyCopy() {
         let recorded = DeleteGameConfirmation.message(for: run(named: "Match-2026-12-07T091530-1A2B3C.mov"))
         XCTAssertTrue(recorded.contains("only here, not in Photos"), recorded)

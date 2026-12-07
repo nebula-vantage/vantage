@@ -17,6 +17,16 @@ enum VantageRecording {
     static func isRecording(fileName: String) -> Bool {
         fileName.wholeMatch(of: /Match-\d{4}-\d{2}-\d{2}T\d{6}-[0-9A-F]{6}\.mov/) != nil
     }
+
+    /// Where the camera saves takes (Files → On My iPhone → Vantage → Recordings).
+    static var folder: URL { URL.documentsDirectory.appending(path: "Recordings", directoryHint: .isDirectory) }
+
+    /// Removes the camera's original of a take whose game is now saved, if it's still there. Only
+    /// a name the camera gave, so nothing else in the folder is touched.
+    static func removeOriginal(named fileName: String, in folder: URL = folder) {
+        guard isRecording(fileName: fileName) else { return }
+        try? FileManager.default.removeItem(at: folder.appending(path: fileName))
+    }
 }
 
 extension AnalysisRun {

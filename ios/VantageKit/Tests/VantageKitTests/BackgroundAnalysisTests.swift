@@ -43,6 +43,21 @@ final class BackgroundAnalysisTests: XCTestCase {
     XCTAssertThrowsError(try job.save(in: root.appending(path: UUID().uuidString)))
   }
 
+  func testJobRemembersACameraTakeAndOlderJobsReadAsImports() throws {
+    let root = try folder()
+    let id = UUID()
+    let target = root.appending(path: id.uuidString)
+    var take = AnalysisJob(id: id, sourceName: "Match-2026-12-07T091530-1A2B3C.mov", videoFileName: "video.mov")
+    take.cameraTake = true
+    try take.save(in: target)
+    XCTAssertTrue(try XCTUnwrap(AnalysisJob.load(in: target).cameraTake))
+    // A job saved before the flag existed has no key: an import, whose original is never touched.
+    let older = #"{"id":"\#(id.uuidString)","createdAt":"2026-12-07T10:00:05Z","sourceName":"IMG_4021.MOV","#
+      + #""videoFileName":"video.mov","state":"paused"}"#
+    try Data(older.utf8).write(to: target.appending(path: AnalysisJob.fileName))
+    XCTAssertNil(try AnalysisJob.load(in: target).cameraTake)
+  }
+
   func testJournalResumesAndTrimsOnlyTornFinalAppend() throws {
     let destination = try folder().appending(path: "detections.jsonl")
     let first = try DetectionJournal(destination: destination, identity: identity, resume: true)
