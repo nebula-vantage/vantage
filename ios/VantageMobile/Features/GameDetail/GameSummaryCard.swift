@@ -50,9 +50,9 @@ struct GameSummaryCard: View {
         .card()
     }
 
-    static let noRalliesNote = "No rallies found. A rally counts once the tracked ball crosses the net, so a short "
-        + "clip, or court corners off the lines, can leave this at zero. To check the corners, tap More (•••), "
-        + "then Adjust the court."
+    static let noRalliesNote = "No rallies found. Vantage finds them from the ball's path and the sound of paddle "
+        + "hits, so a short clip, a video without sound or court corners off the lines can leave this at zero. To "
+        + "check the corners, tap More (•••), then Adjust the court."
 
     /// The note above the numbers, if any: how far to trust them when the ball evidence is thin, or,
     /// when the ball was tracked well enough yet no rally counted, why that can happen and what to
