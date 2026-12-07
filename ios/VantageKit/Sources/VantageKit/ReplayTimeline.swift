@@ -175,7 +175,9 @@ public struct ReplayTimeline: Sendable {
             }
         }
         if let rally = rally(at: t), t - rally.startS < Self.captionSeconds {
-            return "Rally \(rally.id) · \(rally.shots) shot\(rally.shots == 1 ? "" : "s")"
+            // The trained model can find a rally by sound with no crossing of the net tracked in it.
+            let shots = rally.shots == 0 ? "no shots tracked" : "\(rally.shots) shot\(rally.shots == 1 ? "" : "s")"
+            return "Rally \(rally.id) · \(shots)"
         }
         if !ballShown, playing, replay.rallies.isEmpty || rally(at: t) != nil,
            !pieces.contains(where: { $0.t0 > t - 2 && $0.t0 < t + 2 }) {

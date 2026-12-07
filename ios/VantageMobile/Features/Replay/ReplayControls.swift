@@ -87,7 +87,9 @@ struct ShotStrip: View {
             if let shots, !shots.crossings.isEmpty {
                 dots(shots)
             } else {
-                Text(next == nil ? "No more rallies" : "Players reset for the next point")
+                // In a rally with no crossing tracked, rather than "between points".
+                Text(shots != nil ? "No shots tracked in this rally"
+                     : next == nil ? "No more rallies" : "Players reset for the next point")
                     .font(Theme.Fonts.footnote)
                     .foregroundStyle(Theme.Colors.inkSecondary)
             }
