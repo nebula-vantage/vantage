@@ -508,3 +508,32 @@ represent physical speed.
 
 References: [Apple Vision requests](https://developer.apple.com/documentation/vision/vncoremlrequest),
 [raw model observations](https://developer.apple.com/documentation/vision/vncoremlfeaturevalueobservation).
+
+### Local OpenAI coach demo
+
+A Debug simulator build can use the Mac’s existing Vantage session coach. The OpenAI key stays on the Mac. Create a temporary key with **Responses → Write**, a **$50 hard limit**, and a **one-day expiration**. The OpenAI project needs API credit. Keep the key in the repository’s ignored `.env.demo` file with permissions `0600`:
+
+```dotenv
+OPENAI_API_KEY=<temporary key>
+VANTAGE_COACH_MODEL=gpt-4.1-mini
+```
+
+Build the Debug app for the simulator and install it. The `.coachdemo` suffix installs it beside the regular app as `com.vantage.detectorprototype.coachdemo`:
+
+```sh
+xcodebuild -project ios/VantageMobile.xcodeproj -scheme VantageMobile -configuration Debug \
+  -destination 'platform=iOS Simulator,id=<device-udid>' \
+  -derivedDataPath ~/Library/Developer/Xcode/DerivedData/VantageCoachDemo \
+  VANTAGE_BUNDLE_ID_SUFFIX=.coachdemo build
+xcrun simctl install <device-udid> \
+  ~/Library/Developer/Xcode/DerivedData/VantageCoachDemo/Build/Products/Debug-iphonesimulator/VantageMobile.app
+```
+
+Then start the helper from the repository root. Installing the app again moves its data, so restart the helper after each install:
+
+```sh
+uv run --env-file .env.demo python ios/scripts/demo_coach.py \
+  "$(xcrun simctl get_app_container <device-udid> com.vantage.detectorprototype.coachdemo data)"
+```
+
+Open **Games → Sample game → Coaching → Use OpenAI for this demo**, then ask a question. The simulator sends game statistics and the question to a disposable, authenticated workspace on loopback. The Mac sends the question and a measurement summary to OpenAI. No video or still frames are sent by this mode. Generated answers are labelled **OpenAI**. When the key expires, the balance is exhausted, or the server is offline, the answer is labelled **Session guide · OpenAI unavailable**. Stop the helper after the demo. Stopping it with Ctrl-C or SIGTERM removes the demo setting, so the app goes back to the offline session guide. The regular app’s session guide works offline.
