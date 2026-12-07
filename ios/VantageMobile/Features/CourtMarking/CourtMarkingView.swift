@@ -147,7 +147,7 @@ struct CourtMarkingView: View {
                 .font(.subheadline.weight(.semibold))
             Text(issue ?? (count == 4 ? "Drag to adjust. Save only if the camera angle stays fixed."
                            : outside ? "The dashed edge shows what’s outside the picture."
-                           : count == 0 ? "Start at the end nearest the camera."
+                           : count == 0 ? "Vantage measures the game from these corners. Start at the end nearest the camera."
                            : "Tap where the two outer lines meet."))
                 .font(.caption).foregroundStyle(issue == nil ? Color.secondary : Color.orange)
         }
