@@ -9,6 +9,8 @@ enum GameRoute: Hashable {
     /// The synthetic sample game (`SampleGame`), offered once: in the empty library, else beside
     /// the game count, as on the web.
     case sample
+    /// A game's 3D replay; nil for the sample game's.
+    case replay(AnalysisRun?)
 }
 
 /// Home screen: upload a video to analyze, follow its progress, and open analyzed games. Your
@@ -64,6 +66,8 @@ struct GamesListView: View {
                 case .debugPlayback(let run):
                     PlayerView(run: run, videoURL: store.videoURL(for: run),
                                detectionsURL: store.detectionsURL(for: run), stats: store.stats(for: run))
+                case .replay(let run):
+                    ReplayView(run: run, store: store)
                 }
             }
             // `.current` hands over the video as stored, skipping a slow transcode.
@@ -168,14 +172,25 @@ struct GamesListView: View {
         }
         #if DEBUG
         // UI check hooks: `simctl launch <device> <bundle> -openLatestGame` (game screen),
-        // `-openLatestRun` (debug playback) or `-openAccount` (Account sheet). On the stack, not
+        // `-openLatestRun` (debug playback), `-openSampleGame`, `-openSampleReplay` or
+        // `-openLatestReplay` (3D replay) or `-openAccount` (Account sheet). On the stack, not
         // the list, so they don't run again every time the user comes back to the list, and once
         // per launch, so signing out and back in doesn't either.
         .task {
             if LaunchHooks.take("-openAccount") { showingAccount = true }
+            if LaunchHooks.take("-openSampleGame") { path = [.sample] }
+            if LaunchHooks.holds("-replayDemo", on: "games") {
+                // The demo tour: the sample game, then its 3D replay a moment later.
+                LaunchHooks.finish("-replayDemo", on: "games")
+                path = [.sample]
+                try? await Task.sleep(for: .seconds(2.5))
+                path.append(.replay(nil))
+            }
+            if LaunchHooks.take("-openSampleReplay") { path = [.sample, .replay(nil)] }
             guard let run = store.runs.first else { return }
             if LaunchHooks.take("-openLatestGame") { path = [.detail(run)] }
             if LaunchHooks.take("-openLatestRun") { path = [.debugPlayback(run)] }
+            if LaunchHooks.take("-openLatestReplay") { path = [.detail(run), .replay(run)] }
         }
         #endif
     }

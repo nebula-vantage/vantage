@@ -14,16 +14,19 @@ ios/
 │   ├── App/                  App entry point: signed out → Create account / Sign in, signed in → Games
 │   ├── Account/              The local account (profile JSON + Keychain password hash)
 │   ├── DesignSystem/         Theme tokens, formatting, shared components (wordmark, buttons, fields)
-│   ├── Features/             Sign-in, Account, Games, Camera, Court marking, Game detail
+│   ├── Features/             Sign-in, Account, Games, Camera, Court marking, Game detail,
+│   │                         3D replay (SceneKit)
 │   ├── Library/              Saved runs on disk (Documents/Runs/<id>/)
 │   ├── Playback/             Video player with detection/track overlay
 │   └── Resources/Fonts/      Bricolage Grotesque, IBM Plex Sans/Mono (the web app's WOFF2 files)
 ├── VantageKit/               Swift package: UI-free logic, testable on the Mac
 │   ├── Sources/VantageKit/       Detection records, Core ML detector, video analyzer,
-│   │                             ball tracker + trajectory, playback timeline, account
-│   │                             validation, password hashing, sign-in throttle
+│   │                             ball tracker + trajectory, playback timeline, stats,
+│   │                             3D replay reconstruction, account validation, password
+│   │                             hashing, sign-in throttle
 │   ├── Sources/vantage-analyze/  Mac CLI running the same analysis on a video
-│   └── Tests/                    Tracker parity (vs Python), behavior, timeline, accounts
+│   └── Tests/                    Tracker, stats and replay parity (vs Python), behavior,
+│                                 timeline, accounts
 └── scripts/run_on_iphone.sh  Build, sign, install, and launch on a connected iPhone
 ```
 
@@ -84,6 +87,14 @@ is the shared spec. Current features:
   (`showsVideoOverlay` in the app's defaults).
 - The sample game (Sample game on Games) shows the web's synthetic game and ends with the upload
   tile, which opens the same import from Photos as on Games.
+- **3D replay** (the 3D replay card on a Game screen, for the sample game and for every game whose
+  court is marked) redraws the game on a 3D court, as the web's 3D replay does: the players where
+  their feet were, the ball's flight with a fading trail and a shadow straight below it, and where
+  it landed (a dot when in, a ring when out, paler close to a line, as Landing spots draws them).
+  Play, pause, scrub (each rally is marked on the bar), skip between rallies, slow down to 0.25×,
+  and follow a rally shot by shot. Angled, Overhead, Sideline and Camera (the recording camera's
+  angle) views; drag to turn the court, pinch to zoom and drag with two fingers to move it. It's
+  built on the iPhone from the game's saved analysis; nothing is uploaded. See [3D replay](#3d-replay).
 - Debug playback (debug builds only: the ladybug button on a Game screen, or Debug playback in a
   game's menu) shows players (green), the tracked ball (yellow ring with track ID and confidence;
   orange dashed when interpolated), a 0.5 s trail of that one track, and paddles (cyan). Raw ball
@@ -198,6 +209,46 @@ differences are below 1e-9). Current fixtures (all four outer corners in view):
 | outdoor-webcam (60 fps) | 1151 | 468 | 7 (4 out) | 3 | 1 | 48.6 km/h |
 | indoor-doubles (29.97 fps) | 900 | 170 | 4 (0 out) | 0 | 0 | 70.5 km/h |
 
+### 3D replay
+
+VantageKit builds the replay the web's `replay.js` draws, in the same shape (`MatchReplay`
+decodes and encodes the web's replay JSON), so the two can be compared number for number:
+
+- **The sample game** (`SampleReplay`) ports `replay.py`'s `demo_replay`: generated play that
+  follows the sample stats' rallies, net crossings and landing spots, every shot clearing the net.
+- **A game of your own** (`ReplayBuilder`) ports `build_replay` and runs when its replay opens,
+  off the main thread, from what the game screen already has: the saved `PlaybackTrack` (people and
+  the tracked ball, frame by frame), the marked court and `stats.json`. The four corners fix the
+  camera's pose and lens; up to two players a side are followed by where their feet meet the
+  court and smoothed; the ball's height comes from fitting gravity-only arcs to its tracked image
+  positions, with landing spots pinning nearby arc ends and short gaps bridged by ballistic
+  flight. The phone has no player tracker or paddle-hit events, so slots follow feet alone and
+  there are no hits. Without a marked court there's no replay: the card appears once there is.
+- `ReplayTimeline` answers what the screen asks at each moment, as `replay.js` does: where the
+  ball and each player are, the trail behind the ball, the caption ("Bounce · In", "Over the
+  net"), the rally and shot under way, and where the rally buttons jump.
+
+The app draws it with SceneKit (`Features/Replay`): `ReplayStage` holds the scene and moves it to
+a moment, `ReplayPlayer` is the clock (a display link that ticks only while it plays), and the
+views are orbits around the court (`ReplayView3D`), framed for a phone held upright. Colours come
+from the theme in both appearances (`ReplayPalette`).
+
+**Parity with the desktop:** `SampleReplayParityTests` and `ReplayBuilderParityTests` rebuild the
+replays Python gives for the same inputs and compare every player sample, flight piece and event,
+to the precision the JSON is written with. Regenerate the fixtures after changing either side:
+
+```sh
+uv run python tools/coreml/make_sample_replay_fixture.py   # Fixtures/replay-sample.json
+uv run python tools/coreml/make_replay_fixtures.py <detections.jsonl> \
+  ios/VantageKit/Tests/VantageKitTests/Fixtures/replay-<name>.json --corners <x,y> <x,y> <x,y> <x,y>
+```
+
+The game fixtures are the stats fixtures' outdoor-webcam and indoor-doubles clips and a portrait
+game analyzed by the app (their exact commands are at the top of `make_replay_fixtures.py`).
+`test_make_sample_replay_fixture.py` fails while the sample fixture differs from what
+`demo_replay` gives, so a change on the Python side is regenerated, and then ported, before it
+lands.
+
 ### Run on your iPhone (free Apple ID, no paid developer program)
 
 First time only:
@@ -284,6 +335,8 @@ none of them exist in Release builds:
 | `-scrollToBottom` | Open the sign-in screens, Games and Account scrolled to the end, each the first time it's shown |
 | `-openLatestGame` / `-openLatestRun` | Open the newest game / its debug playback |
 | `-seek <seconds>` | Start debug playback at a time |
+| `-openSampleGame` / `-openSampleReplay` / `-openLatestReplay` | Open the sample game / its 3D replay / the newest game's 3D replay |
+| `-replayView <view>`, `-replaySeek <seconds>`, `-replaySpeed <rate>`, `-replayPlay` | Open a 3D replay in a view (`angled`, `overhead`, `sideline` or `original`), at a time and speed, playing |
 | `-holdAfterAnalysis` | Hold the next import at 100% for 4 s after its analysis, ignoring Cancel as slow work would, to check that Cancel then still discards the game |
 
 For example: `xcrun simctl launch <sim> <your bundle ID> -seedSignedIn -openLatestRun -seek 3.06`.
@@ -325,6 +378,7 @@ Features tab, so a new event shows up there by itself.
 | `rally_watched` | A rally is tapped to watch it |
 | `player_switched` | You or Opponent is picked (`side`) |
 | `landing_filter_changed` / `landing_spot_selected` / `landing_spot_watched` | A landing-spot filter (`filter`), a spot, or its Watch button |
+| `replay_opened` / `replay_played` / `replay_view_changed` | A 3D replay opens (`game`: `sample` or `own`) / Play is pressed in it / another camera view is picked (`view`) |
 | `game_renamed` / `game_deleted` | A game is renamed or deleted (from Games or the game's menu) |
 
 The dashboard counts a photo import or a saved recording as adding one game. Share video isn't

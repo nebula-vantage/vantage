@@ -40,6 +40,10 @@ struct GameDetailView: View {
                     } else {
                         SampleVideoCard(stats: stats)
                     }
+                    // The 3D replay needs the court the stats were measured on.
+                    if stats != nil, run.map({ store.court(for: $0) != nil && !store.measuring.contains($0.id) }) ?? true {
+                        ReplayCard(run: run)
+                    }
                     if run != nil || stats != nil {
                         clipSection(stats)
                     }

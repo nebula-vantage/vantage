@@ -21,7 +21,9 @@ from replay_fixtures import (
 from vantage.coaching_server import WEB_ROOT
 from vantage.config import CONFIG
 from vantage.replay import (
+    DEMO_NET_CLEARANCE_M,
     ReplayUnavailable,
+    _net_top,
     build_replay,
     camera_model,
     camera_view,
@@ -204,6 +206,23 @@ class DemoReplayTests(unittest.TestCase):
         # Every shot crosses the net: the ball is on the far side at one end of its flight.
         first = replay["ball"][0]
         self.assertNotEqual(first["p0"][1] > net, position(replay, first["t1"])[0][1] > net)
+
+    def test_every_sample_shot_clears_the_net(self):
+        stats = json.loads((WEB_ROOT / "demo-stats.json").read_text())
+        replay = demo_replay(stats)
+        net, gravity = replay["court"]["net_y_m"], replay["gravity_m_s2"]
+        shots = 0
+        for piece in replay["ball"]:
+            (x0, y0, z0), (vx, vy, vz) = piece["p0"], piece["v0"]
+            tau = (net - y0) / vy if vy else -1.0
+            if not 0 <= tau <= piece["t1"] - piece["t0"]:
+                continue  # A bounce to the next contact, or the last ball rolling away.
+            shots += 1
+            height = z0 + vz * tau - gravity * tau * tau / 2
+            # The JSON's millimetre rounding of p0 and v0 moves the crossing a little.
+            clearance = height - _net_top(x0 + vx * tau, CONFIG)
+            self.assertGreater(clearance, DEMO_NET_CLEARANCE_M - 0.005, piece)
+        self.assertEqual(shots, sum(len(r["crossing_times_s"]) for r in stats["rallies"]))
 
 
 if __name__ == "__main__":
