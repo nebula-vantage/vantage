@@ -7,8 +7,10 @@
 
 Vantage helps pickleball players review a match recorded with one fixed phone camera.
 Import the recording after play, mark the court corners and use the tracking overlay to
-check a rally or a possible bounce against the video. The desktop app adds an estimated
-3D replay and a coaching review. Each iPhone or desktop keeps its own account and games.
+check a rally or a possible bounce against the video. Both apps coach a game from its
+measurements, with review moments and a practice plan; on the iPhone the coach runs on the
+device. The desktop app adds an estimated 3D replay and an optional AI video coach. Each
+iPhone or desktop keeps its own account and games.
 
 **Team Nebula · Group 18 · University of Waterloo SE 490**
 
@@ -60,7 +62,9 @@ https://github.com/user-attachments/assets/172193ca-42d6-488d-ad7e-fb9f65463d10
   [CLI setup, offline use and outputs](pipeline/README.md)
 - **iPhone.** The app on `main` records with the rear camera or imports from Photos, then runs the detector and ball tracker
   on-device. Keep the app in the foreground during analysis. Open the saved game to
-  check its overlays and mark the court for estimated statistics. The separately built
+  check its overlays and mark the court for estimated statistics, then open **Coaching**
+  for review moments, a practice plan and questions about the game, all on the iPhone,
+  with nothing uploaded. The separately built
   TestFlight beta has its own release cycle. [iPhone guide](ios/README.md)
 
 ## Architecture

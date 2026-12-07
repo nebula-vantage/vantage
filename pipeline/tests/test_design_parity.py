@@ -23,6 +23,8 @@ COLOURS = {
     "line": "hairline",
     "track": "track",
     "accent": "accent",
+    "accent-surface": "accentSurface",
+    "accent-ink": "accentInk",
     "positive": "positive",
     "error": "error",
     "error-surface": "errorSurface",
@@ -53,6 +55,12 @@ SCREEN_COPY = (
     "Landing spots",
     "Close calls",
     "About these estimates",
+    # Coaching (docs/app-experience.md, Coaching).
+    "Session insights",
+    "Review moments",
+    "Practice plan",
+    "How to practice",
+    "Ask your coach",
 )
 
 # iOS reports clip coverage and detected events separately. The web keeps its own labels.

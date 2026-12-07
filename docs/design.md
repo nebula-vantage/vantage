@@ -1,6 +1,6 @@
 # Vantage software design
 
-Both apps start with a pickleball recording from one stationary camera. The iPhone processes the recording where the player keeps it. Both apps use four court corners to estimate match statistics. The desktop app also serves replay and coaching from a local Python server. Each keeps its own account and library. A player can wait until after play to analyze a match with the phone on a charger. [Requirements](requirements.md) · [Shared app experience](app-experience.md) · [iPhone recording and court marking concepts](camera-redesign/README.md)
+Both apps start with a pickleball recording from one stationary camera. The iPhone processes the recording where the player keeps it. Both apps use four court corners to estimate match statistics. The desktop app also serves replay and coaching from a local Python server; the iPhone runs the same local coach on the device. Each keeps its own account and library. A player can wait until after play to analyze a match with the phone on a charger. [Requirements](requirements.md) · [Shared app experience](app-experience.md) · [iPhone recording and court marking concepts](camera-redesign/README.md)
 
 ```mermaid
 flowchart TD
@@ -40,7 +40,7 @@ Each completed game has a run directory containing `tracks.jsonl`, `events.jsonl
 
 ## Recording, coaching and storage
 
-Routine tracking and the desktop session guide run locally. A requested AI video review sends selected court stills and measurements to the configured provider. Follow-up questions can send additional stills, player descriptions and chat context. The public landing site links to early access and runs separately from the analysis server. [Coaching data sent](../pipeline/COACHING.md#what-is-sent) · [Public site](https://github.com/nebula-vantage/website)
+Routine tracking and the session guide run locally: on the computer for the desktop app, and on the iPhone, which sends nothing off the device. A requested AI video review sends selected court stills and measurements to the configured provider. Follow-up questions can send additional stills, player descriptions and chat context. The public landing site links to early access and runs separately from the analysis server. [Coaching data sent](../pipeline/COACHING.md#what-is-sent) · [Public site](https://github.com/nebula-vantage/website)
 
 ### Open decisions from the Mid 2 review
 
