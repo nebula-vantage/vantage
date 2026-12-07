@@ -41,3 +41,10 @@ community files; Ruff, mypy and a coverage floor for Python; ESLint for JavaScri
 SwiftLint and warnings as errors for Swift; and CodeQL, dependency review, OpenSSF
 Scorecard, pre-commit hooks with secret scanning, and CI checks of the site and dashboard
 containers. Each pull request records the checks it ran and what it left unverified.
+
+Claude Code (Opus 5.5) redesigned the iPhone app's main screens for clarity: one capture card
+for recording or importing a game, Help and Account in the Games header, a sample-game button
+in the empty library, a game summary ahead of the detail cards with clip stats folded away, and
+Share as its own button on a game. It ran SwiftLint and type-checked the app on a Mac without
+Xcode, then relied on CI for the build, the simulator tests and the light and dark screenshots
+in the pull request. The privacy behaviour and the analysis are unchanged.

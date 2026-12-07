@@ -1,11 +1,12 @@
 import SwiftUI
 import VantageKit
 
-/// The game screen's More menu (•••): Rename and Delete, as in a game's menu on Games (touch and
-/// hold) and in the web's game header, asking with the same alert and confirmation; Mark the
-/// court (Adjust the court once marked), which measures the game on this iPhone; and Share video,
-/// the share sheet with the game's original video (to send a partner the clip, or save it to
-/// Files). Deleting goes back to Games. The sample game, which has no run, has no menu.
+/// The game screen's toolbar: Share game (an annotated video or a stats image), one tap away
+/// beside the More menu (•••), which holds Mark the court (Adjust the court once marked), which
+/// measures the game on this iPhone; Share original video, the share sheet with the game's own
+/// video (to send a partner the clip, or save it to Files); and Rename and Delete, as in a game's
+/// menu on Games (touch and hold) and in the web's game header, asking with the same alert and
+/// confirmation. Deleting goes back to Games. The sample game, which has no run, has neither.
 struct GameMenu: ViewModifier {
     let run: AnalysisRun?
     let store: RunStore
@@ -32,12 +33,14 @@ struct GameMenu: ViewModifier {
             .toolbar {
                 if let run {
                     ToolbarItem(placement: .topBarTrailing) {
+                        Button("Share game", systemImage: "square.and.arrow.up") { sharing = true }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             if let markCourt {
                                 Button(store.court(for: run) == nil ? "Mark the court" : "Adjust the court",
                                        systemImage: "skew") { markCourt() }
                             }
-                            Button("Share game", systemImage: "square.and.arrow.up") { sharing = true }
                             ShareLink(item: store.videoURL(for: run), preview: preview(for: run)) {
                                 Label("Share original video", systemImage: "film")
                             }

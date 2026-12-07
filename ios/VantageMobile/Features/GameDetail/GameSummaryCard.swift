@@ -1,0 +1,125 @@
+import SwiftUI
+import VantageKit
+
+/// The game's numbers at a glance, first after the video: the rallies, the longest rally and the
+/// ball's projected speed large, then net crossings, bounces and the average rally as rows. Counts
+/// report what Vantage found, even at zero; averages still need usable observations. A game with
+/// little ball evidence says so above the numbers.
+struct GameSummaryCard: View {
+    let stats: GameStats
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private struct Highlight: Identifiable {
+        let label: String
+        let value: String
+        var unit: String?
+        var caption: String?
+        var id: String { label }
+    }
+
+    var body: some View {
+        let hasRallies = stats.rallyCount > 0
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+            SpreadRow(alignment: .firstTextBaseline) {
+                Text("Game summary")
+                    .font(Theme.Fonts.title)
+                    .foregroundStyle(Theme.Colors.ink)
+                    .accessibilityAddTraits(.isHeader)
+            } trailing: {
+                Text("Both sides").monoLabel()
+            }
+            if stats.quality.status != .heuristic {
+                StatusNote(stats.quality.status.note, warning: true)
+            }
+            highlights(hasRallies: hasRallies)
+            StatRows(rows: [
+                StatRow(label: "Net crossings detected", value: Format.count(stats.shotCount),
+                        caption: "From the tracked ball path"),
+                StatRow(label: "Bounces detected", value: Format.count(stats.bounceCandidateCount),
+                        caption: "From the tracked ball path"),
+                StatRow(label: "Average rally", value: Format.decimal(stats.averageShotsPerRally),
+                        unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
+            ])
+            .padding(.top, Theme.Spacing.xs)
+            .overlay(alignment: .top) {
+                Rectangle().fill(Theme.Colors.hairline).frame(height: Theme.Size.hairline)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .card()
+    }
+
+    private func highlights(hasRallies: Bool) -> some View {
+        let hasSpeed = stats.avgBallSpeedKmh != nil
+        let items = [
+            Highlight(label: "Rallies detected", value: Format.count(stats.rallyCount)),
+            Highlight(label: "Longest rally", value: Format.count(hasRallies ? stats.longestRally : nil),
+                      unit: hasRallies ? "shots" : nil, caption: hasRallies ? nil : "No rallies detected"),
+            Highlight(label: "Projected speed", value: Format.speed(stats.avgBallSpeedKmh),
+                      unit: hasSpeed ? Format.kmh : nil,
+                      caption: hasSpeed ? "Court-plane estimate" : "Needs consecutive ball observations"),
+        ]
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.l))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Theme.Spacing.m))
+        return layout {
+            ForEach(items) { item in
+                highlight(item).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private func highlight(_ item: Highlight) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
+                Text(item.value)
+                    .font(Theme.Fonts.display)
+                    .tracking(Theme.Fonts.displayTracking)
+                    .foregroundStyle(Theme.Colors.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if let unit = item.unit {
+                    Text(unit)
+                        .font(Theme.Fonts.footnote)
+                        .foregroundStyle(Theme.Colors.inkSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .monospacedDigit()
+            Text(item.label)
+                .font(Theme.Fonts.fieldLabel)
+                .foregroundStyle(Theme.Colors.ink)
+            if let caption = item.caption {
+                Text(caption)
+                    .font(Theme.Fonts.footnote)
+                    .foregroundStyle(Theme.Colors.inkSecondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.label)
+        .accessibilityValue(item.value == Format.missing ? "Not measured"
+                                : [item.value, item.unit].compactMap { $0 }.joined(separator: " "))
+        .accessibilityHint(item.caption ?? "")
+    }
+}
+
+#Preview("Light") {
+    ScrollView {
+        VStack(spacing: Theme.Spacing.l) {
+            if let stats = SampleGame.stats { GameSummaryCard(stats: stats) }
+            GameSummaryCard(stats: .sample).dynamicTypeSize(.accessibility2)
+        }
+        .padding(Theme.Spacing.l)
+    }
+    .background(Theme.Colors.background)
+}
+
+#Preview("Dark") {
+    ScrollView {
+        GameSummaryCard(stats: .sample).padding(Theme.Spacing.l)
+    }
+    .background(Theme.Colors.background)
+    .preferredColorScheme(.dark)
+}
