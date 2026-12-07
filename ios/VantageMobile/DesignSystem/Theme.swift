@@ -74,6 +74,10 @@ enum Theme {
         static let scrim = Color(hex: 0x080B0E).opacity(0.92)
         /// Tints the glass of controls over video, so white text stays legible on a bright court.
         static let videoGlass = Color(hex: 0x080B0E).opacity(0.42)
+        /// Tints the glass of badges over video ("94% of frames tracked"): their small, coloured
+        /// text needs a darker glass than the controls' to keep 4.5:1 over a white wall (7.3:1
+        /// measured there, against 3.4:1 with `videoGlass`).
+        static let badgeGlass = Color(hex: 0x080B0E).opacity(0.72)
         /// Positive text on a scrim ("94% of frames tracked").
         static let positiveOnDark = Color(hex: 0x7EE2C9)
         /// The soft ring around a focused text field, the web's 30% `--focus` outline.
