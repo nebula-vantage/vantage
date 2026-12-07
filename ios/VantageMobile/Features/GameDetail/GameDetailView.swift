@@ -182,9 +182,11 @@ struct GameDetailView: View {
             RalliesCard(rallies: stats.rallies, watch: watch)
             estimates(stats, coverage: run?.ballTrackedFraction(with: stats) ?? stats.quality.ballDetectionCoverage)
         } else if run != nil {
+            // What marking gets you, the coach and the 3D replay included: both wait for it.
             markCourtCard(title: "Mark the court to measure this game",
                           detail: "Touch its four outer corners on a frame of the video. This iPhone then measures rallies, "
-                              + "net crossings, ball speed and where the ball landed, and stops boxing spectators.")
+                              + "ball speed and where the ball landed, builds the game's 3D replay and coaching, and "
+                              + "stops boxing spectators.")
             clipStatsCard(nil)
         }
     }
