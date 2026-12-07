@@ -16,6 +16,9 @@ import VantageKit
 final class RunImporter {
     struct Pending: Identifiable {
         let id: UUID
+        /// When the analysis was first started: the game is named from it, as the unfinished card
+        /// and the finished game are, so a game resumed days later keeps its name.
+        var createdAt = Date.now
         /// Nil until the video has arrived from Photos.
         var sourceName: String?
         /// The video in the run's folder, once copied: what the court is marked on.
@@ -146,6 +149,7 @@ final class RunImporter {
                 try Task.checkCancellation()
                 var document = AnalysisJob(id: id, sourceName: source.lastPathComponent, videoFileName: video.lastPathComponent)
                 document.recordedAt = recordedAt
+                pending?.createdAt = document.createdAt
                 try document.save(in: folder)
                 staged = document
                 try await analyze(document, video: video, folder: folder, model: model)
@@ -269,10 +273,12 @@ final class RunImporter {
         var document = document
         document.state = .running
         document.message = nil
+        // Restart's detections are gone: its saved progress would show until the first report.
+        if restart { document.progress = nil }
         try? document.save(in: folder)
         // Restart begins again at 0%; Resume shows where it stopped until the analyzer catches up.
-        pending = Pending(id: document.id, sourceName: document.sourceName, recordedAt: document.recordedAt,
-                          progress: restart ? nil : document.progress)
+        pending = Pending(id: document.id, createdAt: document.createdAt, sourceName: document.sourceName,
+                          recordedAt: document.recordedAt, progress: document.progress)
         UIApplication.shared.isIdleTimerDisabled = true
         job = Task {
             defer { finishJob() }

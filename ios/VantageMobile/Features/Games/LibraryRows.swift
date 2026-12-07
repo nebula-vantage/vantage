@@ -13,7 +13,7 @@ struct PendingGameRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Text("Pickleball · Analyzing").monoLabel()
-                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: .now, recordedAt: pending.recordedAt) }
+                Text(pending.sourceName.map { GameName.make(fileName: $0, analyzedAt: pending.createdAt, recordedAt: pending.recordedAt) }
                      ?? "Video from Photos")
                     .font(Theme.Fonts.title)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
