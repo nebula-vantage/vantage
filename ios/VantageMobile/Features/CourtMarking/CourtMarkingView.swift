@@ -95,14 +95,17 @@ struct CourtMarkingView: View {
         ZStack {
             Text("Mark court").font(.headline).accessibilityAddTraits(.isHeader)
             HStack {
-                Button(onSkip == nil ? "Cancel" : "Skip") {
+                Button {
                     UsageReporter.shared.track("court_marking_skipped")
                     onSkip?()
                     dismiss()
+                } label: {
+                    // The whole 44 pt square takes the tap, not just the word.
+                    Text(onSkip == nil ? "Cancel" : "Skip")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
-                    .frame(minHeight: 44)
                 Spacer()
-                Text("PAUSED").font(.system(.caption2, design: .monospaced)).foregroundStyle(.secondary)
             }
         }
         .frame(height: 44)
