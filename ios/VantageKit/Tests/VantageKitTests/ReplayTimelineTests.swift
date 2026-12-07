@@ -82,6 +82,7 @@ final class ReplayTimelineTests: XCTestCase {
             rallies: [MatchReplay.Rally(id: 2, startS: 10, endS: 15, shots: 1),
                       MatchReplay.Rally(id: 3, startS: 36, endS: 50, shots: 0)], players: [player]))
         XCTAssertEqual(timeline.caption(at: 10.1, ballShown: true, playing: true), "Rally 2 · 1 shot")
+        XCTAssertEqual(timeline.caption(at: 36.1, ballShown: true, playing: true), "Rally 3 · no shots tracked")
         XCTAssertEqual(timeline.caption(at: 10.5, ballShown: true, playing: true), "Possible hit · Far right")
         XCTAssertEqual(timeline.caption(at: 11.3, ballShown: true, playing: true), "Over the net")
         XCTAssertEqual(timeline.caption(at: 12.6, ballShown: true, playing: true), "Bounce · Out · close to the line")
