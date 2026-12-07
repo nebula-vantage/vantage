@@ -67,7 +67,8 @@ struct CameraView: View {
             HStack {
                 if !camera.inTake {
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                        // The whole 44 pt square takes the tap, not just the glyph.
+                        Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(camera.take == nil ? "Close camera" : "Close and keep take in Files")
@@ -79,6 +80,7 @@ struct CameraView: View {
                     Button { grid.toggle() } label: {
                         Image(systemName: "grid").frame(width: 44, height: 44)
                             .foregroundStyle(grid ? Theme.Colors.positiveOnDark : .white)
+                            .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Composition grid")
@@ -185,7 +187,9 @@ struct CameraView: View {
             layout {
                 Button("Retake", systemImage: "arrow.counterclockwise") { confirmingRetake = true }
                     .buttonStyle(.bordered)
-                ShareLink(item: take.url) { Image(systemName: "square.and.arrow.up").frame(minWidth: 44, minHeight: 44) }
+                ShareLink(item: take.url) {
+                    Image(systemName: "square.and.arrow.up").frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                }
                     .accessibilityLabel("Share recording")
                 Button("Use Video") { onUse(take) }
                     .buttonStyle(.borderedProminent)
