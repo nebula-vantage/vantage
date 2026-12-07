@@ -326,6 +326,9 @@ struct GameDetailView: View {
 /// the replay card above them on iPhone).
 /// The Overview · Coaching switch's compact copy, floating in glass at the bottom of a game once
 /// the switch itself has scrolled away: the chosen section in ink, as the app's primary button.
+/// Like a tab bar it stops growing at the largest standard text size, so it never breaks a word or
+/// covers the screen, and at accessibility sizes a long press shows its labels enlarged (the Large
+/// Content Viewer), as a tab bar's do.
 private struct FloatingSectionSwitch: View {
     let selection: GameSection
     let pick: (GameSection) -> Void
@@ -337,6 +340,7 @@ private struct FloatingSectionSwitch: View {
                 Button { pick(option) } label: {
                     Text(option.title)
                         .font(Theme.Fonts.button)
+                        .lineLimit(1)
                         .foregroundStyle(selected ? Theme.Colors.surface : Theme.Colors.ink)
                         .padding(.horizontal, Theme.Spacing.l)
                         .frame(minHeight: Theme.Size.minTouch)
@@ -344,8 +348,12 @@ private struct FloatingSectionSwitch: View {
                         .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
+                .accessibilityShowsLargeContentViewer {
+                    Text(option.title)
+                }
             }
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(Theme.Spacing.xs)
         .glass(in: .capsule, interactive: true, fallback: Theme.Colors.surface, fallbackStroke: Theme.Colors.hairline)
         .padding(.bottom, Theme.Spacing.s)
