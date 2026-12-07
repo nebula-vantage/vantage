@@ -39,6 +39,9 @@ struct GamesListView: View {
     @State private var cameraTake: CameraTake?
     /// Court marking for the video being imported, offered as soon as it's in its folder.
     @State private var courtRequest: CourtRequest?
+    /// Imports whose court marking was skipped since launch: resuming one doesn't ask again (its game
+    /// screen offers Mark the court).
+    @State private var skippedCourts: Set<UUID> = []
     /// Sign out ends the session on disk from the Account sheet, then waits for the sheet to close
     /// before the app returns to Sign in.
     @State private var signingOut = false
@@ -138,13 +141,13 @@ struct GamesListView: View {
                 }
             })
             .fullScreenCover(item: $courtRequest) { request in
-                CourtMarkingView(video: request.video, onSkip: {}, onSave: { court in
+                CourtMarkingView(video: request.video, onSkip: { skippedCourts.insert(request.id) }, onSave: { court in
                     Task { await store.saveCourt(court, for: request.id) }
                 })
                 .interactiveDismissDisabled()
             }
             .onChange(of: importer.pending?.video) { _, video in
-                guard let video, let id = importer.pending?.id,
+                guard let video, let id = importer.pending?.id, !skippedCourts.contains(id),
                       RunStore.loadCourt(in: store.folder(for: id)) == nil else { return }
                 Task {
                     // A short clip is copied before the Photos or Files picker has finished closing,
