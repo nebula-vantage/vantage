@@ -19,6 +19,23 @@ final class ShareMetricsTests: XCTestCase {
         XCTAssertEqual(labels.first, "Rallies")
     }
 
+    func testGameWithoutRalliesLeadsWithItsSpeed() {
+        var stats = GameStats.sample
+        stats.rallyCount = 0
+        let metrics = ShareMetrics(duration: 10, tracked: 0.59, stats: stats)
+        XCTAssertTrue(metrics.hasEstimates)
+        XCTAssertEqual(metrics.metrics.map(\.label), ["Projected speed", "Video length"])
+    }
+
+    func testGameWithNothingMeasuredShowsTheClip() {
+        var stats = GameStats.sample
+        stats.rallyCount = 0
+        stats.avgBallSpeedKmh = nil
+        let metrics = ShareMetrics(duration: 10, tracked: 0.59, stats: stats)
+        XCTAssertFalse(metrics.hasEstimates)
+        XCTAssertEqual(metrics.metrics.map(\.label), ["Video length", "Frames tracked"])
+    }
+
     func testClipWithoutEstimatesShowsLengthAndTracking() {
         let metrics = ShareMetrics(duration: 10, tracked: 0.59, stats: nil)
         XCTAssertFalse(metrics.hasEstimates)
