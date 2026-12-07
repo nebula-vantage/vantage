@@ -9,7 +9,7 @@ final class ReplayPlayersTests: XCTestCase {
         let times = (0..<300).map { Double($0) / fps }
         let frames = try ReplayPlayers.sampleFrames(times: times, fps: fps, rate: 10)
         XCTAssertEqual(frames.count, 100)
-        // np.arange(0, 10, 0.1) as frame indices, rounded half to even.
+        // 0, 0.1, … 9.9 s as frame indices, rounded half to even, as replay.py takes them.
         XCTAssertEqual(frames.prefix(4), [0, 3, 6, 9])
         XCTAssertEqual(frames.last, 297)
     }

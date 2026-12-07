@@ -42,8 +42,8 @@ enum ReplayPlayers {
 
     /// The frame each player sample shows: sample `i` is drawn at `i / rate` seconds, as the ball and
     /// the events are placed by their frames' own times. replay.py's frames are evenly spaced from 0
-    /// (its tracks are), so it takes frame `round(i · fps / rate)` (np.arange(0, count / fps, 1 / rate),
-    /// rounded half to even and kept inside the video); so does this wherever that holds, which keeps
+    /// (its tracks are), so it takes frame `round(i · fps / rate)` for i / rate from 0 up to count / fps,
+    /// rounded half to even and kept inside the video; so does this wherever that holds, which keeps
     /// parity. A phone's video can be uneven (iPhone's low-light Auto FPS drops 30 fps to 24, frames get
     /// dropped, the first frame isn't at 0), and there the frame index drifts from the time by seconds:
     /// each sample then takes the frame nearest its time. Throws when `fps` gives no usable sampling.
