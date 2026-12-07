@@ -72,13 +72,16 @@ struct ReplayView: View {
         if let run {
             built = await Self.build(run: run, store: store)
         } else if let stats = SampleGame.stats {
-            built = .success(await Task.detached(priority: .userInitiated) { SampleReplay.make(stats: stats) }.value)
+            built = .success(await Self.offMain { SampleReplay.make(stats: stats) })
         } else {
             built = .failure(ReplayUnavailable("The sample game couldn't be read."))
         }
+        // Left before it was ready: the screen is gone, so is the replay.
+        guard !Task.isCancelled else { return }
         switch built {
         case .success(let replay):
-            let timeline = await Task.detached(priority: .userInitiated) { ReplayTimeline(replay) }.value
+            let timeline = await Self.offMain { ReplayTimeline(replay) }
+            guard !Task.isCancelled else { return }
             state = .ready(ReplaySession(timeline: timeline, startAt: startAt))
         case .failure(let reason):
             state = .unavailable(reason.message)
@@ -95,16 +98,30 @@ struct ReplayView: View {
             return .failure(ReplayUnavailable("Vantage is still measuring this game. Try again in a moment."))
         }
         let detections = store.detectionsURL(for: run), saved = store.playbackURL(for: run)
-        return await Task.detached(priority: .userInitiated) {
+        return await offMain {
             do {
+                // Neither the saved track nor the detections it's made from: nothing to rebuild.
+                if !FileManager.default.fileExists(atPath: saved.path(percentEncoded: false)),
+                   !FileManager.default.fileExists(atPath: detections.path(percentEncoded: false)) {
+                    return .failure(.noTrackingData)
+                }
                 let timeline = try PlaybackTrack.timeline(detections: detections, saved: saved)
+                try Task.checkCancellation()
                 return .success(try ReplayBuilder.build(timeline: timeline, calibration: court, stats: stats))
             } catch let reason as ReplayUnavailable {
                 return .failure(reason)
             } catch {
-                return .failure(ReplayUnavailable("This game's analysis files couldn't be read."))
+                return .failure(.unreadableFiles)
             }
-        }.value
+        }
+    }
+
+    /// Runs `work` off the main thread, and cancels it when the screen's task is cancelled, as when
+    /// someone leaves before a long game's replay is built: otherwise each visit starts another
+    /// build that runs to the end for a screen that's gone.
+    private static func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        let task = Task.detached(priority: .userInitiated, operation: work)
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 }
 
