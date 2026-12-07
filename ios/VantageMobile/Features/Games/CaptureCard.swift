@@ -62,7 +62,7 @@ struct CaptureCard: View {
                 .foregroundStyle(Theme.Colors.accent)
                 .accessibilityHidden(true)
             Text(busy ? "You can add another game when this analysis finishes."
-                      : "Analyzed on this iPhone. Your videos aren't uploaded, and no account is needed.")
+                      : "Analyzed on this iPhone. Your videos aren’t uploaded, and no account is needed.")
                 .font(Theme.Fonts.footnote)
                 .foregroundStyle(Theme.Colors.inkOnDark)
                 .fixedSize(horizontal: false, vertical: true)

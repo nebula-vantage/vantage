@@ -28,7 +28,7 @@ struct BetaGuideView: View {
                         + "the original.", systemImage: "square.and.arrow.down")
                 }
                 Section("Review a game") {
-                    tip("Mark the court's four outer corners to measure rallies, landing spots and where players stood.",
+                    tip("Mark the court’s four outer corners to measure rallies, landing spots and where players stood.",
                         systemImage: "skew")
                     tip("Tap a rally or a landing spot to watch that moment in the video.", systemImage: "play.circle")
                     tip("Rallies and net crossings are estimates, not official scores or paddle contacts.",
@@ -45,7 +45,7 @@ struct BetaGuideView: View {
                         systemImage: "gobackward")
                 }
                 Section("Privacy and support") {
-                    tip("Delete a game from its menu (touch and hold it on Games) to remove Vantage's copy. Deleting a local "
+                    tip("Delete a game from its menu (touch and hold it on Games) to remove Vantage’s copy. Deleting a local "
                         + "account keeps your games.", systemImage: "trash")
                     if UsageReporter.shared.isConfigured {
                         tip("Turn Share anonymous usage on or off in Account.", systemImage: "chart.bar")
@@ -84,7 +84,7 @@ struct BetaGuideView: View {
                     .font(Theme.Fonts.headline)
                     .foregroundStyle(Theme.Colors.ink)
                 Text("Vantage analyzes them on the device. Video, audio and analysis stay here unless you share a file, "
-                     + "and you don't need an account.")
+                     + "and you don’t need an account.")
                     .font(Theme.Fonts.footnote)
                     .foregroundStyle(Theme.Colors.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
