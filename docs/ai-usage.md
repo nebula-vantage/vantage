@@ -57,3 +57,6 @@ against the Python output for the sample game and three clips analyzed on a phon
 the replay in SceneKit, and made every generated sample shot clear the net (one passed
 through it). Simulator checks covered light and dark mode, the sample game and an
 analyzed game. The replay hasn't been checked on a physical iPhone.
+
+OpenAI Codex updated the iPhone Share game sheet and checked the Video and
+Stats image tabs in light and dark mode with a synthetic game in the simulator.
