@@ -31,15 +31,14 @@ struct GameShareView: View {
   var body: some View {
     NavigationStack {
       ScrollView {
-        VStack(alignment: .leading, spacing: 20) {
-          Picker("Share format", selection: $tab) {
-            ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-          }
-          .pickerStyle(.segmented)
-          .disabled(work != nil)
+        VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+          SegmentedControl(title: "Share format", options: Tab.allCases, selection: $tab) { $0.rawValue }
+            .disabled(work != nil)
           if tab == .video { videoControls } else { statsControls }
         }
-        .padding(20)
+        .padding(.horizontal, Theme.Spacing.l)
+        .padding(.top, Theme.Spacing.m)
+        .padding(.bottom, Theme.Spacing.xl)
         .frame(maxWidth: 540)
         .frame(maxWidth: .infinity)
       }
@@ -79,104 +78,90 @@ struct GameShareView: View {
   }
 
   private var videoControls: some View {
-    VStack(alignment: .leading, spacing: 14) {
+    VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+      videoOptions
+      VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        videoActions
+        if work == nil, FileManager.default.fileExists(atPath: video.path) {
+          ShareLink(item: video) {
+            Label("Share original video", systemImage: "square.and.arrow.up")
+              .frame(maxWidth: .infinity)
+          }
+          .buttonStyle(.secondary)
+          Text("The original includes its recorded sound. Share footage with the permission of the people in it.")
+            .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
+        }
+      }
+    }
+  }
+
+  private var videoOptions: some View {
+    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
       VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
         Text("Annotated video")
           .font(Theme.Fonts.title)
-          .foregroundStyle(Theme.Colors.ink)
           .accessibilityAddTraits(.isHeader)
-        Text(
-          "Make an MP4 with tracking overlays wherever the app found detections. Exporting does not change the original."
-        )
-        .font(Theme.Fonts.callout)
-        .foregroundStyle(Theme.Colors.inkSecondary)
-      }
-      VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-        Toggle("Ball and trail", isOn: $options.ball)
-        Toggle("Players", isOn: $options.players)
-        Toggle("Paddles", isOn: $options.paddles)
-        Toggle("Include original sound", isOn: $options.includesAudio)
-        Text(
-          "Yellow shows observed ball positions. Dashed orange marks estimated positions across short gaps."
-        )
-        .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
-      }
-      .font(Theme.Fonts.body)
-      .foregroundStyle(Theme.Colors.ink)
-      // The app's ink tint is near white in dark, where an on switch would vanish behind its knob.
-      .tint(Theme.Colors.accent)
-      .disabled(work != nil)
-      .card()
-      if let movie {
-        ShareLink(item: movie) {
-          Label("Share annotated video", systemImage: "square.and.arrow.up")
-        }
-        .buttonStyle(.primary)
-      } else if let work {
-        ProgressView(value: progress) {
-          Text("Preparing video…").font(Theme.Fonts.headline).foregroundStyle(Theme.Colors.ink)
-        } currentValueLabel: {
-          Text(Format.percent(progress)).font(Theme.Fonts.footnote).monospacedDigit()
-        }
-        .tint(Theme.Colors.accent)
-        Text("Keep Vantage open while the video exports. Long clips can take a while.")
-          .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
-        Button("Cancel export", role: .cancel) { work.cancel() }
-          .buttonStyle(.secondary)
-      } else {
-        Button("Prepare annotated video", systemImage: "film.stack") { exportVideo() }
-          .buttonStyle(.primary)
-          .disabled(!options.hasOverlays)
-      }
-      if work == nil, FileManager.default.fileExists(atPath: video.path) {
-        ShareLink(item: video) { Label("Share original video", systemImage: "square.and.arrow.up") }
-          .buttonStyle(.secondary)
-        Text(
-          "The original includes any sound recorded with it. Only share footage with the permission of the people in it."
-        )
-        .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
-      }
-    }
-    .frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  private var statsControls: some View {
-    VStack(alignment: .leading, spacing: 14) {
-      Picker("Image style", selection: $style) {
-        ForEach(ShareCardStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-      }
-      .pickerStyle(.segmented)
-      if let artwork, artwork.style == style {
-        Image(uiImage: artwork.image)
-          .resizable().scaledToFit()
-          .frame(maxWidth: .infinity, maxHeight: style == .story ? 440 : 320)
-          .background {
-            if style == .sticker { Checkerboard().clipShape(.rect(cornerRadius: 12)) }
-          }
-          .accessibilityLabel(
-            "Preview of \(style.rawValue.lowercased()) with \(shareMetrics.summary)")
-        ShareLink(item: artwork.file) { Label("Share image", systemImage: "square.and.arrow.up") }
-          .buttonStyle(.primary)
-        // Side by side, or stacked at accessibility sizes so neither label breaks mid-word.
-        let layout = typeSize.isAccessibilitySize
-          ? AnyLayout(VStackLayout(alignment: .leading, spacing: Theme.Spacing.s))
-          : AnyLayout(HStackLayout(spacing: Theme.Spacing.s))
-        layout {
-          Button("Save image", systemImage: "arrow.down.to.line") { save(artwork) }
-            .disabled(savingImage)
-          Button("Copy image", systemImage: "document.on.document") {
-            UIPasteboard.general.setData(artwork.png, forPasteboardType: UTType.png.identifier)
-            message = "Image copied."
-          }
-        }
-        .buttonStyle(.secondary)
-      } else {
-        ProgressView("Preparing image…")
+        Text("Choose the tracking overlays and sound for your exported MP4. The original stays intact.")
           .font(Theme.Fonts.callout)
           .foregroundStyle(Theme.Colors.inkSecondary)
       }
-      if let message {
-        StatusNote(message)
+      Rectangle().fill(Theme.Colors.hairline).frame(height: Theme.Size.hairline)
+      VStack(spacing: Theme.Spacing.xs) {
+        Group {
+          Toggle("Ball and trail", isOn: $options.ball)
+          Toggle("Players", isOn: $options.players)
+          Toggle("Paddles", isOn: $options.paddles)
+        }
+        .frame(minHeight: Theme.Size.minTouch)
+        Rectangle().fill(Theme.Colors.hairline).frame(height: Theme.Size.hairline)
+        Toggle("Original sound", isOn: $options.includesAudio)
+          .frame(minHeight: Theme.Size.minTouch)
+      }
+      .font(Theme.Fonts.body)
+      .tint(Theme.Colors.accent)
+      .disabled(work != nil)
+      Text("Yellow marks tracked ball positions. Dashed orange marks estimates between detections.")
+        .font(Theme.Fonts.footnote)
+        .foregroundStyle(Theme.Colors.inkSecondary)
+    }
+    .foregroundStyle(Theme.Colors.ink)
+    .card()
+  }
+
+  @ViewBuilder
+  private var videoActions: some View {
+    if let movie {
+      ShareLink(item: movie) {
+        Label("Share annotated video", systemImage: "square.and.arrow.up")
+      }
+      .buttonStyle(.primary)
+    } else if let work {
+      ProgressView(value: progress) {
+        Text("Preparing video…").font(Theme.Fonts.headline).foregroundStyle(Theme.Colors.ink)
+      } currentValueLabel: {
+        Text(Format.percent(progress)).font(Theme.Fonts.footnote).monospacedDigit()
+      }
+      .tint(Theme.Colors.accent)
+      Text("Keep Vantage open while the video exports. Long clips can take a while.")
+        .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
+      Button("Cancel export", role: .cancel) { work.cancel() }
+        .buttonStyle(.secondary)
+    } else {
+      Button("Prepare annotated video", systemImage: "film.stack") { exportVideo() }
+        .buttonStyle(.primary)
+        .disabled(!options.hasOverlays)
+      if !options.hasOverlays {
+        Text("Turn on an overlay to prepare an annotated video.")
+          .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
+      }
+    }
+  }
+
+  private var statsControls: some View {
+    VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+      statsPreview
+      if let artwork, artwork.style == style {
+        statsActions(artwork)
       }
       Text(
         shareMetrics.hasEstimates
@@ -189,6 +174,60 @@ struct GameShareView: View {
               + "The image shows its length and tracking instead."
       )
       .font(Theme.Fonts.footnote).foregroundStyle(Theme.Colors.inkSecondary)
+    }
+  }
+
+  private var statsPreview: some View {
+    VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+      Text("Image preview")
+        .font(Theme.Fonts.title)
+        .foregroundStyle(Theme.Colors.ink)
+        .accessibilityAddTraits(.isHeader)
+      SegmentedControl(title: "Image style", options: ShareCardStyle.allCases, selection: $style) { $0.rawValue }
+      if let artwork, artwork.style == style {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+        Image(uiImage: artwork.image)
+          .resizable()
+          .scaledToFit()
+          .background {
+            if style == .sticker { Checkerboard() }
+          }
+          .clipShape(shape)
+          .frame(maxWidth: .infinity, maxHeight: style == .story ? 440 : 320)
+          .accessibilityLabel(
+            "Preview of \(style.rawValue.lowercased()) with \(shareMetrics.summary)")
+      } else {
+        ProgressView("Preparing image…")
+          .font(Theme.Fonts.callout)
+          .foregroundStyle(Theme.Colors.inkSecondary)
+      }
+    }
+    .card()
+  }
+
+  private func statsActions(_ artwork: ShareArtwork) -> some View {
+    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+      ShareLink(item: artwork.file) { Label("Share image", systemImage: "square.and.arrow.up") }
+        .buttonStyle(.primary)
+      let layout = typeSize.isAccessibilitySize
+        ? AnyLayout(VStackLayout(spacing: Theme.Spacing.s))
+        : AnyLayout(HStackLayout(spacing: Theme.Spacing.s))
+      layout {
+        Button {
+          save(artwork)
+        } label: {
+          Label("Save image", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity)
+        }
+        .disabled(savingImage)
+        Button {
+          UIPasteboard.general.setData(artwork.png, forPasteboardType: UTType.png.identifier)
+          message = "Image copied."
+        } label: {
+          Label("Copy image", systemImage: "document.on.document").frame(maxWidth: .infinity)
+        }
+      }
+      .buttonStyle(.secondary)
+      if let message { StatusNote(message) }
     }
   }
 

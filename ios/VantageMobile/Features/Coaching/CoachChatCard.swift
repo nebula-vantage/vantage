@@ -69,6 +69,7 @@ struct CoachChatCard: View {
             header
             if demoClient != nil {
                 Toggle("Use OpenAI for this demo", isOn: $useOpenAI)
+                    .tint(Theme.Colors.accent)
                     .disabled(conversation.awaitingCoach)
             }
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
